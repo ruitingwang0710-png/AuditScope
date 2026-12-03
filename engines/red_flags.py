@@ -28,6 +28,7 @@ into the target sample. Pure functions - no DB/UI dependencies.
 """
 from __future__ import annotations
 
+import hashlib
 from collections import defaultdict
 from typing import Any
 
@@ -81,11 +82,24 @@ def _amt(t) -> float:
     return abs(float(t.get("amount", 0) or 0))
 
 
+def make_alert_key(rule: str, subject: str) -> str:
+    """
+    Stable ID for an alert, independent of amounts or wording, so a review
+    decision survives re-running detection: rule + what the alert is about
+    (a transaction hash, or an entity / account type for aggregate rules).
+    """
+    digest = hashlib.sha1(f"{rule}|{subject}".encode("utf-8")).hexdigest()[:12]
+    return f"ALR-{digest.upper()}"
+
+
 def _alert(rule: str, t: dict | None, description: str,
-           score: float | None = None, entity_id: Any = None) -> dict[str, Any]:
+           score: float | None = None, entity_id: Any = None,
+           subject: str | None = None) -> dict[str, Any]:
     base, action = RULE_META[rule]
     s = min(100.0, float(score if score is not None else base))
+    subj = t["transaction_hash"] if t else f"entity {entity_id}|{subject or ''}"
     return {
+        "alert_key": make_alert_key(rule, subj),
         "transaction_hash": t["transaction_hash"] if t else None,
         "entity_id": t.get("entity_id") if t else entity_id,
         "alert_type": rule,
@@ -223,7 +237,8 @@ def _period_end_concentration(pop, cfg, account_types) -> list[dict]:
                 "PERIOD_END_CONCENTRATION", None,
                 f"Entity {ent}: {share:.0%} of revenue ({late_amt:,.0f} of "
                 f"{total:,.0f}, {len(late)} txns) posted in the last "
-                f"{cfg['period_end_days']} days of the year", score, entity_id=ent))
+                f"{cfg['period_end_days']} days of the year", score, entity_id=ent,
+                subject="revenue"))
     return alerts
 
 
@@ -250,7 +265,8 @@ def _counterparty_concentration(pop, cfg, account_types) -> list[dict]:
             alerts.append(_alert(
                 "COUNTERPARTY_CONCENTRATION", None,
                 f"Entity {ent}: {role} {cp} is {share:.0%} of {atype.lower()} "
-                f"({amt:,.0f} of {total:,.0f})", score, entity_id=ent))
+                f"({amt:,.0f} of {total:,.0f})", score, entity_id=ent,
+                subject=atype))
     return alerts
 
 

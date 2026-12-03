@@ -19,7 +19,8 @@ import os
 import pandas as pd
 
 import db
-from engines import (add_hashes, assess_samples, compute_materiality,
+from engines import (add_hashes, alerts_for_sampling, assess_samples,
+                     compute_materiality,
                      detect_red_flags, requirements_from_rows, score_accounts,
                      score_components, select_samples, transaction_risk_scores)
 
@@ -128,7 +129,9 @@ def run_sampling(c, eid: int, te: float, nss_sample_size: int = 5,
     db.set_transaction_hashes(c, [(t["transaction_id"], t["transaction_hash"])
                                   for t in hashed])
     tested = db.tested_hashes(c)
-    rf_scores = transaction_risk_scores(db.read_alerts(c, eid))
+    # Cleared alerts have been explained by a reviewer and no longer force a pick
+    rf_scores = transaction_risk_scores(
+        alerts_for_sampling(db.read_alerts(c, eid), db.read_alert_reviews(c, eid)))
     testable = accts[accts["testing_required"] == 1][["entity_id", "account_code"]]
     all_samples = []
     for _, a in testable.iterrows():

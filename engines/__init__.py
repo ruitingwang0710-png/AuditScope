@@ -4,6 +4,8 @@ from .component_scoping import score_components
 from .account_scoping import score_accounts
 from .hashing import generate_transaction_hash, add_hashes, duplicate_hash_groups
 from .sampling import select_samples
+from .alert_review import (STATUSES as REVIEW_STATUSES, merge_reviews,
+                           alerts_for_sampling, review_summary)
 from .red_flags import (detect_red_flags, transaction_risk_scores, alert_summary,
                         DEFAULT_RULES)
 from .evidence_reuse import (DEFAULT_ASSERTION_REQUIREMENTS, ASSERTIONS,
@@ -19,4 +21,5 @@ __all__ = [
     "required_assertions", "requirements_from_rows", "assess_reuse",
     "own_testing_status", "assess_samples", "reuse_summary",
     "detect_red_flags", "transaction_risk_scores", "alert_summary", "DEFAULT_RULES",
+    "REVIEW_STATUSES", "merge_reviews", "alerts_for_sampling", "review_summary",
 ]

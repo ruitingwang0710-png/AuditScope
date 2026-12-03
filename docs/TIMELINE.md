@@ -64,6 +64,15 @@ Deliverables:
 - [x] Resume bullet + interview talking points - `docs/INTERVIEW_NOTES.md`
 - [x] 2 more end-to-end tests (52 total)
 
+## V3 iterations (after the 6-week plan)
+
+### V3.1 - Alert review & clearance (done)
+- [x] Stable `alert_key` per alert so decisions survive re-detection - `engines/red_flags.py`
+- [x] Open -> Under review -> Cleared / Escalated, rationale + reviewer required - `engines/alert_review.py`
+- [x] `alert_reviews` + append-only `review_logs` tables - `db.py`
+- [x] Cleared alerts stop forcing target picks; Escalated keep them - `pipeline.py`
+- [x] Review form, status filter, review log on page 6; 5 more tests
+
 ---
 
 ## Milestones

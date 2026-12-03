@@ -280,7 +280,30 @@ Tracker for the coverage comparison.
 | Expense | Occurrence, Accuracy, Cutoff |
 | Liability | Completeness, Valuation, Rights |
 
-### Other tables (V3): `users`, `review_logs`, `reference_links`, `counterparty_exposure`
+### alert_reviews - review decision per alert (V3)
+Keyed by `(engagement_id, alert_key)`; `alert_key` is a stable hash of rule +
+subject (transaction hash, or entity / account type for aggregate rules), so a
+decision survives re-running detection.
+
+| Field | Type | Notes |
+|---|---|---|
+| engagement_id | INTEGER | |
+| alert_key | TEXT | also stored on `alerts.alert_key` |
+| status | TEXT | Open / Under review / Cleared / Escalated |
+| note | TEXT | rationale (required for Cleared / Escalated) |
+| reviewed_by / reviewed_at | TEXT | |
+
+### review_logs - append-only review trail (V3)
+
+| Field | Type | Notes |
+|---|---|---|
+| log_id | INTEGER PK | |
+| engagement_id | INTEGER | |
+| object_type / object_key | TEXT | e.g. `alert` / `ALR-...` |
+| from_status / to_status | TEXT | |
+| note / changed_by / changed_at | TEXT | |
+
+### Other tables (V3, not built yet): `users`, `reference_links`, `counterparty_exposure`
 - `reference_links`: cross-reference graph of invoice/contract/bank references, for
   red-flag reference-chain analysis.
 - `counterparty_exposure`: concentration exposure aggregated by counterparty.

@@ -67,8 +67,19 @@ CREATE TABLE IF NOT EXISTS assertion_requirements (
 );
 CREATE TABLE IF NOT EXISTS alerts (
     alert_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
-    entity_id INTEGER, transaction_hash TEXT, alert_type TEXT, severity TEXT, alert_score REAL,
-    description TEXT, recommended_action TEXT, created_at TEXT DEFAULT (datetime('now'))
+    entity_id INTEGER, alert_key TEXT, transaction_hash TEXT, alert_type TEXT,
+    severity TEXT, alert_score REAL, description TEXT, recommended_action TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS alert_reviews (
+    engagement_id INTEGER, alert_key TEXT, status TEXT, note TEXT,
+    reviewed_by TEXT, reviewed_at TEXT,
+    PRIMARY KEY (engagement_id, alert_key)
+);
+CREATE TABLE IF NOT EXISTS review_logs (
+    log_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
+    object_type TEXT, object_key TEXT, from_status TEXT, to_status TEXT,
+    note TEXT, changed_by TEXT, changed_at TEXT DEFAULT (datetime('now'))
 );
 """
 
@@ -83,7 +94,7 @@ def connect(db_path: str = DEFAULT_DB) -> sqlite3.Connection:
 _MIGRATIONS = {
     "samples": [("reuse_reason", "TEXT"), ("assertions_reused", "TEXT"),
                 ("assertions_to_perform", "TEXT")],
-    "alerts": [("entity_id", "INTEGER")],
+    "alerts": [("entity_id", "INTEGER"), ("alert_key", "TEXT")],
 }
 
 
@@ -274,7 +285,7 @@ def update_sample_assessments(con, rows: list[dict]) -> None:
 
 
 # -- red-flag alerts (Week 5) -------------------------------------------------
-ALERT_COLS = ["entity_id", "transaction_hash", "alert_type", "severity",
+ALERT_COLS = ["entity_id", "alert_key", "transaction_hash", "alert_type", "severity",
               "alert_score", "description", "recommended_action"]
 
 
@@ -294,6 +305,53 @@ def read_alerts(con, engagement_id: int) -> list[dict]:
                      "ORDER BY alert_score DESC, alert_id", con, params=(engagement_id,))
     rows = df.astype(object).where(df.notna(), None).to_dict("records")
     return rows
+
+
+# -- alert review workflow (V3) ----------------------------------------------
+def read_alert_reviews(con, engagement_id: int) -> dict[str, dict]:
+    """{alert_key: {status, note, reviewed_by, reviewed_at}}"""
+    rows = con.execute("SELECT alert_key, status, note, reviewed_by, reviewed_at "
+                       "FROM alert_reviews WHERE engagement_id=?",
+                       (engagement_id,)).fetchall()
+    return {k: {"status": st, "note": n, "reviewed_by": by, "reviewed_at": at}
+            for k, st, n, by, at in rows}
+
+
+def set_alert_review(con, engagement_id: int, alert_key: str, status: str,
+                     note: str | None, reviewed_by: str | None) -> None:
+    """
+    Validate and record a review decision, and append it to review_logs.
+    Raises ValueError (from engines.alert_review) for a disallowed change.
+    """
+    from engines.alert_review import OPEN, validate_review
+    current = read_alert_reviews(con, engagement_id).get(alert_key, {}).get("status") or OPEN
+    validate_review(current, status, note, reviewed_by)
+    con.execute(
+        "INSERT INTO alert_reviews (engagement_id, alert_key, status, note, "
+        "reviewed_by, reviewed_at) VALUES (?,?,?,?,?,datetime('now')) "
+        "ON CONFLICT(engagement_id, alert_key) DO UPDATE SET status=excluded.status, "
+        "note=excluded.note, reviewed_by=excluded.reviewed_by, "
+        "reviewed_at=excluded.reviewed_at",
+        (engagement_id, alert_key, status, note, reviewed_by))
+    log_change(con, engagement_id, "alert", alert_key, current, status, note,
+               reviewed_by)
+
+
+def log_change(con, engagement_id: int, object_type: str, object_key: str,
+               from_status: str | None, to_status: str, note: str | None,
+               changed_by: str | None) -> None:
+    con.execute("INSERT INTO review_logs (engagement_id, object_type, object_key, "
+                "from_status, to_status, note, changed_by) VALUES (?,?,?,?,?,?,?)",
+                (engagement_id, object_type, object_key, from_status, to_status,
+                 note, changed_by))
+    con.commit()
+
+
+def read_review_log(con, engagement_id: int) -> pd.DataFrame:
+    return pd.read_sql("SELECT changed_at, object_type, object_key, from_status, "
+                       "to_status, note, changed_by FROM review_logs "
+                       "WHERE engagement_id=? ORDER BY log_id", con,
+                       params=(engagement_id,))
 
 
 def read_table(con, table: str) -> pd.DataFrame:

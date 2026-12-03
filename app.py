@@ -19,7 +19,8 @@ import db
 import pipeline
 from engines import (compute_materiality, add_hashes, ASSERTIONS,
                      required_assertions, reuse_summary, transaction_risk_scores,
-                     alert_summary, DEFAULT_RULES)
+                     alert_summary, DEFAULT_RULES, REVIEW_STATUSES, merge_reviews,
+                     alerts_for_sampling, review_summary)
 from engines.red_flags import RULE_META
 from pipeline import (account_type_map, current_requirements, first_engagement_id,
                       run_reuse_assessment)
@@ -232,7 +233,8 @@ elif page == "4 - Sampling":
     nss_n = cc[0].number_input("NSS sample size per account", value=5, min_value=1, step=1)
     rf_thr = cc[1].number_input("Red-flag score that forces a target selection",
                                 value=70, min_value=0, max_value=100, step=5)
-    rf_scores = transaction_risk_scores(db.read_alerts(c, eid))
+    rf_scores = transaction_risk_scores(alerts_for_sampling(
+        db.read_alerts(c, eid), db.read_alert_reviews(c, eid)))
     st.caption(f"Target rule: amount >= TE {te:,.0f}, round amounts, month/year-end, "
                f"or red-flag score >= {rf_thr}. NSS: {nss_n} random items from the "
                f"remainder.")
@@ -427,13 +429,19 @@ elif page == "6 - Red-Flag Alerts":
         st.info("No alerts yet - click 'Run red-flag detection'.")
         st.stop()
 
+    if st.session_state.get("flash"):
+        st.success(st.session_state.pop("flash"))
+    reviews = db.read_alert_reviews(c, eid)
+    alerts = merge_reviews(alerts, reviews)
     summ = alert_summary(alerts)
-    m = st.columns(5)
+    rsum = review_summary(alerts, reviews)
+    m = st.columns(6)
     m[0].metric("Alerts", summ["total"])
     m[1].metric("High", summ["by_severity"]["High"])
     m[2].metric("Medium", summ["by_severity"]["Medium"])
-    m[3].metric("Low", summ["by_severity"]["Low"])
-    m[4].metric("Flagged transactions", summ["flagged_transactions"])
+    m[3].metric("Outstanding", rsum["Outstanding"])
+    m[4].metric("Cleared", rsum["Cleared"])
+    m[5].metric("Escalated", rsum["Escalated"])
 
     adf = pd.DataFrame(alerts)
     by_type = (adf["alert_type"].str.replace("_", " ").str.capitalize()
@@ -446,20 +454,53 @@ elif page == "6 - Red-Flag Alerts":
             tooltip=["alert type", "alerts"]).properties(height=240),
         width="stretch")
 
-    f1, f2 = st.columns(2)
+    f1, f2, f3 = st.columns(3)
     sev = f1.multiselect("Severity", ["High", "Medium", "Low"],
                          default=["High", "Medium", "Low"])
     types = f2.multiselect("Alert type", sorted(RULE_META), default=[])
+    stat = f3.multiselect("Review status", REVIEW_STATUSES, default=[])
     view = adf[adf["severity"].isin(sev)]
     if types:
         view = view[view["alert_type"].isin(types)]
-    st.dataframe(view[["severity", "alert_score", "alert_type", "entity_id",
-                       "transaction_hash", "description", "recommended_action"]],
+    if stat:
+        view = view[view["review_status"].isin(stat)]
+    st.dataframe(view[["review_status", "severity", "alert_score", "alert_type",
+                       "entity_id", "transaction_hash", "description",
+                       "recommended_action", "review_note", "reviewed_by"]],
                  width="stretch", hide_index=True)
+
+    # ---------------------------------------------------------- review workflow
+    st.subheader("Review an alert")
+    st.caption("Cleared alerts stop forcing transactions into the target sample "
+               "(re-run '4 - Sampling'); Escalated ones keep doing so. Clearing or "
+               "escalating needs a rationale and a reviewer; every change is logged.")
+    labels = {a["alert_key"]: f"[{a['review_status']}] {a['severity']} "
+                               f"{a['alert_type']} - {a['description'][:90]}"
+              for a in alerts}
+    with st.form("review"):
+        key = st.selectbox("Alert", list(labels), format_func=labels.get)
+        rc = st.columns([1, 1, 2])
+        new_status = rc[0].selectbox("New status", REVIEW_STATUSES, index=2)
+        reviewer = rc[1].text_input("Reviewer", "S. Manager")
+        note = rc[2].text_input("Rationale",
+                                placeholder="e.g. Vouched to credit note CN-104; "
+                                            "not a duplicate billing")
+        submitted = st.form_submit_button("Save review", type="primary")
+    if submitted:
+        try:
+            db.set_alert_review(c, eid, key, new_status, note, reviewer)
+            st.session_state["flash"] = f"Alert set to {new_status}."
+            st.rerun()
+        except ValueError as e:
+            st.error(str(e))
+    log = db.read_review_log(c, eid)
+    if len(log):
+        with st.expander(f"Review log ({len(log)} changes)"):
+            st.dataframe(log, width="stretch", hide_index=True)
 
     # ---------------------------------------------------------- sampling linkage
     st.subheader("Red flag -> target sample linkage")
-    scores = transaction_risk_scores(alerts)
+    scores = transaction_risk_scores(alerts_for_sampling(alerts, reviews))
     samples = db.read_table(c, "samples")
     in_sample = set(samples.loc[samples["sample_type"] == "Target",
                                 "transaction_hash"]) if len(samples) else set()
@@ -469,10 +510,12 @@ elif page == "6 - Red-Flag Alerts":
     link = pd.DataFrame([{
         "transaction_hash": h, "documents": hash2doc.get(h, ""),
         "red_flag_score": v["score"], "alert_types": ", ".join(v["alert_types"]),
-        "in_target_sample": h in in_sample} for h, v in scores.items()]
-    ).sort_values("red_flag_score", ascending=False)
-    st.caption("in_target_sample reflects the last '4 - Sampling' run. A transaction "
-               "outside every testable account cannot enter a sample even with a "
-               "high score.")
-    st.dataframe(link, width="stretch", hide_index=True)
+        "in_target_sample": h in in_sample} for h, v in scores.items()])
+    if len(link):
+        link = link.sort_values("red_flag_score", ascending=False)
+    st.caption("Cleared alerts are excluded. in_target_sample reflects the last "
+               "'4 - Sampling' run; a transaction outside every testable account "
+               "cannot enter a sample even with a high score.")
+    if len(link):
+        st.dataframe(link, width="stretch", hide_index=True)
     c.close()
