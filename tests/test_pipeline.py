@@ -5,7 +5,7 @@ import pipeline
 def test_build_demo_runs_every_step(tmp_path):
     path = str(tmp_path / "demo.db")
     s = pipeline.build_demo(path)
-    assert s["transactions"] == 60 and s["evidence_tests"] == 10
+    assert s["transactions"] == 61 and s["evidence_tests"] == 13
     assert s["alerts"] > 0 and s["samples"] > 0
 
     c = db.connect(path)

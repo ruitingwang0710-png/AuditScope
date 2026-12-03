@@ -293,13 +293,26 @@ decision survives re-running detection.
 | note | TEXT | rationale (required for Cleared / Escalated) |
 | reviewed_by / reviewed_at | TEXT | |
 
+### transaction_links - fuzzy-match decisions (V3)
+Keyed by `(engagement_id, hash_a, hash_b)` with the two hashes sorted.
+
+| Field | Type | Notes |
+|---|---|---|
+| hash_a / hash_b | TEXT | the two transaction hashes |
+| score / kind / reason | REAL / TEXT / TEXT | from the fuzzy matcher |
+| status | TEXT | Confirmed / Rejected |
+| note / decided_by / decided_at | TEXT | |
+
+Confirmed links are applied with union-find, so evidence on any hash in a
+linked group counts for all of them.
+
 ### review_logs - append-only review trail (V3)
 
 | Field | Type | Notes |
 |---|---|---|
 | log_id | INTEGER PK | |
 | engagement_id | INTEGER | |
-| object_type / object_key | TEXT | e.g. `alert` / `ALR-...` |
+| object_type / object_key | TEXT | `alert` / `ALR-...`, or `link` / `TXN-a ~ TXN-b` |
 | from_status / to_status | TEXT | |
 | note / changed_by / changed_at | TEXT | |
 

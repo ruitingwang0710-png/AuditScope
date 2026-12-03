@@ -6,6 +6,8 @@ from .hashing import generate_transaction_hash, add_hashes, duplicate_hash_group
 from .sampling import select_samples
 from .alert_review import (STATUSES as REVIEW_STATUSES, merge_reviews,
                            alerts_for_sampling, review_summary)
+from .fuzzy_match import (DEFAULT_FUZZY, find_candidates, link_groups,
+                          expand_tests_with_links)
 from .red_flags import (detect_red_flags, transaction_risk_scores, alert_summary,
                         DEFAULT_RULES)
 from .evidence_reuse import (DEFAULT_ASSERTION_REQUIREMENTS, ASSERTIONS,
@@ -22,4 +24,5 @@ __all__ = [
     "own_testing_status", "assess_samples", "reuse_summary",
     "detect_red_flags", "transaction_risk_scores", "alert_summary", "DEFAULT_RULES",
     "REVIEW_STATUSES", "merge_reviews", "alerts_for_sampling", "review_summary",
+    "DEFAULT_FUZZY", "find_candidates", "link_groups", "expand_tests_with_links",
 ]

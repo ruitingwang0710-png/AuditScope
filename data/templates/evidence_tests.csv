@@ -9,3 +9,6 @@ transaction_id,tested_account,assertion,evidence_type,evidence_reference,test_re
 39,REV4000,Existence,Customer confirmation,WP-R-102-05,Pass,J. Auditor,S. Manager,2026-11-13
 39,REV4000,Valuation,Subsequent bank receipt,WP-R-102-05,Pass,J. Auditor,S. Manager,2026-11-13
 39,REV4000,Rights,Customer confirmation,WP-R-102-05,Pass,J. Auditor,S. Manager,2026-11-13
+17,REV4000,Occurrence,Invoice + delivery note,WP-R-101-07,Pass,J. Auditor,S. Manager,2026-11-20
+17,REV4000,Accuracy,Invoice + contract price,WP-R-101-07,Pass,J. Auditor,S. Manager,2026-11-20
+17,REV4000,Cutoff,Delivery note date,WP-R-101-07,Pass,J. Auditor,S. Manager,2026-11-20

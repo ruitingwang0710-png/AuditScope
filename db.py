@@ -76,6 +76,11 @@ CREATE TABLE IF NOT EXISTS alert_reviews (
     reviewed_by TEXT, reviewed_at TEXT,
     PRIMARY KEY (engagement_id, alert_key)
 );
+CREATE TABLE IF NOT EXISTS transaction_links (
+    engagement_id INTEGER, hash_a TEXT, hash_b TEXT, score REAL, kind TEXT,
+    reason TEXT, status TEXT, note TEXT, decided_by TEXT, decided_at TEXT,
+    PRIMARY KEY (engagement_id, hash_a, hash_b)
+);
 CREATE TABLE IF NOT EXISTS review_logs (
     log_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
     object_type TEXT, object_key TEXT, from_status TEXT, to_status TEXT,
@@ -352,6 +357,44 @@ def read_review_log(con, engagement_id: int) -> pd.DataFrame:
                        "to_status, note, changed_by FROM review_logs "
                        "WHERE engagement_id=? ORDER BY log_id", con,
                        params=(engagement_id,))
+
+
+# -- fuzzy transaction links (V3) --------------------------------------------
+LINK_STATUSES = ["Confirmed", "Rejected"]
+
+
+def set_transaction_link(con, engagement_id: int, candidate: dict, status: str,
+                         note: str | None, decided_by: str | None) -> None:
+    """Record an auditor's decision on a fuzzy-match candidate (and log it)."""
+    if status not in LINK_STATUSES:
+        raise ValueError(f"Unknown link status '{status}'")
+    if not (decided_by or "").strip():
+        raise ValueError("A decision needs the reviewer's name")
+    a, b = sorted([candidate["hash_a"], candidate["hash_b"]])
+    row = con.execute("SELECT status FROM transaction_links WHERE engagement_id=? "
+                      "AND hash_a=? AND hash_b=?", (engagement_id, a, b)).fetchone()
+    con.execute(
+        "INSERT INTO transaction_links (engagement_id, hash_a, hash_b, score, kind, "
+        "reason, status, note, decided_by, decided_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,datetime('now')) "
+        "ON CONFLICT(engagement_id, hash_a, hash_b) DO UPDATE SET "
+        "status=excluded.status, note=excluded.note, decided_by=excluded.decided_by, "
+        "decided_at=excluded.decided_at",
+        (engagement_id, a, b, candidate.get("score"), candidate.get("kind"),
+         candidate.get("reason"), status, note, decided_by))
+    log_change(con, engagement_id, "link", f"{a} ~ {b}", row[0] if row else "Candidate",
+               status, note, decided_by)
+
+
+def read_transaction_links(con, engagement_id: int) -> pd.DataFrame:
+    return pd.read_sql("SELECT * FROM transaction_links WHERE engagement_id=? "
+                       "ORDER BY decided_at", con, params=(engagement_id,))
+
+
+def confirmed_links(con, engagement_id: int) -> list[tuple[str, str]]:
+    return [(a, b) for a, b in con.execute(
+        "SELECT hash_a, hash_b FROM transaction_links WHERE engagement_id=? "
+        "AND status='Confirmed'", (engagement_id,))]
 
 
 def read_table(con, table: str) -> pd.DataFrame:

@@ -17,8 +17,12 @@ Python · Pandas · SQLite · Streamlit · pytest            github.com/ruitingw
   reference, same-amount frequency, missing contract or bank receipt, year-end
   and counterparty concentration) whose risk scores feed directly into target
   sample selection.
+- Added a reviewer workflow (clear / escalate alerts with logged rationale),
+  fuzzy matching of mis-keyed postings (edit distance + date/amount gates) that
+  links records for evidence reuse, and a formatted Excel working-paper export
+  with a sign-off cover.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 52 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 69 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -26,8 +30,8 @@ Shorter (2 lines) version:
 
 ```
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
-  target + NSS sampling, assertion-level evidence reuse and an 8-rule red-flag engine
-  whose risk scores feed sample selection (52 tests, simulated group data).
+  target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
+  feeding sample selection, fuzzy matching and Excel working-paper export (69 tests).
 ```
 
 ---
@@ -90,11 +94,25 @@ the auditor rather than force individual items.
   stale UI variable in the test form and a NaN-vs-None issue that made aggregate
   alerts look like a transaction.
 
-### 5. What I'd do next (V3)
-Alert review / clearance with reviewer sign-off; multi-engagement and users;
-working-paper export; fuzzy transaction matching; statistical (MUS) sampling
-alongside NSS; anomaly models once there is labelled data; FastAPI + PostgreSQL
-backend.
+### 5. Review, fuzzy matching and export (V3)
+- **Why alerts need a review state:** an alert is a question, not a finding.
+  A reviewer clears it with a rationale (e.g. "two receipts on the bank
+  statement") or escalates it; the decision is logged and keyed to a stable
+  alert ID so it survives re-running detection. Cleared alerts stop forcing
+  target picks - analytics shouldn't keep re-selecting explained items.
+- **Fuzzy matching complements the hash:** the hash is deliberately exact;
+  fuzzy matching handles messy keying (INV-1902 vs INV1902, a day apart). Hard
+  gates (entity, counterparty, amount, date window) keep false positives down;
+  edit distance on references ranks the rest. A human confirms - the system
+  never merges records silently - and confirmed links let evidence reuse work
+  across the two records.
+- **Excel working paper:** auditors live in workbooks; the export turns the
+  app's decisions into a reviewable file with WP references and sign-off.
+
+### 6. What I'd do next
+Multi-engagement and users; sampling history; statistical (MUS) sampling
+alongside NSS; anomaly models once there is labelled data; FastAPI +
+PostgreSQL backend.
 
 ---
 
@@ -107,4 +125,5 @@ backend.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 52 pytest tests: engine units, DB migrations, and end-to-end pipeline runs on the sample data |
+| How did you test it? | 69 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, and end-to-end pipeline runs on the sample data |
+| How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |

@@ -80,6 +80,16 @@ Deliverables:
 - [x] Page 7 "Summary & Export" with key metrics and a download button
 - [x] CLI: `python pipeline.py --export wp.xlsx [--no-build]`; 2 more tests
 
+### V3.3 - Fuzzy transaction matching (done)
+- [x] `engines/fuzzy_match.py`: gated candidates (entity, counterparty, amount
+      tolerance, date window) scored on reference edit distance + date closeness
+- [x] Cross-account "same transaction" vs same-account "possible duplicate"
+- [x] Confirm / reject with reviewer + note (`transaction_links`, logged)
+- [x] Confirmed links feed evidence reuse (union-find) and NSS exclusion
+- [x] Page 7 "Fuzzy Matching" (export moved to page 8); links sheet in the
+      working paper; planted mis-keyed AR posting (txn 61) in the sample data
+- [x] 10 more tests (69 total); screenshots and demo GIF refreshed
+
 ---
 
 ## Milestones

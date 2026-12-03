@@ -2,7 +2,7 @@
 
 **Group Audit Sampling, Evidence Reuse & Red-Flag Analytics System**
 
-`Python` · `Pandas` · `SQLite` · `Streamlit` · `Altair` · `pytest`
+`Python` · `Pandas` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
 AuditScope turns the planning-to-testing part of a group audit into a traceable,
 explainable workflow. Upload a group's components, trial balances and
@@ -17,7 +17,10 @@ transaction detail, and it:
    red-flag items into the target sample,
 6. tracks **evidence reuse at assertion level**: when a transaction already
    tested under Revenue is selected again under AR, it says exactly which
-   assertions can be reused and which still need testing.
+   assertions can be reused and which still need testing,
+7. lets reviewers **clear or escalate** each red flag with a written rationale
+   (logged), **fuzzy-matches** mis-keyed postings of the same transaction, and
+   **exports an Excel working paper** with a sign-off cover.
 
 > The core idea: **not just finding anomalous transactions, but systematising the
 > audit workflow** - every scope, sample, reuse and alert decision carries a reason.
@@ -36,16 +39,22 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-On page 1 click **"Build the full demo in one click"**, then browse pages 2-6.
+On page 1 click **"Build the full demo in one click"**, then browse pages 2-8.
 Or build the demo database from the command line:
 
 ```bash
 python pipeline.py
 ```
 
+Export the Excel working paper from the command line:
+
+```bash
+python pipeline.py --export auditscope_wp.xlsx
+```
+
 Open any page directly with `?page=N`, e.g. `http://localhost:8501/?page=6`.
 
-Run the tests (52):
+Run the tests (69):
 
 ```bash
 python -m pytest -q
@@ -62,7 +71,9 @@ python -m pytest -q
 | **3 - Scoping** | Component scope (Full / Specific / Analytical review) from contribution and risk; account scope (Target + NSS / Target / NSS / Specific / None) from TE, SAD, risk and account type |
 | **4 - Sampling** | Target items (>= TE, round amounts, period-end postings, **red-flag score >= threshold**) + seeded NSS from the remainder |
 | **5 - Evidence Reuse** | Reusable / Partially reusable / Not reusable per sample, the assertions still to perform, a test-recording form, editable assertion requirements, and estimated time saved |
-| **6 - Red-Flag Alerts** | 8 rules with score, severity, description and recommended action; configurable thresholds; red flag -> target sample linkage |
+| **6 - Red-Flag Alerts** | 8 rules with score, severity, description and recommended action; configurable thresholds; **review workflow** (Open / Under review / Cleared / Escalated, rationale required, logged); red flag -> target sample linkage |
+| **7 - Fuzzy Matching** | Candidate pairs of differently-keyed postings that are probably the same transaction, with score and reasons; confirm or reject; confirmed links feed evidence reuse |
+| **8 - Summary & Export** | Engagement dashboard and the **Excel working paper** download |
 
 ### Screenshots
 
@@ -71,6 +82,8 @@ python -m pytest -q
 | ![Scoping](docs/screenshots/3-scoping.png) | ![Sampling](docs/screenshots/4-sampling.png) |
 | **Evidence reuse** | **Red-flag alerts** |
 | ![Evidence reuse](docs/screenshots/5-evidence-reuse.png) | ![Red-flag alerts](docs/screenshots/6-red-flags.png) |
+| **Alert review** | **Fuzzy matching** |
+| ![Alert review](docs/screenshots/6-red-flags-review.png) | ![Fuzzy matching](docs/screenshots/7-fuzzy-matching.png) |
 
 ---
 
@@ -123,18 +136,50 @@ highest alert + 5 per extra alert (max 100); at or above the threshold
 transaction in two accounts is never reported as a duplicate. All thresholds
 are adjustable on page 6.
 
+### Alert review (V3)
+Each alert has a stable key (rule + transaction, or rule + entity for
+aggregate rules), so a review decision survives re-running detection.
+Open -> Under review -> **Cleared** (explained) or **Escalated** (needs
+follow-up); clearing or escalating requires a rationale and a reviewer, and
+every change is appended to a review log. Cleared alerts stop forcing items
+into the target sample; escalated ones keep doing so.
+
+### Fuzzy transaction matching (V3)
+Exact hashes miss a posting keyed slightly differently. Candidate pairs must
+share entity and counterparty, have amounts within tolerance (1.00 or 0.5%)
+and dates within 3 days; they are scored
+`50 + 30 x reference similarity + 20 x date closeness`, where reference
+similarity is edit distance on invoice / contract / bank references after
+removing punctuation and case. A cross-account pair is labelled *same
+transaction, different accounts*; a same-account pair *possible duplicate
+posting*. Once an auditor confirms a link, evidence on either record counts
+for both.
+
+```
+DOC-0017  REV4000  INV-1902  2026-12-31  CUST-04  68,000
+DOC-0061  AR1200   INV1902   2026-12-30  CUST-04  68,000   -> score 95, confirmed
+AR sample for DOC-0061: Partially reusable -> perform only Existence, Valuation, Rights
+```
+
+### Excel working paper (V3)
+Cover (engagement, active materiality, key figures, prepared / reviewed
+sign-off), then Materiality, Component scope, Account scope, Samples (WP
+references and source documents), Evidence, Red flags (with review status),
+Transaction links and Review log, all with frozen headers and filters.
+
 ---
 
 ## Architecture
 
 ```
-Streamlit UI (app.py)          6 pages, deep-linkable with ?page=N
+Streamlit UI (app.py)          8 pages, deep-linkable with ?page=N
         |
 Service layer (pipeline.py)    import -> scoping -> red flags -> sampling -> reuse
         |
 Engines (engines/)             pure functions, no UI/DB, unit-tested
   materiality . component_scoping . account_scoping . hashing
-  sampling . evidence_reuse . red_flags
+  sampling . evidence_reuse . red_flags . alert_review . fuzzy_match
+Export (workpaper.py)          Excel working paper (openpyxl)
         |
 Data layer (db.py)             sqlite3 + pandas; schema, imports, migrations
         |
@@ -149,8 +194,9 @@ reproducible.
 
 ```
 AuditScope/
-├── app.py                    # Streamlit front end (6 pages)
-├── pipeline.py               # workflow steps + one-command demo builder
+├── app.py                    # Streamlit front end (8 pages)
+├── pipeline.py               # workflow steps + one-command demo / export
+├── workpaper.py              # Excel working-paper export
 ├── db.py                     # SQLite schema, imports, read/write, migrations
 ├── engines/
 │   ├── materiality.py        #   PM / TE / SAD
@@ -159,8 +205,10 @@ AuditScope/
 │   ├── hashing.py            #   unique transaction ID
 │   ├── sampling.py           #   Target + NSS sampling (+ red-flag linkage)
 │   ├── evidence_reuse.py     #   assertion-coverage evidence reuse
-│   └── red_flags.py          #   red-flag rules + risk scores
-├── tests/                    # 52 unit + end-to-end tests
+│   ├── red_flags.py          #   red-flag rules + risk scores
+│   ├── alert_review.py       #   review / clearance workflow
+│   └── fuzzy_match.py        #   fuzzy transaction matching
+├── tests/                    # 69 unit + end-to-end tests
 ├── data/templates/           # 6 sample CSVs (simulated group, planted anomalies)
 ├── docs/
 │   ├── DESIGN_DOC.md         # problem, 9 modules, formulas
@@ -184,15 +232,17 @@ AuditScope/
 | `evidence_tests.csv` | no | transaction_id or transaction_hash, tested_account, assertion, test_result |
 
 The sample data contains deliberately planted cases (a sale posted to both
-Revenue and AR, duplicate invoices and bank references, repeated same-amount
-payments, missing contracts, year-end revenue) so every feature has something
-to show.
+Revenue and AR, the same sale mis-keyed in AR, duplicate invoices and bank
+references, repeated same-amount payments, missing contracts, year-end
+revenue) so every feature has something to show.
 
 ## Roadmap
 
-V1 (MVP) and V2 (red-flag analytics) are delivered. V3 ideas: multi-engagement
-and user login, alert review / clearance workflow, working-paper export,
-fuzzy transaction matching, ML anomaly detection, FastAPI + PostgreSQL.
+V1 (MVP), V2 (red-flag analytics) and the first V3 features (alert review,
+working-paper export, fuzzy matching) are delivered. Next V3 ideas:
+multi-engagement and user login, sampling history, auto re-scope after audit
+adjustments, statistical (MUS) sampling, ML anomaly detection, FastAPI +
+PostgreSQL.
 See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
 [`docs/TIMELINE.md`](docs/TIMELINE.md).
 

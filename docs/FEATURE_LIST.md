@@ -56,11 +56,12 @@ Goal: behave like a real product.
 | 4 | Sampling history |
 | 5 | Auto re-scope after audit adjustments |
 | 6 | AI-generated audit memo |
-| 7 | Export Excel working paper |
+| 7 | Export Excel working paper - **done (V3.2)** |
 | 8 | Dashboard summary (full) |
 | 9 | ML anomaly detection |
 | 10 | Role-based access control |
-| 11 | Fuzzy transaction match |
+| 11 | Fuzzy transaction match - **done (V3.3)** |
+| + | Alert review / clearance workflow - **done (V3.1)** |
 
 Upgraded stack: `React/Next.js . FastAPI . PostgreSQL . Pandas . scikit-learn .
 Plotly/Power BI . Docker . Render/Railway/AWS`

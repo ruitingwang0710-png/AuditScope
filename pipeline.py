@@ -22,7 +22,7 @@ import pandas as pd
 
 import db
 from engines import (add_hashes, alerts_for_sampling, assess_samples,
-                     compute_materiality,
+                     compute_materiality, expand_tests_with_links, link_groups,
                      detect_red_flags, requirements_from_rows, score_accounts,
                      score_components, select_samples, transaction_risk_scores)
 
@@ -107,11 +107,17 @@ def run_red_flags(c, eid: int, rules: dict | None = None) -> int:
 
 
 def run_reuse_assessment(c) -> list[dict]:
-    """Re-assess every sample's testing / reuse status from evidence_tests."""
+    """
+    Re-assess every sample's testing / reuse status from evidence_tests.
+    Evidence on a hash confirmed (fuzzy match) as the same transaction counts too.
+    """
     samples = db.read_table(c, "samples").to_dict("records")
     if not samples:
         return []
     tests = db.read_table(c, "evidence_tests").to_dict("records")
+    eid = first_engagement_id(c)
+    if eid is not None:
+        tests = expand_tests_with_links(tests, db.confirmed_links(c, eid))
     assessed = assess_samples(samples, tests, account_type_map(c),
                               current_requirements(c))
     db.update_sample_assessments(c, assessed)
@@ -131,6 +137,8 @@ def run_sampling(c, eid: int, te: float, nss_sample_size: int = 5,
     db.set_transaction_hashes(c, [(t["transaction_id"], t["transaction_hash"])
                                   for t in hashed])
     tested = db.tested_hashes(c)
+    groups = link_groups(db.confirmed_links(c, eid))
+    tested |= {h for t in tested for h in groups.get(t, set())}
     # Cleared alerts have been explained by a reviewer and no longer force a pick
     rf_scores = transaction_risk_scores(
         alerts_for_sampling(db.read_alerts(c, eid), db.read_alert_reviews(c, eid)))

@@ -2,7 +2,8 @@
 app.py - AuditScope Streamlit front end (V1 + V2 red flags)
 ===========================================================
 Pages: (1) Upload Data  (2) Materiality  (3) Scoping  (4) Sampling
-       (5) Evidence Reuse  (6) Red-Flag Alerts  (7) Summary & Export
+       (5) Evidence Reuse  (6) Red-Flag Alerts  (7) Fuzzy Matching
+       (8) Summary & Export
 Data is persisted in a local SQLite database (auditscope.db); pages share
 state by reading from the database. Workflow steps live in pipeline.py.
 Run with:  streamlit run app.py      (deep link a page with ?page=N)
@@ -20,7 +21,8 @@ import pipeline
 from engines import (compute_materiality, add_hashes, ASSERTIONS,
                      required_assertions, reuse_summary, transaction_risk_scores,
                      alert_summary, DEFAULT_RULES, REVIEW_STATUSES, merge_reviews,
-                     alerts_for_sampling, review_summary)
+                     alerts_for_sampling, review_summary,
+                     DEFAULT_FUZZY, find_candidates)
 from engines.red_flags import RULE_META
 from pipeline import (account_type_map, current_requirements, first_engagement_id,
                       run_reuse_assessment)
@@ -41,7 +43,8 @@ def con():
 st.sidebar.title("🧭 AuditScope")
 st.sidebar.caption("Group Audit Sampling, Evidence Reuse & Red-Flag Analytics")
 PAGES = ["1 - Upload Data", "2 - Materiality", "3 - Scoping", "4 - Sampling",
-         "5 - Evidence Reuse", "6 - Red-Flag Alerts", "7 - Summary & Export"]
+         "5 - Evidence Reuse", "6 - Red-Flag Alerts", "7 - Fuzzy Matching",
+         "8 - Summary & Export"]
 try:
     _start = min(max(int(st.query_params.get("page", 1)), 1), len(PAGES)) - 1
 except ValueError:
@@ -55,7 +58,7 @@ st.sidebar.caption("Educational prototype - simulated data - no client-confident
 # ============================================================ Page 1: Upload
 if page == "1 - Upload Data":
     st.title("1 - Upload Group Data")
-    st.write("Upload the 4 CSV files (or try the built-in sample first). "
+    st.write("Upload the CSV files below (or try the built-in sample first). "
              "Importing writes the data into a local SQLite database.")
 
     c1, c2 = st.columns(2)
@@ -77,7 +80,7 @@ if page == "1 - Upload Data":
         s = pipeline.build_demo(DB_PATH)
         st.success(f"Demo ready: {s['transactions']} transactions, {s['alerts']} "
                    f"red-flag alerts, {s['samples']} samples across "
-                   f"{s['testable_accounts']} testable accounts. Browse pages 2-6.")
+                   f"{s['testable_accounts']} testable accounts. Browse pages 2-8.")
 
     if st.button("Import / Re-import", type="primary", width="stretch"):
         def rd(uploaded, name):
@@ -521,10 +524,80 @@ elif page == "6 - Red-Flag Alerts":
     c.close()
 
 
-# ============================================================ Page 7: Summary & Export
-elif page == "7 - Summary & Export":
+# ============================================================ Page 7: Fuzzy Matching
+elif page == "7 - Fuzzy Matching":
+    st.title("7 - Fuzzy Matching")
+    st.caption("Exact hashes miss the same transaction when one posting is keyed "
+               "differently (INV-1902 vs INV1902, a day apart). Candidates share the "
+               "entity and counterparty, have amounts within tolerance and dates in "
+               "a window, and are scored on reference similarity and date closeness. "
+               "Confirm a match to let evidence reuse treat the two as one.")
+    c = con()
+    eid = first_engagement_id(c)
+    txns = db.read_table(c, "transactions")
+    if eid is None or txns.empty:
+        st.warning("Import an engagement with transactions on '1 - Upload Data' first.")
+        st.stop()
+    if st.session_state.get("flash_link"):
+        st.success(st.session_state.pop("flash_link"))
+
+    pc = st.columns(4)
+    cfg = {"max_days": pc[0].number_input("Date window (days)", 0, 30,
+                                          DEFAULT_FUZZY["max_days"]),
+           "amount_abs_tol": pc[1].number_input("Amount tolerance (abs)", 0.0, 1e6,
+                                                DEFAULT_FUZZY["amount_abs_tol"]),
+           "amount_rel_tol": pc[2].number_input("Amount tolerance (%)", 0.0, 10.0,
+                                                DEFAULT_FUZZY["amount_rel_tol"] * 100) / 100,
+           "min_score": pc[3].slider("Minimum score", 50, 100, DEFAULT_FUZZY["min_score"])}
+    cands = find_candidates(txns.to_dict("records"), cfg)
+    links = db.read_transaction_links(c, eid)
+    decided = {(r.hash_a, r.hash_b): r.status for r in links.itertuples()}
+    for x in cands:
+        x["status"] = decided.get((x["hash_a"], x["hash_b"]), "Candidate")
+
+    m = st.columns(3)
+    m[0].metric("Candidates", len(cands))
+    m[1].metric("Confirmed links", int((links["status"] == "Confirmed").sum()) if len(links) else 0)
+    m[2].metric("Rejected", int((links["status"] == "Rejected").sum()) if len(links) else 0)
+
+    if not cands:
+        st.info("No candidate pairs at these settings.")
+    else:
+        cdf = pd.DataFrame(cands)
+        st.dataframe(cdf[["status", "score", "kind", "doc_a", "account_a", "doc_b",
+                          "account_b", "reason", "hash_a", "hash_b"]],
+                     width="stretch", hide_index=True)
+        labels = {i: f"[{x['status']}] {x['score']:.0f} - {x['doc_a']} ({x['account_a']}) "
+                     f"~ {x['doc_b']} ({x['account_b']})" for i, x in enumerate(cands)}
+        with st.form("link"):
+            pick = st.selectbox("Candidate", list(labels), format_func=labels.get)
+            lc = st.columns([1, 1, 2])
+            decision = lc[0].selectbox("Decision", ["Confirmed", "Rejected"])
+            who = lc[1].text_input("Reviewer", "S. Manager")
+            why = lc[2].text_input("Note", placeholder="e.g. Same sale; AR invoice "
+                                                         "number keyed without hyphen")
+            go = st.form_submit_button("Save decision", type="primary")
+        if go:
+            try:
+                db.set_transaction_link(c, eid, cands[pick], decision, why, who)
+                pipeline.run_reuse_assessment(c)
+                st.session_state["flash_link"] = (
+                    f"Link {decision.lower()}; evidence reuse re-assessed. Re-run "
+                    f"'4 - Sampling' to refresh NSS exclusions.")
+                st.rerun()
+            except ValueError as e:
+                st.error(str(e))
+    if len(links):
+        with st.expander(f"Decided links ({len(links)})"):
+            st.dataframe(links.drop(columns=["engagement_id"]), width="stretch",
+                         hide_index=True)
+    c.close()
+
+
+# ============================================================ Page 8: Summary & Export
+elif page == "8 - Summary & Export":
     from workpaper import build_workpaper, engagement_summary
-    st.title("7 - Summary & Export")
+    st.title("8 - Summary & Export")
     c = con()
     eid = first_engagement_id(c)
     if eid is None:
@@ -552,7 +625,8 @@ elif page == "7 - Summary & Export":
     st.subheader("Excel working paper")
     st.write("Cover (engagement, materiality, key figures, sign-off), materiality "
              "versions, component and account scope, samples with WP references, "
-             "evidence, red flags with review status, and the review log.")
+             "evidence, red flags with review status, fuzzy-match transaction links, "
+             "and the review log.")
     eng = db.read_table(c, "engagements")
     fname = (f"AuditScope_WP_{eng.iloc[0]['group_name'].replace(' ', '_')}_"
              f"FY{eng.iloc[0]['financial_year']}.xlsx")

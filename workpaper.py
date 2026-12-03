@@ -10,6 +10,7 @@ Builds one .xlsx working paper for an engagement from the SQLite database:
                  selection reason, testing and reuse status
   Evidence       the evidence_tests log
   Red flags      alerts with their review status and rationale
+  Transaction links  fuzzy-match decisions
   Review log     every review decision (who / when / from / to / why)
 
     python pipeline.py --export auditscope_wp.xlsx
@@ -224,6 +225,14 @@ def build_workpaper(con, eid: int) -> bytes:
              "review_note", "reviewed_by", "reviewed_at"]
     _sheet(wb, "Red flags", adf[[c for c in acols if c in adf.columns]],
            "Cleared alerts carry the reviewer's rationale; Escalated alerts need follow-up.")
+
+    links = db.read_transaction_links(con, eid)
+    _sheet(wb, "Transaction links",
+           links.drop(columns=["engagement_id"]) if len(links) else
+           pd.DataFrame(columns=["hash_a", "hash_b", "score", "kind", "reason",
+                                 "status", "note", "decided_by", "decided_at"]),
+           "Fuzzy-match decisions. Confirmed pairs are treated as one transaction "
+           "for evidence reuse.")
 
     _sheet(wb, "Review log", db.read_review_log(con, eid))
 
