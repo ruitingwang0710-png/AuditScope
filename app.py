@@ -1,26 +1,28 @@
 """
-app.py - AuditScope Streamlit front end (V1 + V2 red flags, Weeks 2-5)
-=======================================================================
+app.py - AuditScope Streamlit front end (V1 + V2 red flags)
+===========================================================
 Pages: (1) Upload Data  (2) Materiality  (3) Scoping  (4) Sampling
        (5) Evidence Reuse  (6) Red-Flag Alerts
 Data is persisted in a local SQLite database (auditscope.db); pages share
-state by reading from the database.
-Run with:  streamlit run app.py
+state by reading from the database. Workflow steps live in pipeline.py.
+Run with:  streamlit run app.py      (deep link a page with ?page=1..6)
 """
 from __future__ import annotations
 
 import os
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
 import db
-from engines import (compute_materiality, score_components, score_accounts,
-                     add_hashes, select_samples, ASSERTIONS, required_assertions,
-                     requirements_from_rows, assess_samples, reuse_summary,
-                     detect_red_flags, transaction_risk_scores, alert_summary,
-                     DEFAULT_RULES)
+import pipeline
+from engines import (compute_materiality, add_hashes, ASSERTIONS,
+                     required_assertions, reuse_summary, transaction_risk_scores,
+                     alert_summary, DEFAULT_RULES)
 from engines.red_flags import RULE_META
+from pipeline import (account_type_map, current_requirements, first_engagement_id,
+                      run_reuse_assessment)
 
 HERE = os.path.dirname(__file__)
 DB_PATH = os.path.join(HERE, "auditscope.db")
@@ -34,41 +36,16 @@ def con():
     return db.connect(DB_PATH)
 
 
-def first_engagement_id(c) -> int | None:
-    row = c.execute("SELECT engagement_id FROM engagements ORDER BY engagement_id LIMIT 1").fetchone()
-    return row[0] if row else None
-
-
-def account_type_map(c) -> dict:
-    acc = db.read_table(c, "accounts")
-    return {(int(r.entity_id), str(r.account_code)): r.account_type
-            for r in acc.itertuples()}
-
-
-def current_requirements(c) -> dict:
-    return requirements_from_rows(
-        db.read_table(c, "assertion_requirements").to_dict("records"))
-
-
-def run_reuse_assessment(c) -> list[dict]:
-    """Re-assess every sample's testing / reuse status from evidence_tests."""
-    samples = db.read_table(c, "samples").to_dict("records")
-    if not samples:
-        return []
-    tests = db.read_table(c, "evidence_tests").to_dict("records")
-    assessed = assess_samples(samples, tests, account_type_map(c),
-                              current_requirements(c))
-    db.update_sample_assessments(c, assessed)
-    return assessed
-
-
 # ============================================================ Sidebar
 st.sidebar.title("🧭 AuditScope")
-st.sidebar.caption("Group Audit Sampling & Analytics - V1")
-page = st.sidebar.radio("Navigation",
-                        ["1 - Upload Data", "2 - Materiality", "3 - Scoping",
-                         "4 - Sampling", "5 - Evidence Reuse",
-                         "6 - Red-Flag Alerts"])
+st.sidebar.caption("Group Audit Sampling, Evidence Reuse & Red-Flag Analytics")
+PAGES = ["1 - Upload Data", "2 - Materiality", "3 - Scoping", "4 - Sampling",
+         "5 - Evidence Reuse", "6 - Red-Flag Alerts"]
+try:
+    _start = min(max(int(st.query_params.get("page", 1)), 1), len(PAGES)) - 1
+except ValueError:
+    _start = 0
+page = st.sidebar.radio("Navigation", PAGES, index=_start)
 st.sidebar.divider()
 st.sidebar.caption("Educational prototype - simulated data - no client-confidential "
                    "information or proprietary firm methodology")
@@ -94,7 +71,14 @@ if page == "1 - Upload Data":
 
     use_tpl = st.checkbox("Use the built-in sample template (ABC Holdings FY2026)", value=False)
 
-    if st.button("Import / Re-import", type="primary", use_container_width=True):
+    if st.button("Build the full demo in one click (sample data, every step)",
+                 width="stretch"):
+        s = pipeline.build_demo(DB_PATH)
+        st.success(f"Demo ready: {s['transactions']} transactions, {s['alerts']} "
+                   f"red-flag alerts, {s['samples']} samples across "
+                   f"{s['testable_accounts']} testable accounts. Browse pages 2-6.")
+
+    if st.button("Import / Re-import", type="primary", width="stretch"):
         def rd(uploaded, name):
             if use_tpl:
                 return pd.read_csv(os.path.join(TPL, name))
@@ -111,28 +95,11 @@ if page == "1 - Upload Data":
             st.error("engagements / components / accounts are required "
                      "(or tick the sample template).")
         else:
-            # Rebuild from scratch
-            if os.path.exists(DB_PATH):
-                os.remove(DB_PATH)
-            db.init_db(DB_PATH)
-            c = con()
-            n_e = db.load_engagements(c, eng)
-            n_c = db.load_components(c, comp)
-            n_a = db.load_accounts(c, acc)
-            n_t = db.load_transactions(c, txn) if txn is not None else 0
-            c.commit()
-            n_v = db.load_evidence_tests(c, ev) if ev is not None and n_t else 0
-            eid = first_engagement_id(c)
-            n_m = 0
-            if mat is not None and eid is not None:
-                for _, r in mat.iterrows():
-                    m = compute_materiality(r.to_dict())
-                    db.save_materiality_version(c, eid, m, make_active=True)  # last one active
-                    n_m += 1
-            c.close()
-            st.success(f"Imported: engagements {n_e} - components {n_c} - "
-                       f"accounts {n_a} - transactions {n_t} - materiality versions {n_m} - "
-                       f"evidence tests {n_v}")
+            n = pipeline.import_data(DB_PATH, {
+                "engagements": eng, "components": comp, "accounts": acc,
+                "materiality": mat, "transactions": txn, "evidence": ev})
+            st.success("Imported: " + " - ".join(f"{k.replace('_', ' ')} {v}"
+                                                  for k, v in n.items()))
             st.info("Next, open '2 - Materiality' to confirm PM/TE/SAD, then '3 - Scoping'.")
 
     st.divider()
@@ -142,7 +109,7 @@ if page == "1 - Upload Data":
         df = db.read_table(c, t)
         if len(df):
             st.markdown(f"**Loaded - {label} ({len(df)})**")
-            st.dataframe(df, use_container_width=True, hide_index=True)
+            st.dataframe(df, width="stretch", hide_index=True)
     c.close()
 
 
@@ -193,7 +160,7 @@ elif page == "2 - Materiality":
         st.subheader("Version history (is_active = 1 is the live version)")
         st.dataframe(hist[["version_id", "benchmark_type", "benchmark_amount",
                            "pm", "te", "sad", "reason_for_revision", "is_active"]],
-                     use_container_width=True, hide_index=True)
+                     width="stretch", hide_index=True)
     c.close()
 
 
@@ -214,16 +181,7 @@ elif page == "3 - Scoping":
     st.caption(f"Using active materiality: TE {te:,.0f} - SAD {sad:,.0f}")
 
     if st.button("Run scoping engines", type="primary"):
-        comp = db.read_table(c, "components").to_dict("records")
-        scored_c = score_components(comp)
-        for r in scored_c:
-            db.update_component_scope(c, r["entity_id"], r["contribution_pct"],
-                                      r["scope_decision"], r["scope_reason"])
-        acc = db.read_table(c, "accounts").to_dict("records")
-        scored_a = score_accounts(acc, te, sad)
-        for r in scored_a:
-            db.update_account_scope(c, r["account_id"], r["testing_required"],
-                                    r["testing_type"], r["testing_reason"])
+        pipeline.run_scoping(c, te, sad)
         st.success("Scoping complete and written back to the database.")
 
     comp = db.read_table(c, "components")
@@ -233,7 +191,7 @@ elif page == "3 - Scoping":
         st.caption(f"Full-scope components: {n_full} / {len(comp)}")
         st.dataframe(comp[["entity_name", "revenue", "pbt", "risk_rating",
                            "contribution_pct", "scope_decision", "scope_reason"]],
-                     use_container_width=True, hide_index=True)
+                     width="stretch", hide_index=True)
 
     acc = db.read_table(c, "accounts")
     if len(acc) and acc["testing_type"].notna().any():
@@ -243,7 +201,7 @@ elif page == "3 - Scoping":
         st.dataframe(acc[["entity_id", "account_name", "account_type", "balance",
                           "risk_rating", "testing_required", "testing_type",
                           "testing_reason"]],
-                     use_container_width=True, hide_index=True)
+                     width="stretch", hide_index=True)
     c.close()
 
 
@@ -287,31 +245,8 @@ elif page == "4 - Sampling":
                    f"threshold.")
 
     if st.button("Run sampling", type="primary"):
-        # 1) hash the whole population and write back
-        hashed = add_hashes(txns.to_dict("records"))
-        db.set_transaction_hashes(c, [(t["transaction_id"], t["transaction_hash"])
-                                      for t in hashed])
-        # 2) sample each testable account's population; hashes with prior
-        #    evidence become reuse candidates and are kept out of fresh NSS
-        tested = db.tested_hashes(c)
-        testable = accts[accts["testing_required"] == 1][["entity_id", "account_code"]]
-        all_samples = []
-        for _, a in testable.iterrows():
-            pop = [t for t in hashed
-                   if t["entity_id"] == a["entity_id"]
-                   and str(t["account_code"]) == str(a["account_code"])]
-            if not pop:
-                continue
-            for s in select_samples(pop, te, already_tested_hashes=tested,
-                                    config={"nss_sample_size": int(nss_n),
-                                            "red_flag_threshold": float(rf_thr)},
-                                    red_flag_scores=rf_scores):
-                s["entity_id"] = int(a["entity_id"])
-                s["account_code"] = a["account_code"]
-                all_samples.append(s)
-        n = db.save_samples(c, eid, all_samples)
-        run_reuse_assessment(c)
-        st.success(f"Generated {n} samples across {len(testable)} testable accounts "
+        n, n_acc = pipeline.run_sampling(c, eid, te, int(nss_n), float(rf_thr))
+        st.success(f"Generated {n} samples across {n_acc} testable accounts "
                    f"(reuse status assessed against recorded evidence).")
 
     samples = db.read_table(c, "samples")
@@ -326,7 +261,7 @@ elif page == "4 - Sampling":
         st.dataframe(samples[["entity_id", "account_code", "transaction_hash",
                               "sample_type", "selection_reason", "testing_status",
                               "reuse_status"]],
-                     use_container_width=True, hide_index=True)
+                     width="stretch", hide_index=True)
     c.close()
 
 
@@ -388,7 +323,7 @@ elif page == "5 - Evidence Reuse":
         ev = db.read_table(c, "evidence_tests")
         if len(ev):
             st.markdown(f"**Evidence log ({len(ev)} rows)**")
-            st.dataframe(ev.drop(columns=["test_id"]), use_container_width=True,
+            st.dataframe(ev.drop(columns=["test_id"]), width="stretch",
                          hide_index=True)
 
     # ---------------------------------------------------------- requirements
@@ -397,7 +332,7 @@ elif page == "5 - Evidence Reuse":
                  "change how reuse is assessed.")
         rq = db.read_table(c, "assertion_requirements")
         edited = st.data_editor(rq[["account_type", "assertion", "is_required"]],
-                                num_rows="dynamic", use_container_width=True,
+                                num_rows="dynamic", width="stretch",
                                 hide_index=True, key="req_editor")
         if st.button("Save requirements"):
             c.execute("DELETE FROM assertion_requirements")
@@ -439,12 +374,12 @@ elif page == "5 - Evidence Reuse":
                 "assertions_to_perform", "reuse_reason"]
         if len(flagged):
             st.subheader("Samples with prior evidence under another account")
-            st.dataframe(flagged[show], use_container_width=True, hide_index=True)
+            st.dataframe(flagged[show], width="stretch", hide_index=True)
         else:
             st.info("No sample has prior evidence under another account yet. Record "
                     "a test, then select the same transaction under another account.")
         with st.expander(f"All samples ({len(samples)})"):
-            st.dataframe(samples[show], use_container_width=True, hide_index=True)
+            st.dataframe(samples[show], width="stretch", hide_index=True)
     c.close()
 
 
@@ -483,8 +418,7 @@ elif page == "6 - Red-Flag Alerts":
             "Financial year end (MM-DD)", DEFAULT_RULES["financial_year_end"])
 
     if st.button("Run red-flag detection", type="primary"):
-        alerts = detect_red_flags(txns.to_dict("records"), account_type_map(c), rules)
-        n = db.save_alerts(c, eid, alerts)
+        n = pipeline.run_red_flags(c, eid, rules)
         st.success(f"{n} alerts generated. Re-run '4 - Sampling' to pull high-score "
                    f"transactions into the target sample.")
 
@@ -502,7 +436,15 @@ elif page == "6 - Red-Flag Alerts":
     m[4].metric("Flagged transactions", summ["flagged_transactions"])
 
     adf = pd.DataFrame(alerts)
-    st.bar_chart(adf["alert_type"].value_counts(), horizontal=True)
+    by_type = (adf["alert_type"].str.replace("_", " ").str.capitalize()
+               .value_counts().rename_axis("alert type").reset_index(name="alerts"))
+    st.altair_chart(
+        alt.Chart(by_type).mark_bar().encode(
+            x=alt.X("alerts:Q", axis=alt.Axis(tickMinStep=1, title="alerts")),
+            y=alt.Y("alert type:N", sort="-x", title=None,
+                    axis=alt.Axis(labelLimit=260)),
+            tooltip=["alert type", "alerts"]).properties(height=240),
+        width="stretch")
 
     f1, f2 = st.columns(2)
     sev = f1.multiselect("Severity", ["High", "Medium", "Low"],
@@ -513,7 +455,7 @@ elif page == "6 - Red-Flag Alerts":
         view = view[view["alert_type"].isin(types)]
     st.dataframe(view[["severity", "alert_score", "alert_type", "entity_id",
                        "transaction_hash", "description", "recommended_action"]],
-                 use_container_width=True, hide_index=True)
+                 width="stretch", hide_index=True)
 
     # ---------------------------------------------------------- sampling linkage
     st.subheader("Red flag -> target sample linkage")
@@ -532,5 +474,5 @@ elif page == "6 - Red-Flag Alerts":
     st.caption("in_target_sample reflects the last '4 - Sampling' run. A transaction "
                "outside every testable account cannot enter a sample even with a "
                "high score.")
-    st.dataframe(link, use_container_width=True, hide_index=True)
+    st.dataframe(link, width="stretch", hide_index=True)
     c.close()

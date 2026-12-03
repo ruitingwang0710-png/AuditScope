@@ -1,0 +1,175 @@
+"""
+pipeline.py - AuditScope workflow steps (service layer)
+=======================================================
+The steps the Streamlit pages trigger, as plain functions over a SQLite
+connection, so the UI, the demo builder and tests all run the same code:
+
+    import_data -> run_scoping -> run_red_flags -> run_sampling -> run_reuse_assessment
+
+Build a fully populated demo database from the sample templates with:
+
+    python pipeline.py            # writes auditscope.db next to this file
+    python pipeline.py --db x.db  # or somewhere else
+"""
+from __future__ import annotations
+
+import argparse
+import os
+
+import pandas as pd
+
+import db
+from engines import (add_hashes, assess_samples, compute_materiality,
+                     detect_red_flags, requirements_from_rows, score_accounts,
+                     score_components, select_samples, transaction_risk_scores)
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TEMPLATE_DIR = os.path.join(HERE, "data", "templates")
+TEMPLATE_FILES = {
+    "engagements": "engagements.csv", "components": "components.csv",
+    "accounts": "accounts.csv", "materiality": "materiality_inputs.csv",
+    "transactions": "transactions.csv", "evidence": "evidence_tests.csv",
+}
+
+
+# ----------------------------------------------------------------- helpers
+def first_engagement_id(c) -> int | None:
+    row = c.execute("SELECT engagement_id FROM engagements "
+                    "ORDER BY engagement_id LIMIT 1").fetchone()
+    return row[0] if row else None
+
+
+def account_type_map(c) -> dict:
+    acc = db.read_table(c, "accounts")
+    return {(int(r.entity_id), str(r.account_code)): r.account_type
+            for r in acc.itertuples()}
+
+
+def current_requirements(c) -> dict:
+    return requirements_from_rows(
+        db.read_table(c, "assertion_requirements").to_dict("records"))
+
+
+def read_templates() -> dict[str, pd.DataFrame]:
+    return {k: pd.read_csv(os.path.join(TEMPLATE_DIR, f))
+            for k, f in TEMPLATE_FILES.items()}
+
+
+# ----------------------------------------------------------------- steps
+def import_data(db_path: str, frames: dict[str, pd.DataFrame | None]) -> dict[str, int]:
+    """
+    Rebuild the database from scratch from DataFrames keyed like TEMPLATE_FILES
+    (engagements / components / accounts required; the rest optional).
+    The last materiality row becomes the active version. Returns row counts.
+    """
+    if os.path.exists(db_path):
+        os.remove(db_path)
+    db.init_db(db_path)
+    c = db.connect(db_path)
+    try:
+        n = {"engagements": db.load_engagements(c, frames["engagements"]),
+             "components": db.load_components(c, frames["components"]),
+             "accounts": db.load_accounts(c, frames["accounts"])}
+        txn = frames.get("transactions")
+        n["transactions"] = db.load_transactions(c, txn) if txn is not None else 0
+        c.commit()
+        ev = frames.get("evidence")
+        n["evidence_tests"] = (db.load_evidence_tests(c, ev)
+                               if ev is not None and n["transactions"] else 0)
+        eid = first_engagement_id(c)
+        n["materiality_versions"] = 0
+        mat = frames.get("materiality")
+        if mat is not None and eid is not None:
+            for _, r in mat.iterrows():
+                db.save_materiality_version(c, eid, compute_materiality(r.to_dict()),
+                                            make_active=True)
+                n["materiality_versions"] += 1
+    finally:
+        c.close()
+    return n
+
+
+def run_scoping(c, te: float, sad: float) -> None:
+    for r in score_components(db.read_table(c, "components").to_dict("records")):
+        db.update_component_scope(c, r["entity_id"], r["contribution_pct"],
+                                  r["scope_decision"], r["scope_reason"])
+    for r in score_accounts(db.read_table(c, "accounts").to_dict("records"), te, sad):
+        db.update_account_scope(c, r["account_id"], r["testing_required"],
+                                r["testing_type"], r["testing_reason"])
+
+
+def run_red_flags(c, eid: int, rules: dict | None = None) -> int:
+    txns = db.read_table(c, "transactions").to_dict("records")
+    return db.save_alerts(c, eid, detect_red_flags(txns, account_type_map(c), rules))
+
+
+def run_reuse_assessment(c) -> list[dict]:
+    """Re-assess every sample's testing / reuse status from evidence_tests."""
+    samples = db.read_table(c, "samples").to_dict("records")
+    if not samples:
+        return []
+    tests = db.read_table(c, "evidence_tests").to_dict("records")
+    assessed = assess_samples(samples, tests, account_type_map(c),
+                              current_requirements(c))
+    db.update_sample_assessments(c, assessed)
+    return assessed
+
+
+def run_sampling(c, eid: int, te: float, nss_sample_size: int = 5,
+                 red_flag_threshold: float = 70) -> tuple[int, int]:
+    """
+    Hash the population, sample every testable account (Target + NSS, with
+    red-flag and already-tested linkage), save, then assess reuse.
+    Returns (samples generated, testable accounts).
+    """
+    txns = db.read_table(c, "transactions")
+    accts = db.read_table(c, "accounts")
+    hashed = add_hashes(txns.to_dict("records"))
+    db.set_transaction_hashes(c, [(t["transaction_id"], t["transaction_hash"])
+                                  for t in hashed])
+    tested = db.tested_hashes(c)
+    rf_scores = transaction_risk_scores(db.read_alerts(c, eid))
+    testable = accts[accts["testing_required"] == 1][["entity_id", "account_code"]]
+    all_samples = []
+    for _, a in testable.iterrows():
+        pop = [t for t in hashed
+               if t["entity_id"] == a["entity_id"]
+               and str(t["account_code"]) == str(a["account_code"])]
+        if not pop:
+            continue
+        for s in select_samples(pop, te, already_tested_hashes=tested,
+                                config={"nss_sample_size": int(nss_sample_size),
+                                        "red_flag_threshold": float(red_flag_threshold)},
+                                red_flag_scores=rf_scores):
+            s["entity_id"] = int(a["entity_id"])
+            s["account_code"] = a["account_code"]
+            all_samples.append(s)
+    n = db.save_samples(c, eid, all_samples)
+    run_reuse_assessment(c)
+    return n, len(testable)
+
+
+def build_demo(db_path: str) -> dict:
+    """Run the whole workflow on the sample templates. Returns a short summary."""
+    counts = import_data(db_path, read_templates())
+    c = db.connect(db_path)
+    try:
+        eid = first_engagement_id(c)
+        act = db.active_materiality(c, eid)
+        run_scoping(c, act["te"], act["sad"])
+        n_alerts = run_red_flags(c, eid)
+        n_samples, n_accts = run_sampling(c, eid, act["te"])
+    finally:
+        c.close()
+    return {**counts, "alerts": n_alerts, "samples": n_samples,
+            "testable_accounts": n_accts}
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description="Build the AuditScope demo database.")
+    ap.add_argument("--db", default=db.DEFAULT_DB, help="SQLite file to (re)create")
+    args = ap.parse_args()
+    summary = build_demo(args.db)
+    print(f"Demo database written to {args.db}")
+    for k, v in summary.items():
+        print(f"  {k:22s} {v}")

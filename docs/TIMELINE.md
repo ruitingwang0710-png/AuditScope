@@ -53,13 +53,16 @@ Deliverables:
 - Deferred to V3: `reference_links` / `counterparty_exposure` tables, bank-account
   concentration (needs a bank-account field), alert review/clearance workflow
 
-## Week 6 - Polish + GitHub + Resume
+## Week 6 - Polish + GitHub + Resume (done)
 Deliverables:
-- [ ] README (complete)
-- [ ] Screenshots
-- [ ] Demo video / GIF
-- [ ] Clean repo
-- [ ] Resume bullet + interview talking points
+- [x] README (complete): quick start, page guide, decision logic, architecture
+- [x] Screenshots - `docs/screenshots/`
+- [x] Demo GIF - `docs/screenshots/demo.gif`
+- [x] Clean repo: workflow steps moved to `pipeline.py` (shared by UI, CLI and
+      tests), one-click / one-command demo, `?page=N` deep links, Streamlit
+      deprecations removed, theme config
+- [x] Resume bullet + interview talking points - `docs/INTERVIEW_NOTES.md`
+- [x] 2 more end-to-end tests (52 total)
 
 ---
 

@@ -72,6 +72,9 @@ Plotly/Power BI . Docker . Render/Railway/AWS`
 
 ## CV bullet (after reaching V1 + part of V2)
 
+> Final version with numbers and interview talking points:
+> [`INTERVIEW_NOTES.md`](INTERVIEW_NOTES.md).
+
 ```
 AuditScope - Group Audit Sampling & Red-Flag Analytics System
 Python . SQL . Streamlit . SQLite . Pandas . Audit Analytics
