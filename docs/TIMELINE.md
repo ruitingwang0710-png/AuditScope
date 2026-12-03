@@ -90,6 +90,13 @@ Deliverables:
       working paper; planted mis-keyed AR posting (txn 61) in the sample data
 - [x] 10 more tests (69 total); screenshots and demo GIF refreshed
 
+### V3.4 - Sampling history (done)
+- [x] `sampling_runs` + `sample_history` tables: every run keeps its parameters,
+      materiality version / TE, counts, note, and a snapshot of its samples
+- [x] `engines/sampling_history.py`: compare two runs (added / removed / re-classified)
+- [x] History table and run comparison on page 4; "Sampling runs" sheet in the
+      working paper; 3 more tests
+
 ---
 
 ## Milestones

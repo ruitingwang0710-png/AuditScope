@@ -125,11 +125,12 @@ def run_reuse_assessment(c) -> list[dict]:
 
 
 def run_sampling(c, eid: int, te: float, nss_sample_size: int = 5,
-                 red_flag_threshold: float = 70) -> tuple[int, int]:
+                 red_flag_threshold: float = 70, run_by: str | None = None,
+                 note: str | None = None) -> tuple[int, int]:
     """
     Hash the population, sample every testable account (Target + NSS, with
-    red-flag and already-tested linkage), save, then assess reuse.
-    Returns (samples generated, testable accounts).
+    red-flag and already-tested linkage), save, assess reuse, and record the
+    run in the sampling history. Returns (samples generated, testable accounts).
     """
     txns = db.read_table(c, "transactions")
     accts = db.read_table(c, "accounts")
@@ -159,6 +160,10 @@ def run_sampling(c, eid: int, te: float, nss_sample_size: int = 5,
             all_samples.append(s)
     n = db.save_samples(c, eid, all_samples)
     run_reuse_assessment(c)
+    db.record_sampling_run(c, eid, "Target + NSS",
+                           {"nss_sample_size": int(nss_sample_size),
+                            "red_flag_threshold": float(red_flag_threshold),
+                            "te": round(float(te), 2)}, run_by, note)
     return n, len(testable)
 
 

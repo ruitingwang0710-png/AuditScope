@@ -22,7 +22,7 @@ from engines import (compute_materiality, add_hashes, ASSERTIONS,
                      required_assertions, reuse_summary, transaction_risk_scores,
                      alert_summary, DEFAULT_RULES, REVIEW_STATUSES, merge_reviews,
                      alerts_for_sampling, review_summary,
-                     DEFAULT_FUZZY, find_candidates)
+                     DEFAULT_FUZZY, find_candidates, compare_runs)
 from engines.red_flags import RULE_META
 from pipeline import (account_type_map, current_requirements, first_engagement_id,
                       run_reuse_assessment)
@@ -249,8 +249,11 @@ elif page == "4 - Sampling":
         st.caption(f"{len(rf_scores)} flagged transactions, {n_hi} at or above the "
                    f"threshold.")
 
+    run_note = st.text_input("Run note (kept in the sampling history)",
+                             placeholder="e.g. Re-run after clearing red flags")
     if st.button("Run sampling", type="primary"):
-        n, n_acc = pipeline.run_sampling(c, eid, te, int(nss_n), float(rf_thr))
+        n, n_acc = pipeline.run_sampling(c, eid, te, int(nss_n), float(rf_thr),
+                                         note=run_note or None)
         st.success(f"Generated {n} samples across {n_acc} testable accounts "
                    f"(reuse status assessed against recorded evidence).")
 
@@ -267,6 +270,37 @@ elif page == "4 - Sampling":
                               "sample_type", "selection_reason", "testing_status",
                               "reuse_status"]],
                      width="stretch", hide_index=True)
+
+    # ---------------------------------------------------------- history
+    runs = db.read_sampling_runs(c, eid)
+    if len(runs):
+        st.subheader(f"Sampling history ({len(runs)} runs)")
+        st.dataframe(runs[["run_id", "run_at", "run_by", "method", "te", "n_samples",
+                           "n_target", "n_other", "params", "note"]],
+                     width="stretch", hide_index=True)
+        if len(runs) >= 2:
+            ids = list(runs["run_id"])
+            hc = st.columns(2)
+            old_id = hc[0].selectbox("Compare older run", ids, index=1)
+            new_id = hc[1].selectbox("with newer run", ids, index=0)
+            diff = compare_runs(db.read_run_samples(c, int(old_id)),
+                                db.read_run_samples(c, int(new_id)))
+            dm = st.columns(4)
+            dm[0].metric("Added", len(diff["added"]))
+            dm[1].metric("Removed", len(diff["removed"]))
+            dm[2].metric("Re-classified", len(diff["changed"]))
+            dm[3].metric("Unchanged", diff["unchanged"])
+            cols = ["entity_id", "account_code", "transaction_hash", "sample_type",
+                    "selection_reason"]
+            for label, rows in (("Added", diff["added"]), ("Removed", diff["removed"])):
+                if rows:
+                    st.markdown(f"**{label}**")
+                    st.dataframe(pd.DataFrame(rows)[cols], width="stretch",
+                                 hide_index=True)
+            if diff["changed"]:
+                st.markdown("**Re-classified**")
+                st.dataframe(pd.DataFrame(diff["changed"]), width="stretch",
+                             hide_index=True)
     c.close()
 
 

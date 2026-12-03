@@ -81,6 +81,16 @@ CREATE TABLE IF NOT EXISTS transaction_links (
     reason TEXT, status TEXT, note TEXT, decided_by TEXT, decided_at TEXT,
     PRIMARY KEY (engagement_id, hash_a, hash_b)
 );
+CREATE TABLE IF NOT EXISTS sampling_runs (
+    run_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
+    run_at TEXT DEFAULT (datetime('now')), run_by TEXT, method TEXT,
+    params TEXT, materiality_version_id INTEGER, te REAL,
+    n_samples INTEGER, n_target INTEGER, n_other INTEGER, note TEXT
+);
+CREATE TABLE IF NOT EXISTS sample_history (
+    run_id INTEGER, entity_id INTEGER, account_code TEXT, transaction_hash TEXT,
+    sample_type TEXT, selection_reason TEXT, testing_status TEXT, reuse_status TEXT
+);
 CREATE TABLE IF NOT EXISTS review_logs (
     log_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
     object_type TEXT, object_key TEXT, from_status TEXT, to_status TEXT,
@@ -395,6 +405,43 @@ def confirmed_links(con, engagement_id: int) -> list[tuple[str, str]]:
     return [(a, b) for a, b in con.execute(
         "SELECT hash_a, hash_b FROM transaction_links WHERE engagement_id=? "
         "AND status='Confirmed'", (engagement_id,))]
+
+
+# -- sampling history (V3) ---------------------------------------------------
+def record_sampling_run(con, engagement_id: int, method: str, params: dict,
+                        run_by: str | None = None, note: str | None = None) -> int:
+    """Snapshot the engagement's current samples as a new sampling run."""
+    import json
+    act = active_materiality(con, engagement_id) or {}
+    smp = pd.read_sql("SELECT * FROM samples WHERE engagement_id=?", con,
+                      params=(engagement_id,))
+    n_t = int((smp["sample_type"] == "Target").sum()) if len(smp) else 0
+    cur = con.execute(
+        "INSERT INTO sampling_runs (engagement_id, run_by, method, params, "
+        "materiality_version_id, te, n_samples, n_target, n_other, note) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (engagement_id, run_by or "system", method, json.dumps(params, sort_keys=True),
+         act.get("version_id"), act.get("te"), len(smp), n_t, len(smp) - n_t, note))
+    run_id = cur.lastrowid
+    con.executemany(
+        "INSERT INTO sample_history (run_id, entity_id, account_code, transaction_hash, "
+        "sample_type, selection_reason, testing_status, reuse_status) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        [(run_id, int(r.entity_id), r.account_code, r.transaction_hash, r.sample_type,
+          r.selection_reason, r.testing_status, r.reuse_status)
+         for r in smp.itertuples()])
+    con.commit()
+    return run_id
+
+
+def read_sampling_runs(con, engagement_id: int) -> pd.DataFrame:
+    return pd.read_sql("SELECT * FROM sampling_runs WHERE engagement_id=? "
+                       "ORDER BY run_id DESC", con, params=(engagement_id,))
+
+
+def read_run_samples(con, run_id: int) -> list[dict]:
+    return pd.read_sql("SELECT * FROM sample_history WHERE run_id=?", con,
+                       params=(run_id,)).to_dict("records")
 
 
 def read_table(con, table: str) -> pd.DataFrame:
