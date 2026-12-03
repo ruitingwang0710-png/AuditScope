@@ -53,7 +53,14 @@ CREATE TABLE IF NOT EXISTS samples (
     entity_id INTEGER, account_code TEXT, transaction_hash TEXT,
     sample_type TEXT, selection_reason TEXT, selected_by TEXT,
     selected_at TEXT, testing_status TEXT, reuse_status TEXT,
-    reuse_reason TEXT, assertions_reused TEXT, assertions_to_perform TEXT
+    reuse_reason TEXT, assertions_reused TEXT, assertions_to_perform TEXT,
+    book_amount REAL, audited_amount REAL
+);
+CREATE TABLE IF NOT EXISTS mus_plans (
+    engagement_id INTEGER, entity_id INTEGER, account_code TEXT,
+    book_value REAL, sample_size INTEGER, interval REAL, confidence INTEGER,
+    expected_misstatement REAL, random_start REAL, items_selected INTEGER,
+    te REAL, PRIMARY KEY (engagement_id, entity_id, account_code)
 );
 CREATE TABLE IF NOT EXISTS evidence_tests (
     test_id INTEGER PRIMARY KEY AUTOINCREMENT, transaction_hash TEXT,
@@ -114,7 +121,8 @@ def connect(db_path: str = DEFAULT_DB) -> sqlite3.Connection:
 # Columns added after the original schema; ALTERed into older databases.
 _MIGRATIONS = {
     "samples": [("reuse_reason", "TEXT"), ("assertions_reused", "TEXT"),
-                ("assertions_to_perform", "TEXT")],
+                ("assertions_to_perform", "TEXT"), ("book_amount", "REAL"),
+                ("audited_amount", "REAL")],
     "alerts": [("entity_id", "INTEGER"), ("alert_key", "TEXT")],
 }
 
@@ -241,11 +249,13 @@ def save_samples(con, engagement_id: int, rows: list[dict]) -> int:
     con.executemany(
         """INSERT INTO samples
            (engagement_id, entity_id, account_code, transaction_hash, sample_type,
-            selection_reason, selected_by, selected_at, testing_status, reuse_status)
-           VALUES (?,?,?,?,?,?,?,datetime('now'),?,?)""",
+            selection_reason, selected_by, selected_at, testing_status, reuse_status,
+            book_amount)
+           VALUES (?,?,?,?,?,?,?,datetime('now'),?,?,?)""",
         [(engagement_id, r.get("entity_id"), r.get("account_code"),
           r["transaction_hash"], r["sample_type"], r["selection_reason"],
-          r.get("selected_by", "system"), r["testing_status"], r["reuse_status"])
+          r.get("selected_by", "system"), r["testing_status"], r["reuse_status"],
+          r.get("book_amount"))
          for r in rows])
     con.commit()
     return len(rows)
@@ -493,6 +503,29 @@ def mark_adjustments_applied(con, engagement_id: int, ids: list[int],
     con.executemany("UPDATE audit_adjustments SET applied_in_version=? WHERE "
                     "engagement_id=? AND adjustment_id=?",
                     [(version_id, engagement_id, int(i)) for i in ids])
+    con.commit()
+
+
+# -- MUS (V3) ------------------------------------------------------------------
+def save_mus_plans(con, engagement_id: int, plans: list[dict]) -> None:
+    con.execute("DELETE FROM mus_plans WHERE engagement_id=?", (engagement_id,))
+    con.executemany(
+        "INSERT INTO mus_plans VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        [(engagement_id, int(p["entity_id"]), str(p["account_code"]), p["book_value"],
+          p["sample_size"], p["interval"], p["confidence"], p["expected_misstatement"],
+          p.get("random_start"), p.get("items_selected"), p.get("te")) for p in plans])
+    con.commit()
+
+
+def read_mus_plans(con, engagement_id: int) -> pd.DataFrame:
+    return pd.read_sql("SELECT * FROM mus_plans WHERE engagement_id=? ORDER BY "
+                       "entity_id, account_code", con, params=(engagement_id,))
+
+
+def set_audited_amounts(con, pairs: list[tuple[int, float | None]]) -> None:
+    """(sample_id, audited_amount) pairs; None clears the value."""
+    con.executemany("UPDATE samples SET audited_amount=? WHERE sample_id=?",
+                    [(a, int(i)) for i, a in pairs])
     con.commit()
 
 

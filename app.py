@@ -22,7 +22,8 @@ from engines import (compute_materiality, add_hashes, ASSERTIONS,
                      required_assertions, reuse_summary, transaction_risk_scores,
                      alert_summary, DEFAULT_RULES, REVIEW_STATUSES, merge_reviews,
                      alerts_for_sampling, review_summary,
-                     DEFAULT_FUZZY, find_candidates, compare_runs)
+                     DEFAULT_FUZZY, find_candidates, compare_runs,
+                     evaluate_mus, RELIABILITY_FACTORS)
 from engines.red_flags import RULE_META
 from pipeline import (account_type_map, current_requirements, first_engagement_id,
                       run_reuse_assessment)
@@ -290,7 +291,7 @@ elif page == "3 - Scoping":
 
 # ============================================================ Page 4: Sampling
 elif page == "4 - Sampling":
-    st.title("4 - Sampling (Target + NSS)")
+    st.title("4 - Sampling (Target + NSS / MUS)")
     c = con()
     eid = first_engagement_id(c)
     if eid is None:
@@ -311,15 +312,29 @@ elif page == "4 - Sampling":
         st.stop()
 
     te = act["te"]
-    cc = st.columns(2)
-    nss_n = cc[0].number_input("NSS sample size per account", value=5, min_value=1, step=1)
-    rf_thr = cc[1].number_input("Red-flag score that forces a target selection",
+    method = st.radio("Method for the non-target remainder",
+                      ["NSS", "MUS"], horizontal=True,
+                      format_func=lambda m: {"NSS": "Non-statistical (NSS)",
+                                             "MUS": "Monetary unit sampling (MUS)"}[m])
+    cc = st.columns(3)
+    rf_thr = cc[0].number_input("Red-flag score that forces a target selection",
                                 value=70, min_value=0, max_value=100, step=5)
+    nss_n, mus_conf, mus_em = 5, 95, 0.0
+    if method == "NSS":
+        nss_n = cc[1].number_input("NSS sample size per account", value=5,
+                                   min_value=1, step=1)
+    else:
+        mus_conf = cc[1].selectbox("Confidence", sorted(RELIABILITY_FACTORS), index=2,
+                                   format_func=lambda x: f"{x}%")
+        mus_em = cc[2].number_input("Expected misstatement", value=0.0, min_value=0.0,
+                                    step=1000.0)
     rf_scores = transaction_risk_scores(alerts_for_sampling(
         db.read_alerts(c, eid), db.read_alert_reviews(c, eid)))
     st.caption(f"Target rule: amount >= TE {te:,.0f}, round amounts, month/year-end, "
-               f"or red-flag score >= {rf_thr}. NSS: {nss_n} random items from the "
-               f"remainder.")
+               f"or red-flag score >= {rf_thr}. "
+               + (f"NSS: {nss_n} random items from the remainder." if method == "NSS"
+                  else f"MUS on the remainder: n = BV x RF / (TE - EM x EF) at "
+                       f"{mus_conf}% confidence, systematic selection every J = BV/n."))
     if not rf_scores:
         st.info("No red-flag alerts yet - run '6 - Red-Flag Alerts' first to pull "
                 "high-risk transactions into the target sample.")
@@ -331,8 +346,14 @@ elif page == "4 - Sampling":
     run_note = st.text_input("Run note (kept in the sampling history)",
                              placeholder="e.g. Re-run after clearing red flags")
     if st.button("Run sampling", type="primary"):
-        n, n_acc = pipeline.run_sampling(c, eid, te, int(nss_n), float(rf_thr),
-                                         note=run_note or None)
+        try:
+            n, n_acc = pipeline.run_sampling(
+                c, eid, te, int(nss_n), float(rf_thr), note=run_note or None,
+                method=method, mus_confidence=int(mus_conf),
+                mus_expected_misstatement=float(mus_em))
+        except ValueError as e:
+            st.error(str(e))
+            st.stop()
         st.success(f"Generated {n} samples across {n_acc} testable accounts "
                    f"(reuse status assessed against recorded evidence).")
 
@@ -340,15 +361,56 @@ elif page == "4 - Sampling":
     if len(samples):
         t_cnt = (samples["sample_type"] == "Target").sum()
         n_cnt = (samples["sample_type"] == "NSS").sum()
+        u_cnt = (samples["sample_type"] == "MUS").sum()
         uniq = samples["transaction_hash"].nunique()
         m1, m2, m3 = st.columns(3)
         m1.metric("Target samples", int(t_cnt))
-        m2.metric("NSS samples", int(n_cnt))
+        m2.metric("MUS samples" if u_cnt else "NSS samples", int(u_cnt or n_cnt))
         m3.metric("Unique transactions", int(uniq))
         st.dataframe(samples[["entity_id", "account_code", "transaction_hash",
                               "sample_type", "selection_reason", "testing_status",
                               "reuse_status"]],
                      width="stretch", hide_index=True)
+
+    # ---------------------------------------------------------- MUS evaluation
+    plans = db.read_mus_plans(c, eid)
+    plans = plans[plans["sample_size"] > 0] if len(plans) else plans
+    if len(plans) and len(samples) and (samples["sample_type"] == "MUS").any():
+        st.subheader("MUS plan & evaluation")
+        st.dataframe(plans[["entity_id", "account_code", "book_value", "confidence",
+                            "expected_misstatement", "sample_size", "interval",
+                            "random_start", "items_selected"]],
+                     width="stretch", hide_index=True)
+        keys = [f"{r.entity_id} / {r.account_code}" for r in plans.itertuples()]
+        pick = st.selectbox("Evaluate account", keys)
+        plan = plans.iloc[keys.index(pick)]
+        ms = samples[(samples["sample_type"] == "MUS")
+                     & (samples["entity_id"] == plan["entity_id"])
+                     & (samples["account_code"] == plan["account_code"])].copy()
+        ms["audited_amount"] = ms["audited_amount"].fillna(ms["book_amount"])
+        st.caption("Enter the audited amount for each MUS item (defaults to book, "
+                   "i.e. no misstatement), then evaluate.")
+        edited = st.data_editor(
+            ms[["sample_id", "transaction_hash", "selection_reason", "book_amount",
+                "audited_amount"]],
+            disabled=["sample_id", "transaction_hash", "selection_reason",
+                      "book_amount"],
+            hide_index=True, width="stretch", key=f"mus_{pick}")
+        if st.button("Save audited amounts & evaluate"):
+            db.set_audited_amounts(c, [(r.sample_id, float(r.audited_amount))
+                                       for r in edited.itertuples()])
+        res = evaluate_mus(edited.to_dict("records"), float(plan["interval"]),
+                           float(plan["te"]), int(plan["confidence"]))
+        em = st.columns(5)
+        em[0].metric("Errors", res["errors"])
+        em[1].metric("Projected", f"{res['projected_misstatement']:,.0f}")
+        em[2].metric("Basic precision", f"{res['basic_precision']:,.0f}")
+        em[3].metric("Upper limit (UML)", f"{res['upper_misstatement_limit']:,.0f}")
+        em[4].metric("TE", f"{res['te']:,.0f}")
+        (st.success if res["conclusion"].startswith("Accept") else st.error)(
+            res["conclusion"] + (f" (incremental allowance "
+                                 f"{res['incremental_allowance']:,.0f}; top-stratum "
+                                 f"misstatement {res['top_stratum_misstatement']:,.0f})"))
 
     # ---------------------------------------------------------- history
     runs = db.read_sampling_runs(c, eid)

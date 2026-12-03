@@ -11,6 +11,7 @@ Builds one .xlsx working paper for an engagement from the SQLite database:
   Evidence       the evidence_tests log
   Red flags      alerts with their review status and rationale
   Transaction links  fuzzy-match decisions
+  MUS evaluation  per-account MUS plan and UML vs TE (when MUS was used)
   Audit adjustments  recorded adjustments and the materiality version applying them
   Sampling runs  history of sampling runs and their parameters
   Review log     every review decision (who / when / from / to / why)
@@ -28,7 +29,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 import db
-from engines import merge_reviews, review_summary
+from engines import evaluate_mus, merge_reviews, review_summary
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E79")
 HEADER_FONT = Font(bold=True, color="FFFFFF")
@@ -37,7 +38,9 @@ LABEL_FONT = Font(bold=True)
 THIN = Side(style="thin", color="BFBFBF")
 BOX = Border(top=THIN, bottom=THIN, left=THIN, right=THIN)
 AMOUNT_COLS = {"revenue", "pbt", "assets", "liabilities", "prior_year_adjustment",
-               "balance", "movement", "amount", "benchmark_amount", "pm", "te", "sad"}
+               "balance", "movement", "amount", "benchmark_amount", "pm", "te", "sad",
+               "book_value", "interval", "projected_misstatement",
+               "upper_misstatement_limit", "audited_amount"}
 PCT_COLS = {"percentage", "te_percentage", "sad_percentage"}
 WRAP_COLS = {"scope_reason", "testing_reason", "selection_reason", "reuse_reason",
              "description", "recommended_action", "review_note", "note"}
@@ -209,7 +212,8 @@ def build_workpaper(con, eid: int) -> bytes:
         smp.insert(0, "wp_ref", [f"S-{i:03d}" for i in range(1, len(smp) + 1)])
         cols = ["wp_ref", "entity_id", "account_code", "document_number",
                 "transaction_date", "counterparty_id", "amount", "transaction_hash",
-                "sample_type", "selection_reason", "testing_status", "reuse_status",
+                "sample_type", "selection_reason", "audited_amount",
+                "testing_status", "reuse_status",
                 "assertions_reused", "assertions_to_perform", "reuse_reason"]
         _sheet(wb, "Samples", smp[[c for c in cols if c in smp.columns]],
                "One row per sample. Record work against the WP reference.")
@@ -235,6 +239,30 @@ def build_workpaper(con, eid: int) -> bytes:
                                  "status", "note", "decided_by", "decided_at"]),
            "Fuzzy-match decisions. Confirmed pairs are treated as one transaction "
            "for evidence reuse.")
+
+    plans = db.read_mus_plans(con, eid)
+    rows = []
+    for p in plans.itertuples():
+        if not p.sample_size:
+            continue
+        ms = samples[(samples["sample_type"] == "MUS") & (samples["entity_id"] == p.entity_id)
+                     & (samples["account_code"] == p.account_code)]
+        res = evaluate_mus([{"book_amount": r.book_amount,
+                             "audited_amount": r.audited_amount
+                             if r.audited_amount == r.audited_amount else None}
+                            for r in ms.itertuples()], p.interval, p.te, p.confidence)
+        rows.append({"entity_id": p.entity_id, "account_code": p.account_code,
+                     "book_value": p.book_value, "confidence": p.confidence,
+                     "sample_size": p.sample_size, "interval": p.interval,
+                     "items_selected": p.items_selected,
+                     "items_audited": int(ms["audited_amount"].notna().sum()),
+                     "errors": res["errors"],
+                     "projected_misstatement": res["projected_misstatement"],
+                     "upper_misstatement_limit": res["upper_misstatement_limit"],
+                     "te": p.te, "conclusion": res["conclusion"]})
+    if rows:
+        _sheet(wb, "MUS evaluation", pd.DataFrame(rows),
+               "Items without an audited amount are evaluated as having no misstatement.")
 
     adj = db.read_adjustments(con, eid)
     _sheet(wb, "Audit adjustments",

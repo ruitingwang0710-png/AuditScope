@@ -110,6 +110,15 @@ Deliverables:
       Co) change PM 195k -> 135k, Support Co -> Specific Scope, Tax payable ->
       Target + NSS; adjustments sheet in the working paper; 6 more tests
 
+### V3.6 - Monetary unit sampling (done)
+- [x] `engines/mus.py`: sample size n = BV x RF / (TE - EM x EF), interval
+      J = BV / n, seeded systematic selection, top stratum (items >= J)
+- [x] Evaluation: basic precision + projected misstatement + incremental
+      allowance (+ top-stratum misstatement) = UML, compared with TE
+- [x] Method choice on page 4 (Target + NSS or Target + MUS); per-account MUS
+      plans stored; audited amounts entered in the app; UML vs TE conclusion
+- [x] MUS evaluation sheet in the working paper; 6 more tests
+
 ---
 
 ## Milestones

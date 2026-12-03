@@ -9,6 +9,7 @@ from .alert_review import (STATUSES as REVIEW_STATUSES, merge_reviews,
 from .fuzzy_match import (DEFAULT_FUZZY, find_candidates, link_groups,
                           expand_tests_with_links)
 from .sampling_history import compare_runs
+from .mus import plan_sample, select_mus, evaluate_mus, RELIABILITY_FACTORS
 from .rescope import (apply_adjustments, benchmark_delta, compare_scopes,
                       revised_materiality_inputs)
 from .red_flags import (detect_red_flags, transaction_risk_scores, alert_summary,
@@ -29,5 +30,6 @@ __all__ = [
     "REVIEW_STATUSES", "merge_reviews", "alerts_for_sampling", "review_summary",
     "DEFAULT_FUZZY", "find_candidates", "link_groups", "expand_tests_with_links",
     "compare_runs", "apply_adjustments", "benchmark_delta", "compare_scopes",
-    "revised_materiality_inputs",
+    "revised_materiality_inputs", "plan_sample", "select_mus", "evaluate_mus",
+    "RELIABILITY_FACTORS",
 ]

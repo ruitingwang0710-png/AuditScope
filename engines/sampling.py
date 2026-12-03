@@ -11,7 +11,8 @@ For a transaction population within a testable account, selects:
 
   B. NSS items     - a fixed-size non-statistical sample drawn from the
        remaining population (excluding target-selected and already-reusable
-       items).
+       items); or, with config method="MUS", a monetary unit sample of that
+       remainder (engines/mus.py).
 
 Every selected item carries a selection_reason. Selection is deterministic
 (seeded) so results are reproducible. Pure functions - no DB/UI dependencies.
@@ -22,12 +23,16 @@ import random
 from typing import Any
 
 from .hashing import generate_transaction_hash
+from .mus import select_mus
 
 DEFAULT_CONFIG = {
     "nss_sample_size": 5,       # fixed NSS count per account
     "round_amount_min": 1000,   # round-amount rule only applies above this
     "seed": 2026,
     "red_flag_threshold": 70,   # red-flag score that forces a target selection
+    "method": "NSS",            # NSS or MUS for the non-target remainder
+    "mus_confidence": 95,
+    "mus_expected_misstatement": 0.0,
 }
 MONTH_END_DAYS = {"28", "29", "30", "31"}
 
@@ -65,8 +70,8 @@ def _target_reason(amount, te, date_str, round_floor,
 def select_samples(transactions: list[dict[str, Any]], te: float,
                    already_tested_hashes: set[str] | None = None,
                    config: dict | None = None,
-                   red_flag_scores: dict[str, dict] | None = None
-                   ) -> list[dict[str, Any]]:
+                   red_flag_scores: dict[str, dict] | None = None,
+                   plans_out: list | None = None) -> list[dict[str, Any]]:
     """
     transactions: population for ONE account (each dict has amount,
                   transaction_date, and hashable key fields).
@@ -76,6 +81,7 @@ def select_samples(transactions: list[dict[str, Any]], te: float,
     red_flag_scores: {hash: {"score", "alert_types"}} from
                   engines.red_flags.transaction_risk_scores; hashes scoring
                   >= config["red_flag_threshold"] are selected as Target.
+    plans_out:    if given and method is MUS, the MUS plan is appended to it.
     Returns a list of sample dicts:
         transaction_hash, sample_type, selection_reason,
         testing_status, reuse_status
@@ -124,6 +130,14 @@ def select_samples(transactions: list[dict[str, Any]], te: float,
         if t["transaction_hash"] not in seen:
             seen.add(t["transaction_hash"])
             unique_remainder.append(t)
+
+    if cfg["method"] == "MUS":
+        mus_samples, plan = select_mus(unique_remainder, te, int(cfg["mus_confidence"]),
+                                       float(cfg["mus_expected_misstatement"]),
+                                       cfg["seed"])
+        if plans_out is not None:
+            plans_out.append(plan)
+        return samples + mus_samples
 
     n = min(cfg["nss_sample_size"], len(unique_remainder))
     for t in rng.sample(unique_remainder, n) if n else []:

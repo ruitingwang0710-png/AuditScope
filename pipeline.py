@@ -176,11 +176,14 @@ def run_reuse_assessment(c) -> list[dict]:
 
 def run_sampling(c, eid: int, te: float, nss_sample_size: int = 5,
                  red_flag_threshold: float = 70, run_by: str | None = None,
-                 note: str | None = None) -> tuple[int, int]:
+                 note: str | None = None, method: str = "NSS",
+                 mus_confidence: int = 95,
+                 mus_expected_misstatement: float = 0.0) -> tuple[int, int]:
     """
-    Hash the population, sample every testable account (Target + NSS, with
-    red-flag and already-tested linkage), save, assess reuse, and record the
-    run in the sampling history. Returns (samples generated, testable accounts).
+    Hash the population, sample every testable account (Target + NSS or
+    Target + MUS, with red-flag and already-tested linkage), save, assess
+    reuse, and record the run in the sampling history.
+    Returns (samples generated, testable accounts).
     """
     txns = db.read_table(c, "transactions")
     accts = db.read_table(c, "accounts")
@@ -194,26 +197,39 @@ def run_sampling(c, eid: int, te: float, nss_sample_size: int = 5,
     rf_scores = transaction_risk_scores(
         alerts_for_sampling(db.read_alerts(c, eid), db.read_alert_reviews(c, eid)))
     testable = accts[accts["testing_required"] == 1][["entity_id", "account_code"]]
-    all_samples = []
+    all_samples, plans = [], []
+    cfg = {"nss_sample_size": int(nss_sample_size),
+           "red_flag_threshold": float(red_flag_threshold), "method": method,
+           "mus_confidence": int(mus_confidence),
+           "mus_expected_misstatement": float(mus_expected_misstatement)}
     for _, a in testable.iterrows():
         pop = [t for t in hashed
                if t["entity_id"] == a["entity_id"]
                and str(t["account_code"]) == str(a["account_code"])]
         if not pop:
             continue
-        for s in select_samples(pop, te, already_tested_hashes=tested,
-                                config={"nss_sample_size": int(nss_sample_size),
-                                        "red_flag_threshold": float(red_flag_threshold)},
-                                red_flag_scores=rf_scores):
+        acct_plans: list = []
+        for s in select_samples(pop, te, already_tested_hashes=tested, config=cfg,
+                                red_flag_scores=rf_scores, plans_out=acct_plans):
             s["entity_id"] = int(a["entity_id"])
             s["account_code"] = a["account_code"]
+            s.setdefault("book_amount", next(
+                (abs(float(t["amount"])) for t in pop
+                 if t["transaction_hash"] == s["transaction_hash"]), None))
             all_samples.append(s)
+        for p in acct_plans:
+            plans.append({**p, "entity_id": int(a["entity_id"]),
+                          "account_code": a["account_code"], "te": float(te)})
     n = db.save_samples(c, eid, all_samples)
+    db.save_mus_plans(c, eid, plans)
     run_reuse_assessment(c)
-    db.record_sampling_run(c, eid, "Target + NSS",
-                           {"nss_sample_size": int(nss_sample_size),
-                            "red_flag_threshold": float(red_flag_threshold),
-                            "te": round(float(te), 2)}, run_by, note)
+    params = {"red_flag_threshold": float(red_flag_threshold), "te": round(float(te), 2)}
+    if method == "MUS":
+        params.update(mus_confidence=int(mus_confidence),
+                      mus_expected_misstatement=float(mus_expected_misstatement))
+    else:
+        params["nss_sample_size"] = int(nss_sample_size)
+    db.record_sampling_run(c, eid, f"Target + {method}", params, run_by, note)
     return n, len(testable)
 
 
