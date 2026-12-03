@@ -91,6 +91,12 @@ CREATE TABLE IF NOT EXISTS sample_history (
     run_id INTEGER, entity_id INTEGER, account_code TEXT, transaction_hash TEXT,
     sample_type TEXT, selection_reason TEXT, testing_status TEXT, reuse_status TEXT
 );
+CREATE TABLE IF NOT EXISTS audit_adjustments (
+    adjustment_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
+    entity_id INTEGER, account_code TEXT, account_type TEXT, amount REAL,
+    description TEXT, posted_by TEXT, posted_at TEXT DEFAULT (datetime('now')),
+    applied_in_version INTEGER
+);
 CREATE TABLE IF NOT EXISTS review_logs (
     log_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
     object_type TEXT, object_key TEXT, from_status TEXT, to_status TEXT,
@@ -442,6 +448,52 @@ def read_sampling_runs(con, engagement_id: int) -> pd.DataFrame:
 def read_run_samples(con, run_id: int) -> list[dict]:
     return pd.read_sql("SELECT * FROM sample_history WHERE run_id=?", con,
                        params=(run_id,)).to_dict("records")
+
+
+# -- audit adjustments (V3) --------------------------------------------------
+ADJ_COLS = ["entity_id", "account_code", "account_type", "amount", "description",
+            "posted_by"]
+
+
+def add_adjustments(con, engagement_id: int, rows: list[dict]) -> int:
+    for r in rows:
+        if r.get("entity_id") in (None, "") or not str(r.get("account_code") or "").strip():
+            raise ValueError("Each adjustment needs an entity and an account code")
+        float(r.get("amount"))                       # raises if not numeric
+    con.executemany(
+        f"INSERT INTO audit_adjustments (engagement_id, {', '.join(ADJ_COLS)}) "
+        f"VALUES (?, {', '.join('?' * len(ADJ_COLS))})",
+        [(engagement_id, int(r["entity_id"]), str(r["account_code"]),
+          r.get("account_type") or None, float(r["amount"]), r.get("description"),
+          r.get("posted_by")) for r in rows])
+    con.commit()
+    return len(rows)
+
+
+def read_adjustments(con, engagement_id: int) -> pd.DataFrame:
+    return pd.read_sql("SELECT * FROM audit_adjustments WHERE engagement_id=? "
+                       "ORDER BY adjustment_id", con, params=(engagement_id,))
+
+
+def delete_adjustment(con, engagement_id: int, adjustment_id: int) -> None:
+    """Only adjustments not yet reflected in a materiality version can be deleted."""
+    row = con.execute("SELECT applied_in_version FROM audit_adjustments WHERE "
+                      "engagement_id=? AND adjustment_id=?",
+                      (engagement_id, adjustment_id)).fetchone()
+    if row and row[0] is not None:
+        raise ValueError("Adjustment already applied to materiality version "
+                         f"{row[0]}; post a reversing adjustment instead")
+    con.execute("DELETE FROM audit_adjustments WHERE engagement_id=? AND "
+                "adjustment_id=?", (engagement_id, adjustment_id))
+    con.commit()
+
+
+def mark_adjustments_applied(con, engagement_id: int, ids: list[int],
+                             version_id: int) -> None:
+    con.executemany("UPDATE audit_adjustments SET applied_in_version=? WHERE "
+                    "engagement_id=? AND adjustment_id=?",
+                    [(version_id, engagement_id, int(i)) for i in ids])
+    con.commit()
 
 
 def read_table(con, table: str) -> pd.DataFrame:

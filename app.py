@@ -188,24 +188,103 @@ elif page == "3 - Scoping":
         pipeline.run_scoping(c, te, sad)
         st.success("Scoping complete and written back to the database.")
 
+    if st.session_state.get("flash_scope"):
+        st.success(st.session_state.pop("flash_scope"))
+    adj_comp, adj_acc = pipeline.adjusted_figures(c, eid)
+    has_adj = any(r["adjustment_total"] for r in adj_acc) or \
+        any(r["pbt_adjustment"] or r["revenue_adjustment"] for r in adj_comp)
+
     comp = db.read_table(c, "components")
     if len(comp) and comp["scope_decision"].notna().any():
         st.subheader("Component scope")
         n_full = (comp["scope_decision"] == "Full Scope").sum()
-        st.caption(f"Full-scope components: {n_full} / {len(comp)}")
-        st.dataframe(comp[["entity_name", "revenue", "pbt", "risk_rating",
-                           "contribution_pct", "scope_decision", "scope_reason"]],
-                     width="stretch", hide_index=True)
+        st.caption(f"Full-scope components: {n_full} / {len(comp)}"
+                   + (" - figures after audit adjustments" if has_adj else ""))
+        view = pd.DataFrame(adj_comp)[["entity_id", "revenue", "pbt",
+                                       "pbt_adjustment"]].merge(
+            comp.drop(columns=["revenue", "pbt"]), on="entity_id")
+        cols = ["entity_name", "revenue", "pbt"] + (["pbt_adjustment"] if has_adj else []) \
+            + ["risk_rating", "contribution_pct", "scope_decision", "scope_reason"]
+        st.dataframe(view[cols], width="stretch", hide_index=True)
 
     acc = db.read_table(c, "accounts")
     if len(acc) and acc["testing_type"].notna().any():
         st.subheader("Account scope")
         n_test = (acc["testing_required"] == 1).sum()
         st.caption(f"Accounts requiring testing: {n_test} / {len(acc)}")
-        st.dataframe(acc[["entity_id", "account_name", "account_type", "balance",
-                          "risk_rating", "testing_required", "testing_type",
-                          "testing_reason"]],
-                     width="stretch", hide_index=True)
+        view = pd.DataFrame(adj_acc)[["account_id", "balance", "adjustment_total"]].merge(
+            acc.drop(columns=["balance"]), on="account_id")
+        cols = ["entity_id", "account_name", "account_type", "balance"] + \
+            (["adjustment_total"] if has_adj else []) + \
+            ["risk_rating", "testing_required", "testing_type", "testing_reason"]
+        st.dataframe(view[cols], width="stretch", hide_index=True)
+
+    # ---------------------------------------------------------- audit adjustments
+    st.subheader("Audit adjustments & re-scope")
+    st.caption("Record adjustments (both sides of a journal as two lines), then "
+               "re-scope: the materiality benchmark moves by the P&L effect, a new "
+               "active materiality version is saved, scoping re-runs on adjusted "
+               "figures, and every changed decision is listed and logged.")
+    adj = db.read_adjustments(c, eid)
+    if len(adj):
+        st.dataframe(adj[["adjustment_id", "entity_id", "account_code", "account_type",
+                          "amount", "description", "posted_by", "posted_at",
+                          "applied_in_version"]], width="stretch", hide_index=True)
+    ac = st.columns(3)
+    if ac[0].button("Load sample adjustments (AJE-01, AJE-02)"):
+        rows = pd.read_csv(os.path.join(TPL, "audit_adjustments.csv")).to_dict("records")
+        for r in rows:
+            r["posted_by"] = "J. Auditor"
+        db.add_adjustments(c, eid, rows)
+        st.session_state["flash_scope"] = f"Loaded {len(rows)} sample adjustment lines."
+        st.rerun()
+    pending = adj[adj["applied_in_version"].isna()] if len(adj) else adj
+    if len(pending):
+        del_id = ac[1].selectbox("Pending line", list(pending["adjustment_id"]),
+                                 label_visibility="collapsed")
+        if ac[1].button("Delete pending line"):
+            db.delete_adjustment(c, eid, int(del_id))
+            st.rerun()
+    with st.expander("Add an adjustment line"):
+        with st.form("adj"):
+            fc = st.columns(4)
+            ent = fc[0].selectbox("Entity", list(comp["entity_id"]),
+                                  format_func=lambda e: f"{e} - "
+                                  f"{comp.set_index('entity_id').loc[e, 'entity_name']}")
+            code = fc[1].text_input("Account code", "REV4000")
+            atype = fc[2].selectbox("Account type", ["Revenue", "Expense", "Asset",
+                                                      "Liability"])
+            amt = fc[3].number_input("Amount (+ increases the account)", value=0.0,
+                                     step=10000.0)
+            desc = st.text_input("Description", "AJE-")
+            who = st.text_input("Posted by", "J. Auditor")
+            if st.form_submit_button("Add line"):
+                if not amt:
+                    st.error("Amount cannot be zero.")
+                else:
+                    db.add_adjustments(c, eid, [{
+                        "entity_id": int(ent), "account_code": code.strip(),
+                        "account_type": atype, "amount": amt, "description": desc,
+                        "posted_by": who}])
+                    st.session_state["flash_scope"] = "Adjustment line added."
+                    st.rerun()
+    if len(adj) and st.button("Re-scope after adjustments", type="primary"):
+        r = pipeline.run_rescope(c, eid, by="S. Manager")
+        st.session_state["rescope"] = r
+        st.rerun()
+    r = st.session_state.get("rescope")
+    if r:
+        o, n = r["old"], r["new"]
+        mc = st.columns(4)
+        mc[0].metric("Benchmark change", f"{r['benchmark_delta']:+,.0f}")
+        mc[1].metric("PM", f"{n['pm']:,.0f}", f"{n['pm'] - o['pm']:+,.0f}")
+        mc[2].metric("TE", f"{n['te']:,.0f}", f"{n['te'] - o['te']:+,.0f}")
+        mc[3].metric("Decisions changed", len(r["changes"]))
+        if r["changes"]:
+            st.dataframe(pd.DataFrame(r["changes"]), width="stretch", hide_index=True)
+        if r["resample_recommended"]:
+            st.warning("Materiality or scope changed - re-run '4 - Sampling' and "
+                       "compare the runs in the sampling history.")
     c.close()
 
 

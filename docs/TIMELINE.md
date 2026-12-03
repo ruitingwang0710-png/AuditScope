@@ -97,6 +97,19 @@ Deliverables:
 - [x] History table and run comparison on page 4; "Sampling runs" sheet in the
       working paper; 3 more tests
 
+### V3.5 - Re-scope after audit adjustments (done)
+- [x] `audit_adjustments` table; add / load sample / delete pending lines on page 3
+- [x] `engines/rescope.py`: apply adjustments (Revenue -> revenue & PBT, Expense
+      -> PBT, all -> account balance), benchmark change by benchmark type,
+      scope comparison
+- [x] Scoping always runs on adjusted figures; "Re-scope" saves a new active
+      materiality version, re-scopes, lists and logs every changed decision
+- [x] Each line records the materiality version that applied it, so re-scoping
+      twice never double-counts; applied lines can only be reversed, not deleted
+- [x] Sample adjustments (impairment at AU Tech, unrecorded revenue at Support
+      Co) change PM 195k -> 135k, Support Co -> Specific Scope, Tax payable ->
+      Target + NSS; adjustments sheet in the working paper; 6 more tests
+
 ---
 
 ## Milestones

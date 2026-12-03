@@ -19,7 +19,8 @@ def test_workpaper_has_all_sheets_and_rows(tmp_path):
     wb = load_workbook(io.BytesIO(build_workpaper(c, eid)))
     assert wb.sheetnames == ["Cover", "Materiality", "Component scope", "Account scope",
                              "Samples", "Evidence", "Red flags",
-                             "Transaction links", "Sampling runs", "Review log"]
+                             "Transaction links", "Audit adjustments",
+                             "Sampling runs", "Review log"]
     n_samples = len(db.read_table(c, "samples"))
     ws = wb["Samples"]
     assert ws.max_row == 3 + n_samples                      # note, blank, header

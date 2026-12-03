@@ -11,6 +11,7 @@ Builds one .xlsx working paper for an engagement from the SQLite database:
   Evidence       the evidence_tests log
   Red flags      alerts with their review status and rationale
   Transaction links  fuzzy-match decisions
+  Audit adjustments  recorded adjustments and the materiality version applying them
   Sampling runs  history of sampling runs and their parameters
   Review log     every review decision (who / when / from / to / why)
 
@@ -234,6 +235,13 @@ def build_workpaper(con, eid: int) -> bytes:
                                  "status", "note", "decided_by", "decided_at"]),
            "Fuzzy-match decisions. Confirmed pairs are treated as one transaction "
            "for evidence reuse.")
+
+    adj = db.read_adjustments(con, eid)
+    _sheet(wb, "Audit adjustments",
+           adj.drop(columns=["engagement_id"]) if len(adj) else
+           pd.DataFrame(columns=["adjustment_id", "entity_id", "account_code", "amount",
+                                 "description"]),
+           "applied_in_version = the materiality version that reflects the line.")
 
     runs = db.read_sampling_runs(con, eid)
     _sheet(wb, "Sampling runs",

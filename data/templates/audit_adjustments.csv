@@ -1,0 +1,4 @@
+entity_id,account_code,account_type,amount,description
+101,EXP6000,Expense,1600000,AJE-01 Impairment of capitalised development costs (Cr intangible assets)
+105,REV4000,Revenue,400000,AJE-02 Unrecorded Q4 support revenue
+105,AR1200,Asset,400000,AJE-02 Receivable for unrecorded Q4 support revenue

@@ -21,7 +21,9 @@ import os
 import pandas as pd
 
 import db
-from engines import (add_hashes, alerts_for_sampling, assess_samples,
+from engines import (add_hashes, alerts_for_sampling, apply_adjustments,
+                     assess_samples, benchmark_delta, compare_scopes,
+                     revised_materiality_inputs,
                      compute_materiality, expand_tests_with_links, link_groups,
                      detect_red_flags, requirements_from_rows, score_accounts,
                      score_components, select_samples, transaction_risk_scores)
@@ -92,13 +94,61 @@ def import_data(db_path: str, frames: dict[str, pd.DataFrame | None]) -> dict[st
     return n
 
 
-def run_scoping(c, te: float, sad: float) -> None:
-    for r in score_components(db.read_table(c, "components").to_dict("records")):
+def adjusted_figures(c, eid: int | None = None) -> tuple[list[dict], list[dict]]:
+    """Components and accounts with recorded audit adjustments applied."""
+    eid = eid if eid is not None else first_engagement_id(c)
+    adj = db.read_adjustments(c, eid).to_dict("records") if eid is not None else []
+    return apply_adjustments(db.read_table(c, "components").to_dict("records"),
+                             db.read_table(c, "accounts").to_dict("records"), adj)
+
+
+def run_scoping(c, te: float, sad: float) -> list[dict]:
+    """Scope components and accounts on figures after audit adjustments."""
+    comps, accts = adjusted_figures(c)
+    scored_c = score_components(comps)
+    for r in scored_c:
         db.update_component_scope(c, r["entity_id"], r["contribution_pct"],
                                   r["scope_decision"], r["scope_reason"])
-    for r in score_accounts(db.read_table(c, "accounts").to_dict("records"), te, sad):
+    scored_a = score_accounts(accts, te, sad)
+    for r in scored_a:
         db.update_account_scope(c, r["account_id"], r["testing_required"],
                                 r["testing_type"], r["testing_reason"])
+    return scored_c, scored_a
+
+
+def run_rescope(c, eid: int, by: str | None = None,
+                reason: str = "Auto: after audit adjustments") -> dict:
+    """
+    After audit adjustments: move the materiality benchmark, save a new active
+    materiality version, re-run scoping on adjusted figures and report every
+    decision that changed (each change is written to the review log).
+    """
+    adj = db.read_adjustments(c, eid).to_dict("records")
+    if not adj:
+        raise ValueError("No audit adjustments recorded")
+    # only lines not yet reflected in a materiality version move the benchmark
+    pending = [a for a in adj if a.get("applied_in_version") is None
+               or a["applied_in_version"] != a["applied_in_version"]]
+    before_comp = db.read_table(c, "components").to_dict("records")
+    before_acc = db.read_table(c, "accounts").to_dict("records")
+    old = db.active_materiality(c, eid)
+    delta = benchmark_delta(pending, before_acc, old["benchmark_type"])
+    new = old
+    if delta:
+        m = compute_materiality(revised_materiality_inputs(
+            old, delta, f"{reason} (benchmark {delta:+,.0f})"))
+        db.save_materiality_version(c, eid, m, make_active=True)
+        new = db.active_materiality(c, eid)
+    if pending:
+        db.mark_adjustments_applied(c, eid, [a["adjustment_id"] for a in pending],
+                                    new["version_id"])
+    after_comp, after_acc = run_scoping(c, new["te"], new["sad"])
+    changes = compare_scopes(before_comp, after_comp, before_acc, after_acc)
+    for ch in changes:
+        db.log_change(c, eid, "scope", f"{ch['level']}: {ch['item']}", ch["before"],
+                      ch["after"], ch["reason"], by or "system")
+    return {"benchmark_delta": delta, "old": old, "new": new, "changes": changes,
+            "resample_recommended": bool(changes) or new["te"] != old["te"]}
 
 
 def run_red_flags(c, eid: int, rules: dict | None = None) -> int:
