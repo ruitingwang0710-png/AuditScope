@@ -230,7 +230,10 @@ Each recalculation writes a row; `is_active = 1` is the live version.
 | selected_by | TEXT | |
 | selected_at | DATETIME | |
 | testing_status | TEXT | Not tested / Tested |
-| reuse_status | TEXT | Reusable / Partially / Not / - |
+| reuse_status | TEXT | Reusable / Partially reusable / Not reusable / - |
+| reuse_reason | TEXT | explanation of the reuse decision (Week 4) |
+| assertions_reused | TEXT | required assertions covered by evidence from other accounts |
+| assertions_to_perform | TEXT | required assertions still to test on this sample |
 
 ### 7. evidence_tests - test evidence (basis for reuse)
 The same hash can have multiple rows (different accounts / assertions).

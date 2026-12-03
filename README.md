@@ -2,10 +2,11 @@
 
 **Group Audit Sampling, Evidence Reuse & Red-Flag Analytics System**
 
-> **Status:** Week 1 design-doc package complete; **Weeks 2-3 delivered** - SQLite
+> **Status:** Week 1 design-doc package complete; **Weeks 2-4 delivered** - SQLite
 > data layer, materiality engine, component/account scoping, a unique
-> transaction-ID (hash) engine, a Target + NSS sampling engine, and four Streamlit
-> pages (Upload / Materiality / Scoping / Sampling). Further iterations follow
+> transaction-ID (hash) engine, a Target + NSS sampling engine, an **evidence-reuse
+> engine** (assertion coverage -> Reusable / Partially / Not), and five Streamlit
+> pages (Upload / Materiality / Scoping / Sampling / Evidence Reuse). Further iterations follow
 > [`docs/TIMELINE.md`](docs/TIMELINE.md).
 
 ---
@@ -51,7 +52,7 @@ audit workflow.**
 | [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) | ERD + all table definitions |
 | [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) | V1 / V2 / V3 feature tiers |
 | [`docs/TIMELINE.md`](docs/TIMELINE.md) | 6-week iteration plan & deliverables |
-| [`data/templates/`](data/templates/) | 5 input CSV templates (with simulated sample rows) |
+| [`data/templates/`](data/templates/) | 6 input CSV templates (with simulated sample rows) |
 
 ## Project structure
 
@@ -59,27 +60,29 @@ audit workflow.**
 AuditScope/
 ├── README.md
 ├── requirements.txt
-├── app.py                    # Streamlit front end (Upload / Materiality / Scoping)
+├── app.py                    # Streamlit front end (5 pages, Upload -> Evidence Reuse)
 ├── db.py                     # SQLite data layer (schema / import / read-write)
 ├── engines/                  # Calculation engines (pure functions, unit-testable)
 │   ├── materiality.py        #   PM / TE / SAD
 │   ├── component_scoping.py  #   component scope
 │   ├── account_scoping.py    #   account scope
 │   ├── hashing.py            #   unique transaction ID (hash)
-│   └── sampling.py           #   Target + NSS sampling
-├── tests/                    # 27 engine unit tests
+│   ├── sampling.py           #   Target + NSS sampling
+│   └── evidence_reuse.py     #   assertion-coverage evidence reuse
+├── tests/                    # 39 unit tests
 ├── docs/
 │   ├── DESIGN_DOC.md
 │   ├── DATA_MODEL.md
 │   ├── FEATURE_LIST.md
 │   └── TIMELINE.md
 └── data/
-    └── templates/            # 5 input CSV templates (simulated sample)
+    └── templates/            # 6 input CSV templates (simulated sample)
         ├── engagements.csv
         ├── materiality_inputs.csv
         ├── components.csv
         ├── accounts.csv
-        └── transactions.csv
+        ├── transactions.csv
+        └── evidence_tests.csv
 ```
 
 ## Getting started
@@ -88,7 +91,9 @@ AuditScope/
 pip install -r requirements.txt
 streamlit run app.py
 # On page 1, tick "Use the built-in sample template", click Import,
-# then walk through Materiality -> Scoping.
+# then walk through Materiality -> Scoping -> Sampling -> Evidence Reuse.
+# The sample evidence makes two AR selections reuse earlier Revenue testing:
+# one Partially reusable (perform only Existence/Valuation/Rights), one Reusable.
 ```
 
 Run the tests:

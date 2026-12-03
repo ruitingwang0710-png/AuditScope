@@ -31,12 +31,14 @@ Deliverables:
 - [x] Sample result table + Streamlit sampling page (page 4) - `app.py`
 - [x] 12 more unit tests (hashing + sampling); end-to-end verified
 
-## Week 4 - Evidence Reuse
+## Week 4 - Evidence Reuse (done)
 Deliverables:
-- [ ] Evidence test recording
-- [ ] Assertion coverage assessment
-- [ ] Reusable / partial / not reusable logic
-- [ ] Evidence reuse dashboard
+- [x] Evidence test recording (form + `evidence_tests.csv` import) - `db.py`, `app.py`
+- [x] Assertion coverage assessment (configurable `assertion_requirements`) - `engines/evidence_reuse.py`
+- [x] Reusable / partial / not reusable logic (Pass-only evidence, exceptions flagged)
+- [x] Evidence reuse dashboard + time-saved metric (page 5) - `app.py`
+- [x] Sampling keeps already-tested hashes out of fresh NSS
+- [x] 12 more unit tests (evidence reuse + DB migration); end-to-end verified
 
 ## Week 5 - Red-Flag Alerts (enter V2)
 Deliverables:

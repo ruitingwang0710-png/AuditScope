@@ -4,9 +4,16 @@ from .component_scoping import score_components
 from .account_scoping import score_accounts
 from .hashing import generate_transaction_hash, add_hashes, duplicate_hash_groups
 from .sampling import select_samples
+from .evidence_reuse import (DEFAULT_ASSERTION_REQUIREMENTS, ASSERTIONS,
+                             normalize_assertion, required_assertions,
+                             requirements_from_rows, assess_reuse, own_testing_status,
+                             assess_samples, reuse_summary)
 
 __all__ = [
     "compute_materiality", "score_components", "score_accounts",
     "generate_transaction_hash", "add_hashes", "duplicate_hash_groups",
     "select_samples",
+    "DEFAULT_ASSERTION_REQUIREMENTS", "ASSERTIONS", "normalize_assertion",
+    "required_assertions", "requirements_from_rows", "assess_reuse",
+    "own_testing_status", "assess_samples", "reuse_summary",
 ]

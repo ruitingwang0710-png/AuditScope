@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS samples (
     sample_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
     entity_id INTEGER, account_code TEXT, transaction_hash TEXT,
     sample_type TEXT, selection_reason TEXT, selected_by TEXT,
-    selected_at TEXT, testing_status TEXT, reuse_status TEXT
+    selected_at TEXT, testing_status TEXT, reuse_status TEXT,
+    reuse_reason TEXT, assertions_reused TEXT, assertions_to_perform TEXT
 );
 CREATE TABLE IF NOT EXISTS evidence_tests (
     test_id INTEGER PRIMARY KEY AUTOINCREMENT, transaction_hash TEXT,
@@ -78,9 +79,40 @@ def connect(db_path: str = DEFAULT_DB) -> sqlite3.Connection:
     return con
 
 
+# Columns added after the original schema; ALTERed into older databases.
+_MIGRATIONS = {
+    "samples": [("reuse_reason", "TEXT"), ("assertions_reused", "TEXT"),
+                ("assertions_to_perform", "TEXT")],
+}
+
+
+def _migrate(con) -> None:
+    for table, cols in _MIGRATIONS.items():
+        have = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+        for name, ctype in cols:
+            if name not in have:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ctype}")
+
+
+def seed_assertion_requirements(con, requirements: dict[str, list[str]] | None = None
+                                ) -> int:
+    """Fill assertion_requirements with defaults if the table is empty."""
+    if con.execute("SELECT COUNT(*) FROM assertion_requirements").fetchone()[0]:
+        return 0
+    if requirements is None:
+        from engines.evidence_reuse import DEFAULT_ASSERTION_REQUIREMENTS
+        requirements = DEFAULT_ASSERTION_REQUIREMENTS
+    rows = [(atype, a) for atype, lst in requirements.items() for a in lst]
+    con.executemany("INSERT INTO assertion_requirements (account_type, assertion, "
+                    "is_required) VALUES (?,?,1)", rows)
+    return len(rows)
+
+
 def init_db(db_path: str = DEFAULT_DB) -> None:
     con = connect(db_path)
     con.executescript(SCHEMA)
+    _migrate(con)
+    seed_assertion_requirements(con)
     con.commit()
     con.close()
 
@@ -184,6 +216,60 @@ def save_samples(con, engagement_id: int, rows: list[dict]) -> int:
          for r in rows])
     con.commit()
     return len(rows)
+
+
+# -- evidence reuse (Week 4) -------------------------------------------------
+EVIDENCE_COLS = ["transaction_hash", "tested_account", "assertion", "evidence_type",
+                 "evidence_reference", "test_result", "prepared_by", "reviewed_by",
+                 "test_date"]
+
+
+def record_evidence_tests(con, rows: list[dict]) -> int:
+    """Insert evidence_tests rows (one row per transaction x account x assertion)."""
+    con.executemany(
+        f"INSERT INTO evidence_tests ({', '.join(EVIDENCE_COLS)}) "
+        f"VALUES ({', '.join('?' * len(EVIDENCE_COLS))})",
+        [tuple(r.get(c) for c in EVIDENCE_COLS) for r in rows])
+    con.commit()
+    return len(rows)
+
+
+def load_evidence_tests(con, df: pd.DataFrame) -> int:
+    """
+    Import an evidence_tests CSV. Rows may identify the transaction either by
+    transaction_hash or by transaction_id (resolved to its hash here).
+    """
+    from engines.hashing import generate_transaction_hash
+    df = df.copy()
+    if "transaction_hash" not in df.columns:
+        df["transaction_hash"] = None
+    if "transaction_id" in df.columns:
+        txns = read_table(con, "transactions").to_dict("records")
+        id2hash = {int(t["transaction_id"]): (t.get("transaction_hash")
+                                              or generate_transaction_hash(t))
+                   for t in txns}
+        missing = df["transaction_hash"].isna()
+        df.loc[missing, "transaction_hash"] = (
+            df.loc[missing, "transaction_id"].map(lambda i: id2hash.get(int(i))))
+    df = df[df["transaction_hash"].notna()]
+    rows = df.where(df.notna(), None).to_dict("records")
+    return record_evidence_tests(con, rows)
+
+
+def tested_hashes(con) -> set[str]:
+    return {r[0] for r in con.execute(
+        "SELECT DISTINCT transaction_hash FROM evidence_tests")}
+
+
+def update_sample_assessments(con, rows: list[dict]) -> None:
+    """Write testing/reuse assessment results back onto samples."""
+    con.executemany(
+        "UPDATE samples SET testing_status=?, reuse_status=?, reuse_reason=?, "
+        "assertions_reused=?, assertions_to_perform=? WHERE sample_id=?",
+        [(r["testing_status"], r["reuse_status"], r["reuse_reason"],
+          r["assertions_reused"], r["assertions_to_perform"], int(r["sample_id"]))
+         for r in rows])
+    con.commit()
 
 
 def read_table(con, table: str) -> pd.DataFrame:

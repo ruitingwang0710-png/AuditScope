@@ -1,0 +1,11 @@
+transaction_id,tested_account,assertion,evidence_type,evidence_reference,test_result,prepared_by,reviewed_by,test_date
+18,REV4000,Occurrence,Invoice + delivery note,WP-R-101-01,Pass,J. Auditor,S. Manager,2026-11-05
+18,REV4000,Accuracy,Invoice + contract price,WP-R-101-01,Pass,J. Auditor,S. Manager,2026-11-05
+18,REV4000,Cutoff,Delivery note date,WP-R-101-01,Pass,J. Auditor,S. Manager,2026-11-05
+39,REV4000,Occurrence,Invoice + signed delivery,WP-R-102-04,Pass,J. Auditor,S. Manager,2026-11-12
+39,REV4000,Accuracy,Invoice + contract price,WP-R-102-04,Pass,J. Auditor,S. Manager,2026-11-12
+39,REV4000,Cutoff,Delivery note date,WP-R-102-04,Pass,J. Auditor,S. Manager,2026-11-12
+39,REV4000,Completeness,Contract-to-invoice trace,WP-R-102-04,Pass,J. Auditor,S. Manager,2026-11-12
+39,REV4000,Existence,Customer confirmation,WP-R-102-05,Pass,J. Auditor,S. Manager,2026-11-13
+39,REV4000,Valuation,Subsequent bank receipt,WP-R-102-05,Pass,J. Auditor,S. Manager,2026-11-13
+39,REV4000,Rights,Customer confirmation,WP-R-102-05,Pass,J. Auditor,S. Manager,2026-11-13

@@ -1,7 +1,8 @@
 """
-app.py - AuditScope Streamlit front end (V1, Week 2, first 3 pages)
-===================================================================
-Pages: (1) Upload Data  (2) Materiality  (3) Scoping
+app.py - AuditScope Streamlit front end (V1, Weeks 2-4)
+=======================================================
+Pages: (1) Upload Data  (2) Materiality  (3) Scoping  (4) Sampling
+       (5) Evidence Reuse
 Data is persisted in a local SQLite database (auditscope.db); pages share
 state by reading from the database.
 Run with:  streamlit run app.py
@@ -15,7 +16,8 @@ import streamlit as st
 
 import db
 from engines import (compute_materiality, score_components, score_accounts,
-                     add_hashes, select_samples)
+                     add_hashes, select_samples, ASSERTIONS, required_assertions,
+                     requirements_from_rows, assess_samples, reuse_summary)
 
 HERE = os.path.dirname(__file__)
 DB_PATH = os.path.join(HERE, "auditscope.db")
@@ -34,12 +36,35 @@ def first_engagement_id(c) -> int | None:
     return row[0] if row else None
 
 
+def account_type_map(c) -> dict:
+    acc = db.read_table(c, "accounts")
+    return {(int(r.entity_id), str(r.account_code)): r.account_type
+            for r in acc.itertuples()}
+
+
+def current_requirements(c) -> dict:
+    return requirements_from_rows(
+        db.read_table(c, "assertion_requirements").to_dict("records"))
+
+
+def run_reuse_assessment(c) -> list[dict]:
+    """Re-assess every sample's testing / reuse status from evidence_tests."""
+    samples = db.read_table(c, "samples").to_dict("records")
+    if not samples:
+        return []
+    tests = db.read_table(c, "evidence_tests").to_dict("records")
+    assessed = assess_samples(samples, tests, account_type_map(c),
+                              current_requirements(c))
+    db.update_sample_assessments(c, assessed)
+    return assessed
+
+
 # ============================================================ Sidebar
 st.sidebar.title("🧭 AuditScope")
 st.sidebar.caption("Group Audit Sampling & Analytics - V1")
 page = st.sidebar.radio("Navigation",
                         ["1 - Upload Data", "2 - Materiality", "3 - Scoping",
-                         "4 - Sampling"])
+                         "4 - Sampling", "5 - Evidence Reuse"])
 st.sidebar.divider()
 st.sidebar.caption("Educational prototype - simulated data - no client-confidential "
                    "information or proprietary firm methodology")
@@ -60,6 +85,8 @@ if page == "1 - Upload Data":
         f_mat = st.file_uploader("materiality_inputs.csv (optional)", type="csv", key="mat")
     f_txn = st.file_uploader("transactions.csv (optional, needed for sampling)",
                              type="csv", key="txn")
+    f_ev = st.file_uploader("evidence_tests.csv (optional, prior test evidence)",
+                            type="csv", key="ev")
 
     use_tpl = st.checkbox("Use the built-in sample template (ABC Holdings FY2026)", value=False)
 
@@ -74,6 +101,7 @@ if page == "1 - Upload Data":
         acc = rd(f_acc, "accounts.csv")
         mat = rd(f_mat, "materiality_inputs.csv")
         txn = rd(f_txn, "transactions.csv")
+        ev = rd(f_ev, "evidence_tests.csv")
 
         if eng is None or comp is None or acc is None:
             st.error("engagements / components / accounts are required "
@@ -89,6 +117,7 @@ if page == "1 - Upload Data":
             n_a = db.load_accounts(c, acc)
             n_t = db.load_transactions(c, txn) if txn is not None else 0
             c.commit()
+            n_v = db.load_evidence_tests(c, ev) if ev is not None and n_t else 0
             eid = first_engagement_id(c)
             n_m = 0
             if mat is not None and eid is not None:
@@ -98,7 +127,8 @@ if page == "1 - Upload Data":
                     n_m += 1
             c.close()
             st.success(f"Imported: engagements {n_e} - components {n_c} - "
-                       f"accounts {n_a} - transactions {n_t} - materiality versions {n_m}")
+                       f"accounts {n_a} - transactions {n_t} - materiality versions {n_m} - "
+                       f"evidence tests {n_v}")
             st.info("Next, open '2 - Materiality' to confirm PM/TE/SAD, then '3 - Scoping'.")
 
     st.divider()
@@ -245,7 +275,9 @@ elif page == "4 - Sampling":
         hashed = add_hashes(txns.to_dict("records"))
         db.set_transaction_hashes(c, [(t["transaction_id"], t["transaction_hash"])
                                       for t in hashed])
-        # 2) sample each testable account's population
+        # 2) sample each testable account's population; hashes with prior
+        #    evidence become reuse candidates and are kept out of fresh NSS
+        tested = db.tested_hashes(c)
         testable = accts[accts["testing_required"] == 1][["entity_id", "account_code"]]
         all_samples = []
         for _, a in testable.iterrows():
@@ -254,12 +286,15 @@ elif page == "4 - Sampling":
                    and str(t["account_code"]) == str(a["account_code"])]
             if not pop:
                 continue
-            for s in select_samples(pop, te, config={"nss_sample_size": int(nss_n)}):
+            for s in select_samples(pop, te, already_tested_hashes=tested,
+                                    config={"nss_sample_size": int(nss_n)}):
                 s["entity_id"] = int(a["entity_id"])
                 s["account_code"] = a["account_code"]
                 all_samples.append(s)
         n = db.save_samples(c, eid, all_samples)
-        st.success(f"Generated {n} samples across {len(testable)} testable accounts.")
+        run_reuse_assessment(c)
+        st.success(f"Generated {n} samples across {len(testable)} testable accounts "
+                   f"(reuse status assessed against recorded evidence).")
 
     samples = db.read_table(c, "samples")
     if len(samples):
@@ -274,4 +309,122 @@ elif page == "4 - Sampling":
                               "sample_type", "selection_reason", "testing_status",
                               "reuse_status"]],
                      use_container_width=True, hide_index=True)
+    c.close()
+
+
+# ============================================================ Page 5: Evidence Reuse
+elif page == "5 - Evidence Reuse":
+    st.title("5 - Evidence Reuse (assertion coverage)")
+    st.caption("A transaction already tested under another account is not simply "
+               "skipped: the assertions already covered are compared with the "
+               "assertions this account requires -> Reusable / Partially reusable / "
+               "Not reusable.")
+    c = con()
+    samples = db.read_table(c, "samples")
+    if samples.empty:
+        st.warning("Generate samples on '4 - Sampling' first.")
+        st.stop()
+    atypes = account_type_map(c)
+    reqs = current_requirements(c)
+
+    tab_dash, tab_rec, tab_req = st.tabs(
+        ["Reuse dashboard", "Record a test", "Assertion requirements"])
+
+    # ---------------------------------------------------------- record a test
+    with tab_rec:
+        labels = {int(r.sample_id): f"{r.account_code} / entity {r.entity_id} / "
+                  f"{r.transaction_hash} ({r.sample_type}, {r.reuse_status})"
+                  for r in samples.itertuples()}
+        pick = st.selectbox("Sample", list(labels), format_func=labels.get)
+        srow = samples.set_index("sample_id").loc[pick]
+        atype = atypes.get((int(srow["entity_id"]), str(srow["account_code"])), "")
+        req = required_assertions(atype, reqs)
+        st.caption(f"Account type: {atype or 'unknown'} - required assertions: "
+                   f"{', '.join(req) or 'none defined'}")
+        todo = [a for a in str(srow.get("assertions_to_perform") or "").split(", ") if a]
+        with st.form("ev"):
+            chosen = st.multiselect("Assertions tested", ASSERTIONS,
+                                    default=todo or req)
+            cc = st.columns(3)
+            etype = cc[0].text_input("Evidence type", "Invoice")
+            eref = cc[1].text_input("Working-paper reference", "WP-")
+            result = cc[2].selectbox("Result", ["Pass", "Exception"])
+            cc2 = st.columns(3)
+            prep = cc2[0].text_input("Prepared by", "J. Auditor")
+            rev = cc2[1].text_input("Reviewed by", "")
+            tdate = cc2[2].date_input("Test date")
+            ok = st.form_submit_button("Record test", type="primary")
+        if ok:
+            if not chosen:
+                st.error("Select at least one assertion.")
+            else:
+                db.record_evidence_tests(c, [{
+                    "transaction_hash": srow["transaction_hash"],
+                    "tested_account": str(srow["account_code"]), "assertion": a,
+                    "evidence_type": etype, "evidence_reference": eref,
+                    "test_result": result, "prepared_by": prep, "reviewed_by": rev,
+                    "test_date": str(tdate)} for a in chosen])
+                run_reuse_assessment(c)
+                st.success(f"Recorded {len(chosen)} assertion test(s); reuse "
+                           f"status re-assessed for every sample.")
+        ev = db.read_table(c, "evidence_tests")
+        if len(ev):
+            st.markdown(f"**Evidence log ({len(ev)} rows)**")
+            st.dataframe(ev.drop(columns=["test_id"]), use_container_width=True,
+                         hide_index=True)
+
+    # ---------------------------------------------------------- requirements
+    with tab_req:
+        st.write("Which assertions each account type must cover. Edit and save to "
+                 "change how reuse is assessed.")
+        rq = db.read_table(c, "assertion_requirements")
+        edited = st.data_editor(rq[["account_type", "assertion", "is_required"]],
+                                num_rows="dynamic", use_container_width=True,
+                                hide_index=True, key="req_editor")
+        if st.button("Save requirements"):
+            c.execute("DELETE FROM assertion_requirements")
+            c.executemany("INSERT INTO assertion_requirements (account_type, "
+                          "assertion, is_required) VALUES (?,?,?)",
+                          [(r["account_type"], r["assertion"], int(r["is_required"] or 0))
+                           for r in edited.dropna(subset=["account_type", "assertion"])
+                           .to_dict("records")])
+            c.commit()
+            run_reuse_assessment(c)
+            st.success("Saved; samples re-assessed.")
+
+    # ---------------------------------------------------------- dashboard
+    with tab_dash:
+        minutes = st.number_input("Minutes per fresh sample test", value=15,
+                                  min_value=1, step=5)
+        if st.button("Re-assess reuse"):
+            run_reuse_assessment(c)
+        samples = db.read_table(c, "samples")
+        summ = reuse_summary(samples.to_dict("records"), atypes, reqs,
+                             minutes_per_sample=minutes)
+        m = st.columns(5)
+        m[0].metric("Reusable", summ["reusable"])
+        m[1].metric("Partially reusable", summ["partially_reusable"])
+        m[2].metric("Not reusable", summ["not_reusable"])
+        m[3].metric("Duplicate samples avoided", summ["duplicate_samples_avoided"])
+        m[4].metric("Estimated time saved", f"{summ['estimated_hours_saved']:.2f} h")
+        st.caption(f"{summ['equivalent_samples_saved']} equivalent samples x "
+                   f"{minutes} min = {summ['estimated_minutes_saved']:,.0f} min. "
+                   f"Partial reuse counts the share of required assertions covered.")
+
+        tstat = samples["testing_status"].fillna("Not tested").value_counts()
+        st.caption("Testing status: " + " - ".join(f"{k} {v}" for k, v in tstat.items()))
+
+        flagged = samples[samples["reuse_status"].isin(
+            ["Reusable", "Partially reusable", "Not reusable"])]
+        show = ["entity_id", "account_code", "transaction_hash", "sample_type",
+                "testing_status", "reuse_status", "assertions_reused",
+                "assertions_to_perform", "reuse_reason"]
+        if len(flagged):
+            st.subheader("Samples with prior evidence under another account")
+            st.dataframe(flagged[show], use_container_width=True, hide_index=True)
+        else:
+            st.info("No sample has prior evidence under another account yet. Record "
+                    "a test, then select the same transaction under another account.")
+        with st.expander(f"All samples ({len(samples)})"):
+            st.dataframe(samples[show], use_container_width=True, hide_index=True)
     c.close()
