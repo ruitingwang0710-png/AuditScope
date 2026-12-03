@@ -4,8 +4,10 @@ app.py - AuditScope Streamlit front end (V1 + V2 red flags)
 Pages: (1) Upload Data  (2) Materiality  (3) Scoping  (4) Sampling
        (5) Evidence Reuse  (6) Red-Flag Alerts  (7) Fuzzy Matching
        (8) Summary & Export
-Data is persisted in a local SQLite database (auditscope.db); pages share
-state by reading from the database. Workflow steps live in pipeline.py.
+       (9) Engagements & Users
+Sign-in and the engagement list live in registry.py (auditscope_registry.db);
+each engagement has its own SQLite database, and pages share state by reading
+from the selected engagement's database. Workflow steps live in pipeline.py.
 Run with:  streamlit run app.py      (deep link a page with ?page=N)
 """
 from __future__ import annotations
@@ -25,15 +27,61 @@ from engines import (compute_materiality, add_hashes, ASSERTIONS,
                      DEFAULT_FUZZY, find_candidates, compare_runs,
                      evaluate_mus, RELIABILITY_FACTORS)
 from engines.red_flags import RULE_META
+from registry import ROLES, Registry, can
 from pipeline import (account_type_map, current_requirements, first_engagement_id,
                       run_reuse_assessment)
 
-HERE = os.path.dirname(__file__)
-DB_PATH = os.path.join(HERE, "auditscope.db")
+HERE = os.path.dirname(os.path.abspath(__file__))
 TPL = os.path.join(HERE, "data", "templates")
 
 st.set_page_config(page_title="AuditScope", page_icon="🧭", layout="wide")
-db.init_db(DB_PATH)
+
+# ============================================================ Sign-in
+REG = Registry()
+REG.migrate_legacy(os.path.join(REG.home, "auditscope.db"))   # pre-V3.7 database
+
+if not REG.has_users():
+    st.title("🧭 AuditScope - first-time setup")
+    st.write("Create the administrator account. There is no default password; "
+             "more users can be added on '9 - Engagements & Users'.")
+    with st.form("setup"):
+        u = st.text_input("Username", placeholder="e.g. r.wang")
+        dn = st.text_input("Display name", placeholder="e.g. R. Wang")
+        p1 = st.text_input("Password", type="password")
+        p2 = st.text_input("Confirm password", type="password")
+        go = st.form_submit_button("Create administrator", type="primary")
+    if go:
+        if p1 != p2:
+            st.error("Passwords do not match.")
+        else:
+            try:
+                REG.create_user(u, dn, "Admin", p1)
+                st.session_state["user"] = REG.authenticate(u, p1)
+                st.rerun()
+            except ValueError as e:
+                st.error(str(e))
+    st.stop()
+
+if not st.session_state.get("user"):
+    st.title("🧭 AuditScope - sign in")
+    with st.form("login"):
+        u = st.text_input("Username")
+        pw = st.text_input("Password", type="password")
+        go = st.form_submit_button("Sign in", type="primary")
+    if go:
+        user = REG.authenticate(u, pw)
+        if user:
+            st.session_state["user"] = user
+            st.rerun()
+        st.error("Unknown user, wrong password or inactive account.")
+    st.caption("Local prototype sign-in - passwords are stored as salted "
+               "PBKDF2-SHA256 hashes in auditscope_registry.db.")
+    st.stop()
+
+USER = st.session_state["user"]
+ME = USER["display_name"]
+CAN_REVIEW = can(USER["role"], "review")
+CAN_ADMIN = can(USER["role"], "admin")
 
 
 def con():
@@ -43,9 +91,34 @@ def con():
 # ============================================================ Sidebar
 st.sidebar.title("🧭 AuditScope")
 st.sidebar.caption("Group Audit Sampling, Evidence Reuse & Red-Flag Analytics")
+sc = st.sidebar.columns([3, 2])
+sc[0].markdown(f"**{ME}**  \n{USER['role']}")
+if sc[1].button("Sign out"):
+    REG.log(USER["username"], "sign-out")
+    for k in list(st.session_state):
+        del st.session_state[k]
+    st.rerun()
+
+ENGS = REG.list_engagements()
+if not ENGS:
+    REG.create_engagement("New engagement", USER["username"])
+    ENGS = REG.list_engagements()
+_keys = [e["eng_key"] for e in ENGS]
+_names = {e["eng_key"]: e["name"] for e in ENGS}
+if st.session_state.get("eng_key") not in _keys:
+    st.session_state["eng_key"] = _keys[0]
+ENG_KEY = st.sidebar.selectbox("Engagement", _keys, format_func=_names.get,
+                               key="eng_key")
+if st.session_state.get("_last_eng") != ENG_KEY:
+    for k in ("rescope", "flash", "flash_link", "flash_scope"):
+        st.session_state.pop(k, None)          # results belong to one engagement
+    st.session_state["_last_eng"] = ENG_KEY
+DB_PATH = REG.engagement_path(ENG_KEY)
+db.init_db(DB_PATH)
+
 PAGES = ["1 - Upload Data", "2 - Materiality", "3 - Scoping", "4 - Sampling",
          "5 - Evidence Reuse", "6 - Red-Flag Alerts", "7 - Fuzzy Matching",
-         "8 - Summary & Export"]
+         "8 - Summary & Export", "9 - Engagements & Users"]
 try:
     _start = min(max(int(st.query_params.get("page", 1)), 1), len(PAGES)) - 1
 except ValueError:
@@ -235,7 +308,7 @@ elif page == "3 - Scoping":
     if ac[0].button("Load sample adjustments (AJE-01, AJE-02)"):
         rows = pd.read_csv(os.path.join(TPL, "audit_adjustments.csv")).to_dict("records")
         for r in rows:
-            r["posted_by"] = "J. Auditor"
+            r["posted_by"] = ME
         db.add_adjustments(c, eid, rows)
         st.session_state["flash_scope"] = f"Loaded {len(rows)} sample adjustment lines."
         st.rerun()
@@ -258,7 +331,6 @@ elif page == "3 - Scoping":
             amt = fc[3].number_input("Amount (+ increases the account)", value=0.0,
                                      step=10000.0)
             desc = st.text_input("Description", "AJE-")
-            who = st.text_input("Posted by", "J. Auditor")
             if st.form_submit_button("Add line"):
                 if not amt:
                     st.error("Amount cannot be zero.")
@@ -266,11 +338,15 @@ elif page == "3 - Scoping":
                     db.add_adjustments(c, eid, [{
                         "entity_id": int(ent), "account_code": code.strip(),
                         "account_type": atype, "amount": amt, "description": desc,
-                        "posted_by": who}])
+                        "posted_by": ME}])
                     st.session_state["flash_scope"] = "Adjustment line added."
                     st.rerun()
-    if len(adj) and st.button("Re-scope after adjustments", type="primary"):
-        r = pipeline.run_rescope(c, eid, by="S. Manager")
+    if len(adj) and not CAN_REVIEW:
+        st.info("Re-scoping changes materiality and scope - it needs the Reviewer "
+                "or Admin role.")
+    if len(adj) and CAN_REVIEW and st.button("Re-scope after adjustments",
+                                             type="primary"):
+        r = pipeline.run_rescope(c, eid, by=ME)
         st.session_state["rescope"] = r
         st.rerun()
     r = st.session_state.get("rescope")
@@ -348,7 +424,8 @@ elif page == "4 - Sampling":
     if st.button("Run sampling", type="primary"):
         try:
             n, n_acc = pipeline.run_sampling(
-                c, eid, te, int(nss_n), float(rf_thr), note=run_note or None,
+                c, eid, te, int(nss_n), float(rf_thr), run_by=ME,
+                note=run_note or None,
                 method=method, mus_confidence=int(mus_conf),
                 mus_expected_misstatement=float(mus_em))
         except ValueError as e:
@@ -483,7 +560,7 @@ elif page == "5 - Evidence Reuse":
             eref = cc[1].text_input("Working-paper reference", "WP-")
             result = cc[2].selectbox("Result", ["Pass", "Exception"])
             cc2 = st.columns(3)
-            prep = cc2[0].text_input("Prepared by", "J. Auditor")
+            prep = cc2[0].text_input("Prepared by", ME)
             rev = cc2[1].text_input("Reviewed by", "")
             tdate = cc2[2].date_input("Test date")
             ok = st.form_submit_button("Record test", type="primary")
@@ -514,7 +591,9 @@ elif page == "5 - Evidence Reuse":
         edited = st.data_editor(rq[["account_type", "assertion", "is_required"]],
                                 num_rows="dynamic", width="stretch",
                                 hide_index=True, key="req_editor")
-        if st.button("Save requirements"):
+        if not CAN_REVIEW:
+            st.caption("Changing assertion requirements needs the Reviewer role.")
+        if CAN_REVIEW and st.button("Save requirements"):
             c.execute("DELETE FROM assertion_requirements")
             c.executemany("INSERT INTO assertion_requirements (account_type, "
                           "assertion, is_required) VALUES (?,?,?)",
@@ -658,12 +737,18 @@ elif page == "6 - Red-Flag Alerts":
     with st.form("review"):
         key = st.selectbox("Alert", list(labels), format_func=labels.get)
         rc = st.columns([1, 1, 2])
-        new_status = rc[0].selectbox("New status", REVIEW_STATUSES, index=2)
-        reviewer = rc[1].text_input("Reviewer", "S. Manager")
+        allowed = REVIEW_STATUSES if CAN_REVIEW else ["Open", "Under review"]
+        new_status = rc[0].selectbox("New status", allowed,
+                                     index=2 if CAN_REVIEW else 1)
+        rc[1].text_input("Reviewer", ME, disabled=True)
+        reviewer = ME
         note = rc[2].text_input("Rationale",
                                 placeholder="e.g. Vouched to credit note CN-104; "
                                             "not a duplicate billing")
         submitted = st.form_submit_button("Save review", type="primary")
+    if not CAN_REVIEW:
+        st.caption("Your role (Preparer) can move alerts to Under review; clearing "
+                   "and escalating need a Reviewer.")
     if submitted:
         try:
             db.set_alert_review(c, eid, key, new_status, note, reviewer)
@@ -748,11 +833,15 @@ elif page == "7 - Fuzzy Matching":
             pick = st.selectbox("Candidate", list(labels), format_func=labels.get)
             lc = st.columns([1, 1, 2])
             decision = lc[0].selectbox("Decision", ["Confirmed", "Rejected"])
-            who = lc[1].text_input("Reviewer", "S. Manager")
+            lc[1].text_input("Reviewer", ME, disabled=True)
+            who = ME
             why = lc[2].text_input("Note", placeholder="e.g. Same sale; AR invoice "
                                                          "number keyed without hyphen")
-            go = st.form_submit_button("Save decision", type="primary")
-        if go:
+            go = st.form_submit_button("Save decision", type="primary",
+                                       disabled=not CAN_REVIEW)
+        if not CAN_REVIEW:
+            st.caption("Confirming or rejecting a match needs the Reviewer role.")
+        if go and CAN_REVIEW:
             try:
                 db.set_transaction_link(c, eid, cands[pick], decision, why, who)
                 pipeline.run_reuse_assessment(c)
@@ -805,8 +894,108 @@ elif page == "8 - Summary & Export":
     eng = db.read_table(c, "engagements")
     fname = (f"AuditScope_WP_{eng.iloc[0]['group_name'].replace(' ', '_')}_"
              f"FY{eng.iloc[0]['financial_year']}.xlsx")
-    st.download_button("Download working paper (.xlsx)", build_workpaper(c, eid),
+    st.download_button("Download working paper (.xlsx)", build_workpaper(c, eid, ME),
                        file_name=fname, type="primary",
                        mime="application/vnd.openxmlformats-officedocument."
                             "spreadsheetml.sheet")
     c.close()
+
+
+# ============================================================ Page 9: Engagements & Users
+elif page == "9 - Engagements & Users":
+    st.title("9 - Engagements & Users")
+    if st.session_state.get("flash_admin"):
+        st.success(st.session_state.pop("flash_admin"))
+    tab_eng, tab_users, tab_log = st.tabs(["Engagements", "Users", "Access log"])
+
+    with tab_eng:
+        st.caption("Each engagement keeps its data in its own SQLite file, so "
+                   "uploads, samples and reviews never mix between clients. Switch "
+                   "engagement in the sidebar.")
+        allx = REG.list_engagements(include_archived=True)
+        st.dataframe(pd.DataFrame(allx).drop(columns=["db_file"]), width="stretch",
+                     hide_index=True)
+        with st.form("new_eng"):
+            nm = st.text_input("New engagement name",
+                               placeholder="e.g. XYZ Group Ltd FY2026")
+            if st.form_submit_button("Create engagement", type="primary"):
+                try:
+                    k = REG.create_engagement(nm, USER["username"])
+                    st.session_state["flash_admin"] = (
+                        f"Created engagement {k}. Select it in the sidebar, then "
+                        f"import data on '1 - Upload Data'.")
+                    st.rerun()
+                except ValueError as e:
+                    st.error(str(e))
+        with st.form("ren_eng"):
+            ec = st.columns([2, 3])
+            names = {e["eng_key"]: e["name"] for e in allx}
+            k = ec[0].selectbox("Engagement", list(names), format_func=names.get)
+            new_name = ec[1].text_input("Rename to")
+            if st.form_submit_button("Rename"):
+                try:
+                    REG.rename_engagement(int(k), new_name, USER["username"])
+                    st.rerun()
+                except ValueError as e:
+                    st.error(str(e))
+        if CAN_ADMIN:
+            ac = st.columns([2, 1, 1])
+            k2 = ac[0].selectbox("Archive / restore", list(names),
+                                 format_func=lambda x: f"{names[x]} "
+                                 f"({next(e['status'] for e in allx if e['eng_key'] == x)})")
+            if ac[1].button("Archive"):
+                if len([e for e in allx if e["status"] == "Active"]) <= 1:
+                    st.error("Keep at least one active engagement.")
+                else:
+                    REG.set_engagement_status(int(k2), "Archived", USER["username"])
+                    st.rerun()
+            if ac[2].button("Restore"):
+                REG.set_engagement_status(int(k2), "Active", USER["username"])
+                st.rerun()
+        else:
+            st.caption("Archiving engagements needs the Admin role.")
+
+    with tab_users:
+        st.dataframe(pd.DataFrame(REG.list_users()), width="stretch", hide_index=True)
+        st.caption("Preparer: run the workflow, record tests and adjustments, move "
+                   "alerts to Under review. Reviewer: + clear / escalate alerts, "
+                   "decide fuzzy matches, re-scope, edit assertion requirements. "
+                   "Admin: + users and archiving.")
+        if not CAN_ADMIN:
+            st.info("User management needs the Admin role.")
+        else:
+            with st.form("new_user"):
+                uc = st.columns(4)
+                nu = uc[0].text_input("Username")
+                nd = uc[1].text_input("Display name")
+                nr = uc[2].selectbox("Role", ROLES)
+                npw = uc[3].text_input("Initial password", type="password")
+                if st.form_submit_button("Add user", type="primary"):
+                    try:
+                        REG.create_user(nu, nd, nr, npw, by=USER["username"])
+                        st.session_state["flash_admin"] = f"User {nu} added."
+                        st.rerun()
+                    except ValueError as e:
+                        st.error(str(e))
+            users = [x["username"] for x in REG.list_users()]
+            with st.form("edit_user"):
+                ec = st.columns(4)
+                who = ec[0].selectbox("User", users)
+                role = ec[1].selectbox("Set role", ["(no change)"] + ROLES)
+                act = ec[2].selectbox("Status", ["(no change)", "Active", "Inactive"])
+                rpw = ec[3].text_input("Reset password", type="password")
+                if st.form_submit_button("Apply"):
+                    try:
+                        if role != "(no change)":
+                            REG.set_role(who, role, USER["username"])
+                        if act != "(no change)":
+                            REG.set_active(who, act == "Active", USER["username"])
+                        if rpw:
+                            REG.reset_password(who, rpw, USER["username"])
+                        st.session_state["flash_admin"] = f"Updated {who}."
+                        st.rerun()
+                    except ValueError as e:
+                        st.error(str(e))
+
+    with tab_log:
+        st.dataframe(pd.DataFrame(REG.access_log()), width="stretch", hide_index=True)

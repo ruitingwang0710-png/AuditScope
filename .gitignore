@@ -25,3 +25,6 @@ Thumbs.db
 .vscode/
 .pytest_cache/
 .ipynb_checkpoints/
+
+# Engagement databases (V3.7)
+engagements/
