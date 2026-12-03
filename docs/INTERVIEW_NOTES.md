@@ -21,8 +21,13 @@ Python · Pandas · SQLite · Streamlit · pytest            github.com/ruitingw
   fuzzy matching of mis-keyed postings (edit distance + date/amount gates) that
   links records for evidence reuse, and a formatted Excel working-paper export
   with a sign-off cover.
+- Added monetary unit sampling (sample size, systematic selection, UML vs TE
+  evaluation), sampling-run history with run-to-run diffs, and automatic
+  re-scoping when audit adjustments move the materiality benchmark.
+- Made it multi-user and multi-engagement: salted PBKDF2 sign-in,
+  Preparer / Reviewer / Admin roles, one isolated database per engagement.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 69 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 95 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -31,7 +36,7 @@ Shorter (2 lines) version:
 ```
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
-  feeding sample selection, fuzzy matching and Excel working-paper export (69 tests).
+  feeding sample selection, fuzzy matching, MUS, re-scoping and Excel export (95 tests).
 ```
 
 ---
@@ -109,10 +114,28 @@ the auditor rather than force individual items.
 - **Excel working paper:** auditors live in workbooks; the export turns the
   app's decisions into a reviewable file with WP references and sign-off.
 
-### 6. What I'd do next
-Multi-engagement and users; sampling history; statistical (MUS) sampling
-alongside NSS; anomaly models once there is labelled data; FastAPI +
-PostgreSQL backend.
+### 6. Sampling history, re-scope and MUS (V3)
+- **Sampling history:** a sample list changes whenever materiality, scope or
+  red flags change. Each run is stored with who ran it and why, so a reviewer
+  can see exactly which items came in or dropped out between runs.
+- **Re-scope after adjustments:** a 1.6m impairment cuts PBT, which cuts PM
+  from 195k to 135k; Support Co moves from analytical review to specific
+  scope and Tax payable gains an NSS sample. The app does this as a new
+  materiality version, and each adjustment line is applied once, so pressing
+  the button twice never double-counts.
+- **MUS vs NSS:** MUS gives a sample size and a statistical conclusion (upper
+  misstatement limit vs TE); NSS stays for judgemental testing. Both share the
+  same target-item logic, so red flags still force items in.
+
+### 7. Users and engagements (V3)
+- One database file per engagement keeps clients physically separate and
+  makes archiving trivial. Passwords are salted PBKDF2 hashes with no default
+  account. Roles mirror the audit team: a preparer can raise but not clear an
+  alert; only a reviewer can sign it off.
+
+### 8. What I'd do next
+Anomaly models once there is labelled data; FastAPI + PostgreSQL backend with
+SSO; an AI-drafted audit memo from the logged decisions.
 
 ---
 
@@ -121,9 +144,9 @@ PostgreSQL backend.
 | Question | Short answer |
 |---|---|
 | How is PM calculated? | Benchmark x % x adjustment factor; TE and SAD as % of PM; each revision stored as a version with one active |
-| Why NSS rather than statistical sampling? | V1 scope; NSS is common for transaction testing; MUS is a planned extension |
+| Why NSS and MUS? | NSS for judgemental transaction testing; MUS when a statistical conclusion is needed - UML compared with TE |
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 69 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, and end-to-end pipeline runs on the sample data |
+| How did you test it? | 95 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, and end-to-end pipeline runs on the sample data |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |

@@ -316,11 +316,86 @@ linked group counts for all of them.
 | from_status / to_status | TEXT | |
 | note / changed_by / changed_at | TEXT | |
 
-### Other tables (V3, not built yet): `users`, `reference_links`, `counterparty_exposure`
+### sampling_runs - one row per sampling run (V3.4)
+
+| Field | Type | Notes |
+|---|---|---|
+| run_id | INTEGER PK | |
+| engagement_id | INTEGER | |
+| run_at / run_by | TEXT | run_by = signed-in user |
+| method | TEXT | NSS / MUS |
+| params | TEXT | JSON: sample size, red-flag threshold, MUS confidence ... |
+| materiality_version_id / te | INTEGER / REAL | materiality the run used |
+| n_samples / n_target / n_other | INTEGER | |
+| note | TEXT | optional reason for the run |
+
+### sample_history - copy of each run's samples (V3.4)
+
+| Field | Type | Notes |
+|---|---|---|
+| run_id | INTEGER | -> sampling_runs |
+| entity_id / account_code / transaction_hash | | comparison key between runs |
+| sample_type / selection_reason / testing_status / reuse_status | TEXT | as selected in that run |
+
+### audit_adjustments - adjustment lines (V3.5)
+
+| Field | Type | Notes |
+|---|---|---|
+| adjustment_id | INTEGER PK | |
+| engagement_id / entity_id / account_code | | |
+| account_type | TEXT | Revenue / Expense / Asset / Liability |
+| amount | REAL | signed: + increases the account as presented |
+| description / posted_by / posted_at | TEXT | |
+| applied_in_version | INTEGER | materiality version that applied it; NULL = pending |
+
+### mus_plans - MUS plan per account population (V3.6)
+
+| Field | Type | Notes |
+|---|---|---|
+| engagement_id / entity_id / account_code | | |
+| book_value / sample_size / interval | REAL / INTEGER / REAL | n = BV x RF / (TE - EM x EF), J = BV / n |
+| confidence / expected_misstatement / te | | planning inputs |
+| random_start / items_selected | REAL / INTEGER | |
+
+`samples` also carries `book_amount` and `audited_amount` for the MUS
+evaluation.
+
+---
+
+## Registry database (V3.7)
+
+`auditscope_registry.db` sits beside the engagement databases; every
+engagement listed here has its own database file with all the tables above.
+
+### users
+
+| Field | Type | Notes |
+|---|---|---|
+| username | TEXT PK | lowercase, 3-32 characters |
+| display_name | TEXT | written into run_by / posted_by / reviewer fields |
+| role | TEXT | Preparer / Reviewer / Admin |
+| password_hash / salt | TEXT | PBKDF2-SHA256, 200,000 iterations, 16-byte random salt |
+| active | INTEGER | inactive users cannot sign in; one active Admin always remains |
+
+### engagements (registry)
+
+| Field | Type | Notes |
+|---|---|---|
+| eng_key | INTEGER PK | |
+| name | TEXT | shown in the sidebar switcher |
+| db_file | TEXT | e.g. `engagements/eng_0002.db` (relative to AUDITSCOPE_HOME) |
+| status | TEXT | Active / Archived |
+| created_by / created_at | TEXT | |
+
+### access_log
+
+Sign-ins, failed sign-ins, sign-outs, user and engagement changes
+(username, event, detail, at).
+
+### Not built: `reference_links`, `counterparty_exposure`
 - `reference_links`: cross-reference graph of invoice/contract/bank references, for
   red-flag reference-chain analysis.
 - `counterparty_exposure`: concentration exposure aggregated by counterparty.
-- `users` / `review_logs`: RBAC and review trail.
 
 ---
 

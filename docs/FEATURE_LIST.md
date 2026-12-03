@@ -50,18 +50,19 @@ Goal: behave like a real product.
 
 | # | Feature |
 |---|---|
-| 1 | User login |
-| 2 | Multi-engagement management |
+| 1 | User login - **done (V3.7)** |
+| 2 | Multi-engagement management - **done (V3.7)** |
 | 3 | Multi-version materiality revision (full UI) |
-| 4 | Sampling history |
-| 5 | Auto re-scope after audit adjustments |
+| 4 | Sampling history - **done (V3.4)** |
+| 5 | Auto re-scope after audit adjustments - **done (V3.5)** |
 | 6 | AI-generated audit memo |
 | 7 | Export Excel working paper - **done (V3.2)** |
 | 8 | Dashboard summary (full) |
 | 9 | ML anomaly detection |
-| 10 | Role-based access control |
+| 10 | Role-based access control - **done (V3.7)** |
 | 11 | Fuzzy transaction match - **done (V3.3)** |
 | + | Alert review / clearance workflow - **done (V3.1)** |
+| + | Statistical sampling (MUS) - **done (V3.6)** |
 
 Upgraded stack: `React/Next.js . FastAPI . PostgreSQL . Pandas . scikit-learn .
 Plotly/Power BI . Docker . Render/Railway/AWS`

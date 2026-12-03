@@ -20,7 +20,11 @@ transaction detail, and it:
    assertions can be reused and which still need testing,
 7. lets reviewers **clear or escalate** each red flag with a written rationale
    (logged), **fuzzy-matches** mis-keyed postings of the same transaction, and
-   **exports an Excel working paper** with a sign-off cover.
+   **exports an Excel working paper** with a sign-off cover,
+8. keeps a **sampling history** you can diff run against run, **re-scopes
+   automatically after audit adjustments**, offers **statistical sampling
+   (MUS)** with an upper-misstatement-limit evaluation, and runs as a
+   **multi-user, multi-engagement** app with sign-in and roles.
 
 > The core idea: **not just finding anomalous transactions, but systematising the
 > audit workflow** - every scope, sample, reuse and alert decision carries a reason.
@@ -39,7 +43,13 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-On page 1 click **"Build the full demo in one click"**, then browse pages 2-8.
+On first run the app asks you to create an administrator account (there is
+no default password). Then, on page 1, click **"Build the full demo in one
+click"** and browse pages 2-9. Users, roles and engagements live in
+`auditscope_registry.db`; each engagement has its own database under
+`engagements/`. Set `AUDITSCOPE_HOME` to keep them somewhere else. A
+database from an earlier version (`auditscope.db`) is picked up
+automatically as your first engagement.
 Or build the demo database from the command line:
 
 ```bash
@@ -54,7 +64,7 @@ python pipeline.py --export auditscope_wp.xlsx
 
 Open any page directly with `?page=N`, e.g. `http://localhost:8501/?page=6`.
 
-Run the tests (69):
+Run the tests (95):
 
 ```bash
 python -m pytest -q
@@ -68,12 +78,13 @@ python -m pytest -q
 |---|---|
 | **1 - Upload Data** | Upload 6 CSVs (or use the sample group "ABC Holdings FY2026") into a local SQLite database |
 | **2 - Materiality** | PM = benchmark x % x adjustment; TE and SAD as % of PM; every revision kept as a version, one active |
-| **3 - Scoping** | Component scope (Full / Specific / Analytical review) from contribution and risk; account scope (Target + NSS / Target / NSS / Specific / None) from TE, SAD, risk and account type |
-| **4 - Sampling** | Target items (>= TE, round amounts, period-end postings, **red-flag score >= threshold**) + seeded NSS from the remainder |
+| **3 - Scoping** | Component scope (Full / Specific / Analytical review) from contribution and risk; account scope (Target + NSS / Target / NSS / Specific / None) from TE, SAD, risk and account type; **audit adjustments and re-scope** |
+| **4 - Sampling** | Target items (>= TE, round amounts, period-end postings, **red-flag score >= threshold**) + seeded NSS **or MUS** from the remainder; MUS evaluation (UML vs TE); **sampling history** with run-to-run comparison |
 | **5 - Evidence Reuse** | Reusable / Partially reusable / Not reusable per sample, the assertions still to perform, a test-recording form, editable assertion requirements, and estimated time saved |
 | **6 - Red-Flag Alerts** | 8 rules with score, severity, description and recommended action; configurable thresholds; **review workflow** (Open / Under review / Cleared / Escalated, rationale required, logged); red flag -> target sample linkage |
 | **7 - Fuzzy Matching** | Candidate pairs of differently-keyed postings that are probably the same transaction, with score and reasons; confirm or reject; confirmed links feed evidence reuse |
 | **8 - Summary & Export** | Engagement dashboard and the **Excel working paper** download |
+| **9 - Engagements & Users** | Create, rename and archive engagements; add users, set roles, deactivate, reset passwords; access log |
 
 ### Screenshots
 
@@ -84,6 +95,10 @@ python -m pytest -q
 | ![Evidence reuse](docs/screenshots/5-evidence-reuse.png) | ![Red-flag alerts](docs/screenshots/6-red-flags.png) |
 | **Alert review** | **Fuzzy matching** |
 | ![Alert review](docs/screenshots/6-red-flags-review.png) | ![Fuzzy matching](docs/screenshots/7-fuzzy-matching.png) |
+| **Re-scope after adjustments** | **Sampling history (NSS -> MUS)** |
+| ![Re-scope](docs/screenshots/3-rescope.png) | ![Sampling history](docs/screenshots/4-sampling-history.png) |
+| **Sign-in** | **Engagements & users** |
+| ![Sign-in](docs/screenshots/0-sign-in.png) | ![Engagements and users](docs/screenshots/9-engagements-users.png) |
 
 ---
 
@@ -165,25 +180,74 @@ AR sample for DOC-0061: Partially reusable -> perform only Existence, Valuation,
 Cover (engagement, active materiality, key figures, prepared / reviewed
 sign-off), then Materiality, Component scope, Account scope, Samples (WP
 references and source documents), Evidence, Red flags (with review status),
-Transaction links and Review log, all with frozen headers and filters.
+Transaction links, MUS evaluation, Audit adjustments, Sampling runs and
+Review log, all with frozen headers and filters. The cover records who
+generated it.
+
+### Sampling history (V3)
+Every sampling run is saved with who ran it, the method, TE, parameters and
+an optional note, together with a copy of its samples. Two runs are compared
+on (entity, account, transaction hash): items **added**, **removed**,
+**re-classified** (e.g. NSS -> Target after a red flag) and unchanged.
+
+### Re-scope after audit adjustments (V3)
+Adjustment lines (both sides of a journal) move the planning figures:
+Revenue lines change revenue and PBT, Expense lines change PBT, and every
+line changes its account balance. Re-scoping moves the materiality benchmark
+by the adjustment effect, saves a new active materiality version, re-runs
+scoping on the adjusted figures and lists every decision that changed. Each
+line is applied once, so re-scoping twice never double-counts.
+
+```
+AJE-01 impairment 1.6m (expense), AJE-02 unrecorded revenue 0.4m
+PBT benchmark -1.2m -> PM 195,000 -> 135,000, TE 126,750 -> 87,750
+Support Co: Analytical review -> Specific scope; TAX2300: Specific -> Target + NSS
+```
+
+### Statistical sampling - MUS (V3)
+`n = BV x RF / (TE - EM x EF)`, interval `J = BV / n`; a seeded random start
+and systematic selection every `J` currency units, so items >= J are always
+picked (top stratum). After testing, enter audited amounts: taintings are
+projected over the interval and the upper misstatement limit
+`basic precision + incremental allowance + top-stratum errors` is compared
+with TE. The reliability factors are textbook Poisson factors for
+demonstration only.
+
+### Sign-in, roles and engagements (V3)
+Passwords are stored as salted PBKDF2-SHA256 hashes; the first run creates an
+administrator. Roles are cumulative:
+
+| Role | Can |
+|---|---|
+| Preparer | import, run materiality / scoping / red flags / sampling, record tests and adjustments, move alerts to Under review |
+| Reviewer | + clear or escalate alerts, confirm or reject fuzzy matches, re-scope, edit assertion requirements |
+| Admin | + manage users and archive engagements |
+
+The signed-in user fills every *run by / posted by / reviewer / prepared by*
+field. Each engagement is a separate SQLite file, so clients never mix.
+This is a local prototype's sign-in, not production authentication.
 
 ---
 
 ## Architecture
 
 ```
-Streamlit UI (app.py)          8 pages, deep-linkable with ?page=N
+Streamlit UI (app.py)          sign-in + 9 pages, deep-linkable with ?page=N
+        |
+Registry (registry.py)         users, roles, engagements, access log
         |
 Service layer (pipeline.py)    import -> scoping -> red flags -> sampling -> reuse
         |
 Engines (engines/)             pure functions, no UI/DB, unit-tested
   materiality . component_scoping . account_scoping . hashing
   sampling . evidence_reuse . red_flags . alert_review . fuzzy_match
+  sampling_history . rescope . mus
 Export (workpaper.py)          Excel working paper (openpyxl)
         |
 Data layer (db.py)             sqlite3 + pandas; schema, imports, migrations
         |
-SQLite (auditscope.db)         see docs/DATA_MODEL.md
+SQLite                         auditscope_registry.db + one DB per engagement
+                               (engagements/eng_NNNN.db), see docs/DATA_MODEL.md
 ```
 
 Design principles: engines separated from UI; thresholds centralised and
@@ -194,7 +258,8 @@ reproducible.
 
 ```
 AuditScope/
-├── app.py                    # Streamlit front end (8 pages)
+├── app.py                    # Streamlit front end (sign-in + 9 pages)
+├── registry.py               # users, roles, engagements, access log
 ├── pipeline.py               # workflow steps + one-command demo / export
 ├── workpaper.py              # Excel working-paper export
 ├── db.py                     # SQLite schema, imports, read/write, migrations
@@ -207,9 +272,12 @@ AuditScope/
 │   ├── evidence_reuse.py     #   assertion-coverage evidence reuse
 │   ├── red_flags.py          #   red-flag rules + risk scores
 │   ├── alert_review.py       #   review / clearance workflow
-│   └── fuzzy_match.py        #   fuzzy transaction matching
-├── tests/                    # 69 unit + end-to-end tests
-├── data/templates/           # 6 sample CSVs (simulated group, planted anomalies)
+│   ├── fuzzy_match.py        #   fuzzy transaction matching
+│   ├── sampling_history.py   #   run-to-run comparison
+│   ├── rescope.py            #   audit adjustments -> materiality and scope
+│   └── mus.py                #   monetary unit sampling: plan, select, evaluate
+├── tests/                    # 95 unit + end-to-end tests
+├── data/templates/           # 7 sample CSVs (simulated group, planted anomalies)
 ├── docs/
 │   ├── DESIGN_DOC.md         # problem, 9 modules, formulas
 │   ├── DATA_MODEL.md         # ERD + table definitions
@@ -230,6 +298,7 @@ AuditScope/
 | `materiality_inputs.csv` | no | benchmark_type, benchmark_amount, percentage, te_percentage, sad_percentage |
 | `transactions.csv` | for sampling | entity_id, account_code, date, invoice / contract / bank reference, counterparty, amount |
 | `evidence_tests.csv` | no | transaction_id or transaction_hash, tested_account, assertion, test_result |
+| `audit_adjustments.csv` | no (loaded on page 3) | entity_id, account_code, account_type, amount, description |
 
 The sample data contains deliberately planted cases (a sale posted to both
 Revenue and AR, the same sale mis-keyed in AR, duplicate invoices and bank
@@ -238,11 +307,10 @@ revenue) so every feature has something to show.
 
 ## Roadmap
 
-V1 (MVP), V2 (red-flag analytics) and the first V3 features (alert review,
-working-paper export, fuzzy matching) are delivered. Next V3 ideas:
-multi-engagement and user login, sampling history, auto re-scope after audit
-adjustments, statistical (MUS) sampling, ML anomaly detection, FastAPI +
-PostgreSQL.
+V1 (MVP), V2 (red-flag analytics) and V3.1-V3.7 (alert review, working-paper
+export, fuzzy matching, sampling history, re-scope after adjustments, MUS,
+sign-in and multi-engagement) are delivered. Next ideas: ML anomaly
+detection, FastAPI + PostgreSQL, SSO.
 See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
 [`docs/TIMELINE.md`](docs/TIMELINE.md).
 

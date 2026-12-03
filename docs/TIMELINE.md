@@ -119,6 +119,18 @@ Deliverables:
       plans stored; audited amounts entered in the app; UML vs TE conclusion
 - [x] MUS evaluation sheet in the working paper; 6 more tests
 
+### V3.7 - Sign-in and multi-engagement (done)
+- [x] `registry.py`: users with salted PBKDF2-SHA256 passwords, roles
+      (Preparer / Reviewer / Admin), engagement list, access log
+- [x] First run creates an administrator (no default password); an existing
+      `auditscope.db` is adopted as the first engagement
+- [x] One SQLite file per engagement; sidebar switcher; page 9 to create /
+      rename / archive engagements and manage users
+- [x] Reviewer-only actions: clear / escalate alerts, fuzzy-match decisions,
+      re-scope, assertion requirements; the signed-in user fills every
+      run by / posted by / reviewer field and the working-paper cover
+- [x] 11 more tests (95 in total) plus an end-to-end sign-in check
+
 ---
 
 ## Milestones
