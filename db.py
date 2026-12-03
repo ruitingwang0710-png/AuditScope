@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS assertion_requirements (
 );
 CREATE TABLE IF NOT EXISTS alerts (
     alert_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
-    transaction_hash TEXT, alert_type TEXT, severity TEXT, alert_score REAL,
+    entity_id INTEGER, transaction_hash TEXT, alert_type TEXT, severity TEXT, alert_score REAL,
     description TEXT, recommended_action TEXT, created_at TEXT DEFAULT (datetime('now'))
 );
 """
@@ -83,6 +83,7 @@ def connect(db_path: str = DEFAULT_DB) -> sqlite3.Connection:
 _MIGRATIONS = {
     "samples": [("reuse_reason", "TEXT"), ("assertions_reused", "TEXT"),
                 ("assertions_to_perform", "TEXT")],
+    "alerts": [("entity_id", "INTEGER")],
 }
 
 
@@ -270,6 +271,29 @@ def update_sample_assessments(con, rows: list[dict]) -> None:
           r["assertions_reused"], r["assertions_to_perform"], int(r["sample_id"]))
          for r in rows])
     con.commit()
+
+
+# -- red-flag alerts (Week 5) -------------------------------------------------
+ALERT_COLS = ["entity_id", "transaction_hash", "alert_type", "severity",
+              "alert_score", "description", "recommended_action"]
+
+
+def save_alerts(con, engagement_id: int, alerts: list[dict]) -> int:
+    """Replace all alerts for an engagement with a fresh detection run."""
+    con.execute("DELETE FROM alerts WHERE engagement_id=?", (engagement_id,))
+    con.executemany(
+        f"INSERT INTO alerts (engagement_id, {', '.join(ALERT_COLS)}) "
+        f"VALUES (?, {', '.join('?' * len(ALERT_COLS))})",
+        [(engagement_id, *[a.get(c) for c in ALERT_COLS]) for a in alerts])
+    con.commit()
+    return len(alerts)
+
+
+def read_alerts(con, engagement_id: int) -> list[dict]:
+    df = pd.read_sql("SELECT * FROM alerts WHERE engagement_id=? "
+                     "ORDER BY alert_score DESC, alert_id", con, params=(engagement_id,))
+    rows = df.astype(object).where(df.notna(), None).to_dict("records")
+    return rows
 
 
 def read_table(con, table: str) -> pd.DataFrame:

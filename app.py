@@ -1,8 +1,8 @@
 """
-app.py - AuditScope Streamlit front end (V1, Weeks 2-4)
-=======================================================
+app.py - AuditScope Streamlit front end (V1 + V2 red flags, Weeks 2-5)
+=======================================================================
 Pages: (1) Upload Data  (2) Materiality  (3) Scoping  (4) Sampling
-       (5) Evidence Reuse
+       (5) Evidence Reuse  (6) Red-Flag Alerts
 Data is persisted in a local SQLite database (auditscope.db); pages share
 state by reading from the database.
 Run with:  streamlit run app.py
@@ -17,7 +17,10 @@ import streamlit as st
 import db
 from engines import (compute_materiality, score_components, score_accounts,
                      add_hashes, select_samples, ASSERTIONS, required_assertions,
-                     requirements_from_rows, assess_samples, reuse_summary)
+                     requirements_from_rows, assess_samples, reuse_summary,
+                     detect_red_flags, transaction_risk_scores, alert_summary,
+                     DEFAULT_RULES)
+from engines.red_flags import RULE_META
 
 HERE = os.path.dirname(__file__)
 DB_PATH = os.path.join(HERE, "auditscope.db")
@@ -64,7 +67,8 @@ st.sidebar.title("🧭 AuditScope")
 st.sidebar.caption("Group Audit Sampling & Analytics - V1")
 page = st.sidebar.radio("Navigation",
                         ["1 - Upload Data", "2 - Materiality", "3 - Scoping",
-                         "4 - Sampling", "5 - Evidence Reuse"])
+                         "4 - Sampling", "5 - Evidence Reuse",
+                         "6 - Red-Flag Alerts"])
 st.sidebar.divider()
 st.sidebar.caption("Educational prototype - simulated data - no client-confidential "
                    "information or proprietary firm methodology")
@@ -266,9 +270,21 @@ elif page == "4 - Sampling":
         st.stop()
 
     te = act["te"]
-    nss_n = st.number_input("NSS sample size per account", value=5, min_value=1, step=1)
-    st.caption(f"Target rule: amount >= TE {te:,.0f}, round amounts, or month/year-end. "
-               f"NSS: {nss_n} random items from the remainder.")
+    cc = st.columns(2)
+    nss_n = cc[0].number_input("NSS sample size per account", value=5, min_value=1, step=1)
+    rf_thr = cc[1].number_input("Red-flag score that forces a target selection",
+                                value=70, min_value=0, max_value=100, step=5)
+    rf_scores = transaction_risk_scores(db.read_alerts(c, eid))
+    st.caption(f"Target rule: amount >= TE {te:,.0f}, round amounts, month/year-end, "
+               f"or red-flag score >= {rf_thr}. NSS: {nss_n} random items from the "
+               f"remainder.")
+    if not rf_scores:
+        st.info("No red-flag alerts yet - run '6 - Red-Flag Alerts' first to pull "
+                "high-risk transactions into the target sample.")
+    else:
+        n_hi = sum(v["score"] >= rf_thr for v in rf_scores.values())
+        st.caption(f"{len(rf_scores)} flagged transactions, {n_hi} at or above the "
+                   f"threshold.")
 
     if st.button("Run sampling", type="primary"):
         # 1) hash the whole population and write back
@@ -287,7 +303,9 @@ elif page == "4 - Sampling":
             if not pop:
                 continue
             for s in select_samples(pop, te, already_tested_hashes=tested,
-                                    config={"nss_sample_size": int(nss_n)}):
+                                    config={"nss_sample_size": int(nss_n),
+                                            "red_flag_threshold": float(rf_thr)},
+                                    red_flag_scores=rf_scores):
                 s["entity_id"] = int(a["entity_id"])
                 s["account_code"] = a["account_code"]
                 all_samples.append(s)
@@ -427,4 +445,92 @@ elif page == "5 - Evidence Reuse":
                     "a test, then select the same transaction under another account.")
         with st.expander(f"All samples ({len(samples)})"):
             st.dataframe(samples[show], use_container_width=True, hide_index=True)
+    c.close()
+
+
+# ============================================================ Page 6: Red-Flag Alerts
+elif page == "6 - Red-Flag Alerts":
+    st.title("6 - Red-Flag Alerts")
+    st.caption("Rule-based analytics over audit-trail references and transaction "
+               "patterns. Transactions with a high red-flag score are pulled into "
+               "the target sample on '4 - Sampling'.")
+    c = con()
+    eid = first_engagement_id(c)
+    txns = db.read_table(c, "transactions")
+    if eid is None or txns.empty:
+        st.warning("Import an engagement with transactions on '1 - Upload Data' first.")
+        st.stop()
+
+    with st.expander("Rule thresholds", expanded=False):
+        cc = st.columns(3)
+        rules = {
+            "same_amount_min_count": cc[0].number_input(
+                "Same counterparty + amount: min repeats", 2, 20,
+                DEFAULT_RULES["same_amount_min_count"]),
+            "missing_contract_min_amount": cc[1].number_input(
+                "Missing contract: min amount", 0, 10_000_000,
+                DEFAULT_RULES["missing_contract_min_amount"], step=10000),
+            "period_end_days": cc[2].number_input(
+                "Period-end window (days)", 1, 31, DEFAULT_RULES["period_end_days"]),
+        }
+        cc2 = st.columns(3)
+        rules["period_end_share"] = cc2[0].slider(
+            "Period-end revenue share", 0.05, 1.0, DEFAULT_RULES["period_end_share"])
+        rules["concentration_share"] = cc2[1].slider(
+            "Counterparty concentration share", 0.1, 1.0,
+            DEFAULT_RULES["concentration_share"])
+        rules["financial_year_end"] = cc2[2].text_input(
+            "Financial year end (MM-DD)", DEFAULT_RULES["financial_year_end"])
+
+    if st.button("Run red-flag detection", type="primary"):
+        alerts = detect_red_flags(txns.to_dict("records"), account_type_map(c), rules)
+        n = db.save_alerts(c, eid, alerts)
+        st.success(f"{n} alerts generated. Re-run '4 - Sampling' to pull high-score "
+                   f"transactions into the target sample.")
+
+    alerts = db.read_alerts(c, eid)
+    if not alerts:
+        st.info("No alerts yet - click 'Run red-flag detection'.")
+        st.stop()
+
+    summ = alert_summary(alerts)
+    m = st.columns(5)
+    m[0].metric("Alerts", summ["total"])
+    m[1].metric("High", summ["by_severity"]["High"])
+    m[2].metric("Medium", summ["by_severity"]["Medium"])
+    m[3].metric("Low", summ["by_severity"]["Low"])
+    m[4].metric("Flagged transactions", summ["flagged_transactions"])
+
+    adf = pd.DataFrame(alerts)
+    st.bar_chart(adf["alert_type"].value_counts(), horizontal=True)
+
+    f1, f2 = st.columns(2)
+    sev = f1.multiselect("Severity", ["High", "Medium", "Low"],
+                         default=["High", "Medium", "Low"])
+    types = f2.multiselect("Alert type", sorted(RULE_META), default=[])
+    view = adf[adf["severity"].isin(sev)]
+    if types:
+        view = view[view["alert_type"].isin(types)]
+    st.dataframe(view[["severity", "alert_score", "alert_type", "entity_id",
+                       "transaction_hash", "description", "recommended_action"]],
+                 use_container_width=True, hide_index=True)
+
+    # ---------------------------------------------------------- sampling linkage
+    st.subheader("Red flag -> target sample linkage")
+    scores = transaction_risk_scores(alerts)
+    samples = db.read_table(c, "samples")
+    in_sample = set(samples.loc[samples["sample_type"] == "Target",
+                                "transaction_hash"]) if len(samples) else set()
+    hashed = pd.DataFrame(add_hashes(txns.to_dict("records")))
+    hash2doc = (hashed.groupby("transaction_hash")["document_number"]
+                .apply(lambda s: ", ".join(sorted(set(map(str, s))))).to_dict())
+    link = pd.DataFrame([{
+        "transaction_hash": h, "documents": hash2doc.get(h, ""),
+        "red_flag_score": v["score"], "alert_types": ", ".join(v["alert_types"]),
+        "in_target_sample": h in in_sample} for h, v in scores.items()]
+    ).sort_values("red_flag_score", ascending=False)
+    st.caption("in_target_sample reflects the last '4 - Sampling' run. A transaction "
+               "outside every testable account cannot enter a sample even with a "
+               "high score.")
+    st.dataframe(link, use_container_width=True, hide_index=True)
     c.close()

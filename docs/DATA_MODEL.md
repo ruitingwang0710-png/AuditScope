@@ -256,8 +256,9 @@ The same hash can have multiple rows (different accounts / assertions).
 |---|---|---|
 | alert_id | INTEGER PK | |
 | engagement_id | INTEGER FK | |
+| entity_id | INTEGER | component the alert relates to (Week 5) |
 | transaction_hash | TEXT | related transaction (nullable; concentration is aggregate) |
-| alert_type | TEXT | Duplicate Invoice / Duplicate Bank Ref / ... |
+| alert_type | TEXT | DUPLICATE_INVOICE / DUPLICATE_CONTRACT / DUPLICATE_BANK_REF / SAME_AMOUNT_FREQUENCY / MISSING_CONTRACT / MISSING_BANK_RECEIPT / PERIOD_END_CONCENTRATION / COUNTERPARTY_CONCENTRATION |
 | severity | TEXT | Low / Medium / High |
 | alert_score | REAL | 0-100 |
 | description | TEXT | |

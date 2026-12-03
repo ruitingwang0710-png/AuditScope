@@ -7,7 +7,7 @@ For a transaction population within a testable account, selects:
        - amount >= TE (large / material)
        - round amounts over a threshold (potential fabrication)
        - month-end / year-end postings (cut-off risk)
-       (related-party & red-flag hooks are added in later weeks)
+       - red-flag score >= red_flag_threshold (Module 8 linkage)
 
   B. NSS items     - a fixed-size non-statistical sample drawn from the
        remaining population (excluding target-selected and already-reusable
@@ -27,6 +27,7 @@ DEFAULT_CONFIG = {
     "nss_sample_size": 5,       # fixed NSS count per account
     "round_amount_min": 1000,   # round-amount rule only applies above this
     "seed": 2026,
+    "red_flag_threshold": 70,   # red-flag score that forces a target selection
 }
 MONTH_END_DAYS = {"28", "29", "30", "31"}
 
@@ -45,8 +46,13 @@ def _is_period_end(date_str: str) -> bool:
     return day in MONTH_END_DAYS
 
 
-def _target_reason(amount, te, date_str, round_floor) -> str | None:
+def _target_reason(amount, te, date_str, round_floor,
+                   red_flag: dict | None = None, rf_threshold: float = 101
+                   ) -> str | None:
     reasons = []
+    if red_flag and red_flag["score"] >= rf_threshold:
+        reasons.append(f"red flag score {red_flag['score']:.0f} "
+                       f"({', '.join(red_flag['alert_types'])})")
     if amount >= te:
         reasons.append(f"amount {amount:,.0f} >= TE {te:,.0f}")
     if _is_round(amount, round_floor):
@@ -58,19 +64,25 @@ def _target_reason(amount, te, date_str, round_floor) -> str | None:
 
 def select_samples(transactions: list[dict[str, Any]], te: float,
                    already_tested_hashes: set[str] | None = None,
-                   config: dict | None = None) -> list[dict[str, Any]]:
+                   config: dict | None = None,
+                   red_flag_scores: dict[str, dict] | None = None
+                   ) -> list[dict[str, Any]]:
     """
     transactions: population for ONE account (each dict has amount,
                   transaction_date, and hashable key fields).
     te: performance materiality threshold.
     already_tested_hashes: hashes already tested (become reuse candidates,
                   excluded from fresh NSS).
+    red_flag_scores: {hash: {"score", "alert_types"}} from
+                  engines.red_flags.transaction_risk_scores; hashes scoring
+                  >= config["red_flag_threshold"] are selected as Target.
     Returns a list of sample dicts:
         transaction_hash, sample_type, selection_reason,
         testing_status, reuse_status
     """
     cfg = {**DEFAULT_CONFIG, **(config or {})}
     tested = already_tested_hashes or set()
+    flags = red_flag_scores or {}
     rng = random.Random(cfg["seed"])
 
     # ensure hashes present
@@ -87,7 +99,9 @@ def select_samples(transactions: list[dict[str, Any]], te: float,
     for t in pop:
         amount = abs(float(t.get("amount", 0) or 0))
         reason = _target_reason(amount, te, t.get("transaction_date", ""),
-                                cfg["round_amount_min"])
+                                cfg["round_amount_min"],
+                                flags.get(t["transaction_hash"]),
+                                cfg["red_flag_threshold"])
         if reason:
             h = t["transaction_hash"]
             target_hashes.add(h)

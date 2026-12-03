@@ -40,13 +40,18 @@ Deliverables:
 - [x] Sampling keeps already-tested hashes out of fresh NSS
 - [x] 12 more unit tests (evidence reuse + DB migration); end-to-end verified
 
-## Week 5 - Red-Flag Alerts (enter V2)
+## Week 5 - Red-Flag Alerts (enter V2) (done)
 Deliverables:
-- [ ] Duplicate invoice / contract / bank reference alerts
-- [ ] Same-amount high-frequency alert
-- [ ] Missing evidence (missing contract number / missing bank receipt) alerts
-- [ ] Counterparty concentration alert
-- [ ] Red-flag -> target sample linkage
+- [x] Duplicate invoice / contract / bank reference alerts - `engines/red_flags.py`
+- [x] Same-amount high-frequency alert
+- [x] Missing evidence (missing contract number / missing bank receipt) alerts
+- [x] Counterparty concentration + year-end revenue concentration alerts
+- [x] Red-flag -> target sample linkage (score >= threshold forces Target) - `engines/sampling.py`
+- [x] Red-Flag Alerts page (page 6) with configurable thresholds - `app.py`
+- [x] 3 planted transactions in the sample data so every rule fires in the demo
+- [x] 11 more unit tests (50 total); end-to-end verified
+- Deferred to V3: `reference_links` / `counterparty_exposure` tables, bank-account
+  concentration (needs a bank-account field), alert review/clearance workflow
 
 ## Week 6 - Polish + GitHub + Resume
 Deliverables:

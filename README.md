@@ -2,11 +2,13 @@
 
 **Group Audit Sampling, Evidence Reuse & Red-Flag Analytics System**
 
-> **Status:** Week 1 design-doc package complete; **Weeks 2-4 delivered** - SQLite
+> **Status:** Week 1 design-doc package complete; **Weeks 2-5 delivered** - SQLite
 > data layer, materiality engine, component/account scoping, a unique
 > transaction-ID (hash) engine, a Target + NSS sampling engine, an **evidence-reuse
-> engine** (assertion coverage -> Reusable / Partially / Not), and five Streamlit
-> pages (Upload / Materiality / Scoping / Sampling / Evidence Reuse). Further iterations follow
+> engine** (assertion coverage -> Reusable / Partially / Not), a **red-flag alert
+> engine** (8 rules, high scores feed the target sample), and six Streamlit pages
+> (Upload / Materiality / Scoping / Sampling / Evidence Reuse / Red-Flag Alerts).
+> Further iterations follow
 > [`docs/TIMELINE.md`](docs/TIMELINE.md).
 
 ---
@@ -60,7 +62,7 @@ audit workflow.**
 AuditScope/
 ├── README.md
 ├── requirements.txt
-├── app.py                    # Streamlit front end (5 pages, Upload -> Evidence Reuse)
+├── app.py                    # Streamlit front end (6 pages, Upload -> Red-Flag Alerts)
 ├── db.py                     # SQLite data layer (schema / import / read-write)
 ├── engines/                  # Calculation engines (pure functions, unit-testable)
 │   ├── materiality.py        #   PM / TE / SAD
@@ -68,8 +70,9 @@ AuditScope/
 │   ├── account_scoping.py    #   account scope
 │   ├── hashing.py            #   unique transaction ID (hash)
 │   ├── sampling.py           #   Target + NSS sampling
-│   └── evidence_reuse.py     #   assertion-coverage evidence reuse
-├── tests/                    # 39 unit tests
+│   ├── evidence_reuse.py     #   assertion-coverage evidence reuse
+│   └── red_flags.py          #   red-flag alert rules + risk scores (V2)
+├── tests/                    # 50 unit tests
 ├── docs/
 │   ├── DESIGN_DOC.md
 │   ├── DATA_MODEL.md
@@ -94,6 +97,10 @@ streamlit run app.py
 # then walk through Materiality -> Scoping -> Sampling -> Evidence Reuse.
 # The sample evidence makes two AR selections reuse earlier Revenue testing:
 # one Partially reusable (perform only Existence/Valuation/Rights), one Reusable.
+# On page 6 run red-flag detection (the sample data has planted duplicate
+# invoices / bank refs / contracts, repeated same amounts, missing contract and
+# bank references, year-end and counterparty concentration), then re-run page 4:
+# transactions scoring >= 70 are pulled into the target sample.
 ```
 
 Run the tests:
