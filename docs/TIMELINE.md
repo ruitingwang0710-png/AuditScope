@@ -73,6 +73,13 @@ Deliverables:
 - [x] Cleared alerts stop forcing target picks; Escalated keep them - `pipeline.py`
 - [x] Review form, status filter, review log on page 6; 5 more tests
 
+### V3.2 - Excel working paper export (done)
+- [x] `workpaper.py`: Cover (engagement, materiality, key figures, sign-off),
+      Materiality, Component / Account scope, Samples (WP refs + source document),
+      Evidence, Red flags (with review status), Review log
+- [x] Page 7 "Summary & Export" with key metrics and a download button
+- [x] CLI: `python pipeline.py --export wp.xlsx [--no-build]`; 2 more tests
+
 ---
 
 ## Milestones

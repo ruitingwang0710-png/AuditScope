@@ -1,0 +1,238 @@
+"""
+workpaper.py - Excel working-paper export (V3)
+==============================================
+Builds one .xlsx working paper for an engagement from the SQLite database:
+
+  Cover          engagement, active materiality, key figures, sign-off block
+  Materiality    every version (active one marked)
+  Component scope / Account scope
+  Samples        each sample with a WP reference, the underlying document,
+                 selection reason, testing and reuse status
+  Evidence       the evidence_tests log
+  Red flags      alerts with their review status and rationale
+  Review log     every review decision (who / when / from / to / why)
+
+    python pipeline.py --export auditscope_wp.xlsx
+"""
+from __future__ import annotations
+
+import io
+from datetime import datetime
+
+import pandas as pd
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+
+import db
+from engines import merge_reviews, review_summary
+
+HEADER_FILL = PatternFill("solid", fgColor="1F4E79")
+HEADER_FONT = Font(bold=True, color="FFFFFF")
+TITLE_FONT = Font(bold=True, size=14, color="1F4E79")
+LABEL_FONT = Font(bold=True)
+THIN = Side(style="thin", color="BFBFBF")
+BOX = Border(top=THIN, bottom=THIN, left=THIN, right=THIN)
+AMOUNT_COLS = {"revenue", "pbt", "assets", "liabilities", "prior_year_adjustment",
+               "balance", "movement", "amount", "benchmark_amount", "pm", "te", "sad"}
+PCT_COLS = {"percentage", "te_percentage", "sad_percentage"}
+WRAP_COLS = {"scope_reason", "testing_reason", "selection_reason", "reuse_reason",
+             "description", "recommended_action", "review_note", "note"}
+DISCLAIMER = ("Educational prototype using simulated data and general audit concepts. "
+              "Not an audit opinion or firm methodology.")
+
+
+# ----------------------------------------------------------------- summary
+def engagement_summary(con, eid: int) -> dict:
+    """Key figures shared by the summary page and the cover sheet."""
+    comp = db.read_table(con, "components")
+    acc = db.read_table(con, "accounts")
+    samples = db.read_table(con, "samples")
+    alerts = db.read_alerts(con, eid)
+    reviews = db.read_alert_reviews(con, eid)
+    rs = review_summary(alerts, reviews)
+    st = samples["sample_type"] if len(samples) else pd.Series(dtype=str)
+    reuse = samples["reuse_status"] if "reuse_status" in samples else pd.Series(dtype=str)
+    return {
+        "components": len(comp),
+        "full_scope_components": int((comp.get("scope_decision") == "Full Scope").sum())
+        if len(comp) else 0,
+        "accounts": len(acc),
+        "accounts_requiring_testing": int((acc.get("testing_required") == 1).sum())
+        if len(acc) else 0,
+        "target_samples": int((st == "Target").sum()),
+        "nss_samples": int((st == "NSS").sum()),
+        "reusable": int((reuse == "Reusable").sum()),
+        "partially_reusable": int((reuse == "Partially reusable").sum()),
+        "alerts": len(alerts),
+        "high_alerts": sum(a["severity"] == "High" for a in alerts),
+        "alerts_outstanding": rs["Outstanding"],
+        "alerts_cleared": rs["Cleared"],
+        "alerts_escalated": rs["Escalated"],
+    }
+
+
+# ----------------------------------------------------------------- sheets
+def _write_table(ws, df: pd.DataFrame, start_row: int = 1) -> None:
+    cols = list(df.columns)
+    for j, c in enumerate(cols, 1):
+        cell = ws.cell(row=start_row, column=j, value=c.replace("_", " "))
+        cell.fill, cell.font, cell.border = HEADER_FILL, HEADER_FONT, BOX
+        cell.alignment = Alignment(vertical="center", wrap_text=True)
+    for i, row in enumerate(df.itertuples(index=False), start_row + 1):
+        for j, v in enumerate(row, 1):
+            if v is not None and isinstance(v, float) and v != v:
+                v = None
+            cell = ws.cell(row=i, column=j, value=v)
+            cell.border = BOX
+            name = cols[j - 1]
+            if name in AMOUNT_COLS:
+                cell.number_format = "#,##0.00"
+            elif name in PCT_COLS:
+                cell.number_format = "0.0%"
+            elif name == "contribution_pct":
+                cell.number_format = '0.0"%"'
+            if name in WRAP_COLS:
+                cell.alignment = Alignment(wrap_text=True, vertical="top")
+            else:
+                cell.alignment = Alignment(vertical="top")
+    for j, c in enumerate(cols, 1):
+        longest = max([len(str(c))] + [len(str(v)) for v in df[c].head(200)
+                                       if v is not None])
+        width = 60 if c in WRAP_COLS else min(max(10, longest + 2), 40)
+        ws.column_dimensions[get_column_letter(j)].width = width
+    ws.freeze_panes = ws.cell(row=start_row + 1, column=1)
+    if len(df):
+        ws.auto_filter.ref = (f"A{start_row}:{get_column_letter(len(cols))}"
+                              f"{start_row + len(df)}")
+
+
+def _sheet(wb, title: str, df: pd.DataFrame, note: str | None = None) -> None:
+    ws = wb.create_sheet(title)
+    row = 1
+    if note:
+        ws.cell(row=1, column=1, value=note).font = Font(italic=True, color="595959")
+        row = 3
+    _write_table(ws, df, start_row=row)
+
+
+def _cover(wb, con, eid: int, s: dict) -> None:
+    ws = wb.active
+    ws.title = "Cover"
+    eng = db.read_table(con, "engagements")
+    e = eng[eng["engagement_id"] == eid].iloc[0].to_dict() if len(eng) else {}
+    act = db.active_materiality(con, eid) or {}
+    ws["A1"] = "AuditScope - Audit Working Paper"
+    ws["A1"].font = TITLE_FONT
+    ws["A2"] = DISCLAIMER
+    ws["A2"].font = Font(italic=True, color="595959")
+    rows = [
+        ("Engagement", None),
+        ("Group", e.get("group_name")), ("Financial year", e.get("financial_year")),
+        ("Currency", e.get("currency")), ("Industry", e.get("industry")),
+        ("Engagement risk", e.get("risk_level")),
+        ("Generated", datetime.now().strftime("%Y-%m-%d %H:%M")),
+        (None, None),
+        ("Active materiality", None),
+        ("Benchmark", f"{act.get('benchmark_type', '')} "
+                      f"{act.get('benchmark_amount', 0):,.0f}" if act else None),
+        ("PM", act.get("pm")), ("TE (performance)", act.get("te")),
+        ("SAD (clearly trivial)", act.get("sad")),
+        ("Revision", act.get("reason_for_revision")),
+        (None, None),
+        ("Key figures", None),
+        ("Full-scope components", f"{s['full_scope_components']} of {s['components']}"),
+        ("Accounts requiring testing", f"{s['accounts_requiring_testing']} of {s['accounts']}"),
+        ("Target / NSS samples", f"{s['target_samples']} / {s['nss_samples']}"),
+        ("Evidence reusable / partially", f"{s['reusable']} / {s['partially_reusable']}"),
+        ("Red-flag alerts (High)", f"{s['alerts']} ({s['high_alerts']})"),
+        ("Alerts outstanding / cleared / escalated",
+         f"{s['alerts_outstanding']} / {s['alerts_cleared']} / {s['alerts_escalated']}"),
+        (None, None),
+        ("Sign-off", None),
+        ("Prepared by", e.get("prepared_by")), ("Date", ""),
+        ("Reviewed by", e.get("reviewed_by")), ("Date", ""),
+    ]
+    for i, (label, value) in enumerate(rows, 4):
+        if label is None:
+            continue
+        a = ws.cell(row=i, column=1, value=label)
+        if value is None:
+            a.font = Font(bold=True, color="1F4E79", size=12)
+            continue
+        a.font = LABEL_FONT
+        b = ws.cell(row=i, column=2, value=value)
+        b.border = BOX
+        if label in ("PM", "TE (performance)", "SAD (clearly trivial)"):
+            b.number_format = "#,##0"
+    ws.column_dimensions["A"].width = 40
+    ws.column_dimensions["B"].width = 45
+
+
+def build_workpaper(con, eid: int) -> bytes:
+    """Return the working paper as .xlsx bytes."""
+    s = engagement_summary(con, eid)
+    wb = Workbook()
+    _cover(wb, con, eid, s)
+
+    mat = db.read_table(con, "materiality_versions")
+    mat = mat[mat["engagement_id"] == eid]
+    _sheet(wb, "Materiality", mat[["version_id", "is_active", "benchmark_type",
+                                   "benchmark_amount", "percentage", "adjustment_factor",
+                                   "te_percentage", "sad_percentage", "pm", "te", "sad",
+                                   "reason_for_revision", "created_at"]],
+           "is_active = 1 marks the version used for scoping and sampling.")
+
+    comp = db.read_table(con, "components")
+    _sheet(wb, "Component scope", comp[["entity_id", "entity_name", "revenue", "pbt",
+                                        "assets", "risk_rating", "contribution_pct",
+                                        "scope_decision", "scope_reason"]])
+    acc = db.read_table(con, "accounts")
+    _sheet(wb, "Account scope", acc[["entity_id", "account_code", "account_name",
+                                     "account_type", "balance", "movement",
+                                     "risk_rating", "testing_required", "testing_type",
+                                     "testing_reason"]])
+
+    samples = db.read_table(con, "samples")
+    txns = db.read_table(con, "transactions")
+    if len(samples):
+        first = (txns.dropna(subset=["transaction_hash"])
+                 .sort_values("transaction_id")
+                 .drop_duplicates(["transaction_hash", "account_code"]))
+        smp = samples.merge(
+            first[["transaction_hash", "account_code", "document_number",
+                   "transaction_date", "counterparty_id", "amount"]],
+            on=["transaction_hash", "account_code"], how="left")
+        smp.insert(0, "wp_ref", [f"S-{i:03d}" for i in range(1, len(smp) + 1)])
+        cols = ["wp_ref", "entity_id", "account_code", "document_number",
+                "transaction_date", "counterparty_id", "amount", "transaction_hash",
+                "sample_type", "selection_reason", "testing_status", "reuse_status",
+                "assertions_reused", "assertions_to_perform", "reuse_reason"]
+        _sheet(wb, "Samples", smp[[c for c in cols if c in smp.columns]],
+               "One row per sample. Record work against the WP reference.")
+    else:
+        _sheet(wb, "Samples", pd.DataFrame({"note": ["No samples generated yet"]}))
+
+    ev = db.read_table(con, "evidence_tests")
+    _sheet(wb, "Evidence", ev.drop(columns=["test_id"]))
+
+    alerts = merge_reviews(db.read_alerts(con, eid), db.read_alert_reviews(con, eid))
+    adf = pd.DataFrame(alerts) if alerts else pd.DataFrame(
+        columns=["alert_key", "review_status"])
+    acols = ["alert_key", "review_status", "severity", "alert_score", "alert_type",
+             "entity_id", "transaction_hash", "description", "recommended_action",
+             "review_note", "reviewed_by", "reviewed_at"]
+    _sheet(wb, "Red flags", adf[[c for c in acols if c in adf.columns]],
+           "Cleared alerts carry the reviewer's rationale; Escalated alerts need follow-up.")
+
+    _sheet(wb, "Review log", db.read_review_log(con, eid))
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def export_workpaper(con, eid: int, path: str) -> str:
+    with open(path, "wb") as f:
+        f.write(build_workpaper(con, eid))
+    return path

@@ -2,10 +2,10 @@
 app.py - AuditScope Streamlit front end (V1 + V2 red flags)
 ===========================================================
 Pages: (1) Upload Data  (2) Materiality  (3) Scoping  (4) Sampling
-       (5) Evidence Reuse  (6) Red-Flag Alerts
+       (5) Evidence Reuse  (6) Red-Flag Alerts  (7) Summary & Export
 Data is persisted in a local SQLite database (auditscope.db); pages share
 state by reading from the database. Workflow steps live in pipeline.py.
-Run with:  streamlit run app.py      (deep link a page with ?page=1..6)
+Run with:  streamlit run app.py      (deep link a page with ?page=N)
 """
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def con():
 st.sidebar.title("🧭 AuditScope")
 st.sidebar.caption("Group Audit Sampling, Evidence Reuse & Red-Flag Analytics")
 PAGES = ["1 - Upload Data", "2 - Materiality", "3 - Scoping", "4 - Sampling",
-         "5 - Evidence Reuse", "6 - Red-Flag Alerts"]
+         "5 - Evidence Reuse", "6 - Red-Flag Alerts", "7 - Summary & Export"]
 try:
     _start = min(max(int(st.query_params.get("page", 1)), 1), len(PAGES)) - 1
 except ValueError:
@@ -518,4 +518,46 @@ elif page == "6 - Red-Flag Alerts":
                "cannot enter a sample even with a high score.")
     if len(link):
         st.dataframe(link, width="stretch", hide_index=True)
+    c.close()
+
+
+# ============================================================ Page 7: Summary & Export
+elif page == "7 - Summary & Export":
+    from workpaper import build_workpaper, engagement_summary
+    st.title("7 - Summary & Export")
+    c = con()
+    eid = first_engagement_id(c)
+    if eid is None:
+        st.warning("Import an engagement on '1 - Upload Data' first.")
+        st.stop()
+    s = engagement_summary(c, eid)
+    act = db.active_materiality(c, eid)
+    if act:
+        st.caption(f"Active materiality: PM {act['pm']:,.0f} - TE {act['te']:,.0f} - "
+                   f"SAD {act['sad']:,.0f}")
+    r1 = st.columns(4)
+    r1[0].metric("Full-scope components", f"{s['full_scope_components']} / {s['components']}")
+    r1[1].metric("Accounts requiring testing",
+                 f"{s['accounts_requiring_testing']} / {s['accounts']}")
+    r1[2].metric("Target samples", s["target_samples"])
+    r1[3].metric("NSS samples", s["nss_samples"])
+    r2 = st.columns(4)
+    r2[0].metric("Evidence reusable / partial",
+                 f"{s['reusable']} / {s['partially_reusable']}")
+    r2[1].metric("High-risk alerts", s["high_alerts"])
+    r2[2].metric("Alerts outstanding", s["alerts_outstanding"])
+    r2[3].metric("Alerts cleared / escalated",
+                 f"{s['alerts_cleared']} / {s['alerts_escalated']}")
+
+    st.subheader("Excel working paper")
+    st.write("Cover (engagement, materiality, key figures, sign-off), materiality "
+             "versions, component and account scope, samples with WP references, "
+             "evidence, red flags with review status, and the review log.")
+    eng = db.read_table(c, "engagements")
+    fname = (f"AuditScope_WP_{eng.iloc[0]['group_name'].replace(' ', '_')}_"
+             f"FY{eng.iloc[0]['financial_year']}.xlsx")
+    st.download_button("Download working paper (.xlsx)", build_workpaper(c, eid),
+                       file_name=fname, type="primary",
+                       mime="application/vnd.openxmlformats-officedocument."
+                            "spreadsheetml.sheet")
     c.close()

@@ -8,8 +8,10 @@ connection, so the UI, the demo builder and tests all run the same code:
 
 Build a fully populated demo database from the sample templates with:
 
-    python pipeline.py            # writes auditscope.db next to this file
-    python pipeline.py --db x.db  # or somewhere else
+    python pipeline.py                         # writes auditscope.db here
+    python pipeline.py --db x.db               # or somewhere else
+    python pipeline.py --export wp.xlsx        # build, then export the working paper
+    python pipeline.py --export wp.xlsx --no-build   # export the existing database
 """
 from __future__ import annotations
 
@@ -171,8 +173,20 @@ def build_demo(db_path: str) -> dict:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Build the AuditScope demo database.")
     ap.add_argument("--db", default=db.DEFAULT_DB, help="SQLite file to (re)create")
+    ap.add_argument("--export", metavar="XLSX", help="write the Excel working paper")
+    ap.add_argument("--no-build", action="store_true",
+                    help="use the existing database instead of rebuilding the demo")
     args = ap.parse_args()
-    summary = build_demo(args.db)
-    print(f"Demo database written to {args.db}")
-    for k, v in summary.items():
-        print(f"  {k:22s} {v}")
+    if not args.no_build:
+        summary = build_demo(args.db)
+        print(f"Demo database written to {args.db}")
+        for k, v in summary.items():
+            print(f"  {k:22s} {v}")
+    if args.export:
+        from workpaper import export_workpaper
+        c = db.connect(args.db)
+        try:
+            print("Working paper written to",
+                  export_workpaper(c, first_engagement_id(c), args.export))
+        finally:
+            c.close()
