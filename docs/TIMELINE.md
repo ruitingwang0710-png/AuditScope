@@ -155,6 +155,25 @@ Deliverables:
 - [x] "Status" sheet and overall progress on the working-paper cover
 - [x] 11 more tests (119 in total) plus an end-to-end check
 
+### V3.10 - Materiality version comparison (done)
+- [x] `engines/materiality_compare.py` (pure): side-by-side comparison of two
+      versions; PM change split over benchmark amount, percentage and
+      adjustment factor (log-mean Divisia, adds up exactly); account scope and
+      samples under each version on the same population, red flags and evidence
+- [x] Page 2 rebuilt: active version, revision form pre-filled from it with
+      "Preview impact" before saving, version history table and PM / TE / SAD
+      chart, compare any two versions, change the active version (Reviewer,
+      reason required, logged, re-scope optional)
+- [x] `created_by` on materiality versions; `scoping_runs` table records the
+      materiality version behind every scoping run; page 3 history and a
+      warning when scope ran under a version that is no longer active
+- [x] Dashboard: Scoping needs attention when scope and the active version
+      disagree; activity feed shows scoping runs and who saved each version
+- [x] Working paper: version number and author on the Materiality sheet, new
+      "Scoping runs" sheet
+- [x] 9 more tests (128 in total) plus end-to-end checks of preview, save,
+      compare and activate
+
 ---
 
 ## Milestones

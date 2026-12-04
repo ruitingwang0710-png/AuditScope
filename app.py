@@ -27,6 +27,7 @@ from engines import (compute_materiality, add_hashes, ASSERTIONS,
                      alerts_for_sampling, review_summary,
                      DEFAULT_FUZZY, find_candidates, compare_runs,
                      evaluate_mus, RELIABILITY_FACTORS, DEFAULT_ANOMALY)
+from engines.dashboard import scoping_staleness
 from engines.red_flags import RULE_META
 from registry import ROLES, Registry, can
 from pipeline import (account_type_map, current_requirements, first_engagement_id,
@@ -111,7 +112,8 @@ if st.session_state.get("eng_key") not in _keys:
 ENG_KEY = st.sidebar.selectbox("Engagement", _keys, format_func=_names.get,
                                key="eng_key")
 if st.session_state.get("_last_eng") != ENG_KEY:
-    for k in ("rescope", "flash", "flash_link", "flash_scope"):
+    for k in ("rescope", "flash", "flash_link", "flash_scope", "flash_mat",
+              "cmp_a", "cmp_b"):
         st.session_state.pop(k, None)          # results belong to one engagement
     st.session_state["_last_eng"] = ENG_KEY
 DB_PATH = REG.engagement_path(ENG_KEY)
@@ -483,45 +485,276 @@ elif page == "2 - Materiality":
         st.warning("Please import an engagement on '1 - Upload Data' first.")
         st.stop()
 
-    st.subheader("Add / revise a version")
-    with st.form("mat"):
-        cc = st.columns(3)
-        btype = cc[0].selectbox("Benchmark", ["PBT", "Revenue", "Assets", "Equity"])
-        amount = cc[1].number_input("Benchmark amount", value=4000000.0, step=100000.0)
-        pct = cc[2].number_input("Percentage %", value=5.0, step=0.5) / 100
-        cc2 = st.columns(3)
-        adj = cc2[0].number_input("Adjustment factor", value=1.0, step=0.05)
-        te_pct = cc2[1].number_input("TE % (of PM)", value=65.0, step=5.0) / 100
-        sad_pct = cc2[2].number_input("SAD % (of PM)", value=5.0, step=1.0) / 100
-        reason = st.text_input("Reason for revision", "V1 Initial planning")
-        ok = st.form_submit_button("Compute & save as active version", type="primary")
-    if ok:
+    def _fmt(kind: str, v) -> str:
+        if v is None:
+            return "-"
+        fmt = {"amount": ",.0f", "pct": ".1%", "factor": ".2f"}.get(kind)
+        return format(v, fmt) if fmt else str(v)
+
+    def _fmt_change(kind: str, v) -> str:
+        if v is None or kind == "text":
+            return ""
+        if abs(v) < 1e-9:
+            return "-"
+        if kind == "pct":
+            return f"{v * 100:+.1f} pts"
+        return format(v, {"amount": "+,.0f", "factor": "+.2f"}[kind])
+
+    def render_compare(a: dict, b: dict, la: str, lb: str) -> None:
+        """Side-by-side comparison and the impact on scope and samples."""
         try:
-            m = compute_materiality({
-                "benchmark_type": btype, "benchmark_amount": amount, "percentage": pct,
-                "adjustment_factor": adj, "te_percentage": te_pct,
-                "sad_percentage": sad_pct, "reason_for_revision": reason})
-            db.save_materiality_version(c, eid, m, make_active=True)
-            st.success("Saved and set as the active version.")
-        except ValueError as e:
-            st.error(f"Invalid input: {e}")
+            imp = pipeline.materiality_impact(c, eid, a, b)
+        except ValueError as err:
+            st.error(f"Cannot estimate the impact: {err}")
+            return
+        rows = [{"": r["label"], la: _fmt(r["kind"], r["a"]), lb: _fmt(r["kind"], r["b"]),
+                 "change": (("changed" if r["a"] != r["b"] else "-") if r["kind"] == "text"
+                            else _fmt_change(r["kind"], r["change"])),
+                 "change %": (f"{r['change_pct']:+.1%}" if r["change_pct"] else "")}
+                for r in imp["comparison"]]
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        pm = next(r for r in imp["comparison"] if r["field"] == "pm")
+        moved = [d for d in imp["drivers"] if abs(d["effect"]) >= 0.5]
+        if a.get("benchmark_type") != b.get("benchmark_type"):
+            st.caption(f"Benchmark changed from {a.get('benchmark_type')} to "
+                       f"{b.get('benchmark_type')}.")
+        if moved:
+            st.caption(f"PM {pm['change']:+,.0f}"
+                       + (f" ({pm['change_pct']:+.1%})" if pm["change_pct"] else "")
+                       + " - driven by " + ", ".join(f"{d['driver'].lower()} "
+                                                     f"{d['effect']:+,.0f}" for d in moved)
+                       + ".")
+        ta, tb = imp["totals"]["a"], imp["totals"]["b"]
+        method = imp["sampling"].get("method", "NSS")
+        mc = st.columns(4)
+        for col, label, k in ((mc[0], "Accounts to test", "accounts_to_test"),
+                              (mc[1], "Target items", "target"),
+                              (mc[2], f"{method} items", "other"),
+                              (mc[3], "Total samples", "samples")):
+            col.metric(label, tb.get(k, 0), delta=tb.get(k, 0) - ta.get(k, 0),
+                       delta_color="off", help=f"{lb}; the change is against {la}")
+        desc = (f"NSS {imp['sampling'].get('nss_sample_size', 5)} per account"
+                if method == "NSS" else
+                f"MUS at {imp['sampling'].get('mus_confidence', 95)}% confidence")
+        st.caption(f"Recomputed on today's population, red flags and evidence with the "
+                   f"last sampling run's settings ({desc}); nothing is saved.")
+        if imp["scope_changes"]:
+            st.markdown(f"**Account scope changes ({len(imp['scope_changes'])})**")
+            st.dataframe(pd.DataFrame(imp["scope_changes"]).rename(
+                columns={"a": la, "b": lb, "reason_b": f"reason under {lb}"}),
+                hide_index=True, width="stretch")
+        else:
+            st.caption("No account-scope decision changes between the two.")
+        if imp["accounts"]:
+            with st.expander("Samples by account"):
+                adf = pd.DataFrame(imp["accounts"])
+                adf["change"] = (adf["target_b"] + adf["other_b"]
+                                 - adf["target_a"] - adf["other_a"])
+                st.dataframe(adf[["entity_id", "account_code", "account_name",
+                                  "target_a", "other_a", "target_b", "other_b", "change"]]
+                             .rename(columns={"target_a": f"target {la}",
+                                              "other_a": f"{method} {la}",
+                                              "target_b": f"target {lb}",
+                                              "other_b": f"{method} {lb}"}),
+                             hide_index=True, width="stretch")
+
+    flash = st.session_state.pop("flash_mat", None)
+    if flash:
+        st.success(flash["msg"])
+        if flash["changes"]:
+            st.dataframe(pd.DataFrame(flash["changes"])[["level", "item", "before",
+                                                         "after", "reason"]],
+                         hide_index=True, width="stretch")
+        if flash["resample"]:
+            fc = st.columns([4, 1], vertical_alignment="center")
+            fc[0].warning("TE or scope changed: re-run sampling so the samples follow "
+                          "the active version.")
+            fc[1].button("Go to 4 - Sampling", on_click=go_to, args=(PAGE_BY_NO[4],),
+                         width="stretch")
 
     act = db.active_materiality(c, eid)
+    vers = db.read_materiality_versions(c, eid)
+    vno = dict(zip(vers["version_id"], vers["version_no"]))
     if act:
-        st.subheader("Active materiality")
+        st.subheader(f"Active materiality - v{vno.get(act['version_id'], '?')}")
         m1, m2, m3 = st.columns(3)
         m1.metric("PM", f"{act['pm']:,.0f}")
         m2.metric("TE (performance)", f"{act['te']:,.0f}")
         m3.metric("SAD (clearly trivial)", f"{act['sad']:,.0f}")
-        st.caption(f"Benchmark {act['benchmark_type']} x {act['percentage']:.1%} x "
-                   f"adjustment {act['adjustment_factor']} - revision: {act['reason_for_revision']}")
+        st.caption(f"Benchmark {act['benchmark_type']} {act['benchmark_amount']:,.0f} x "
+                   f"{act['percentage']:.1%} x adjustment {act['adjustment_factor']} - "
+                   f"revision: {act['reason_for_revision']}")
 
-    hist = db.read_table(c, "materiality_versions")
-    if len(hist):
-        st.subheader("Version history (is_active = 1 is the live version)")
-        st.dataframe(hist[["version_id", "benchmark_type", "benchmark_amount",
-                           "pm", "te", "sad", "reason_for_revision", "is_active"]],
-                     width="stretch", hide_index=True)
+    st.subheader("Add / revise a version")
+    base = act or {"benchmark_type": "PBT", "benchmark_amount": 4000000.0,
+                   "percentage": 0.05, "adjustment_factor": 1.0, "te_percentage": 0.65,
+                   "sad_percentage": 0.05}
+    benchmarks = ["PBT", "Revenue", "Assets", "Equity"]
+    with st.form("mat"):
+        if act:
+            st.caption(f"Starts from the active version v{vno.get(act['version_id'])}; "
+                       f"change what you are revising.")
+        cc = st.columns(3)
+        btype = cc[0].selectbox("Benchmark", benchmarks,
+                                index=benchmarks.index(base["benchmark_type"])
+                                if base["benchmark_type"] in benchmarks else 0)
+        amount = cc[1].number_input("Benchmark amount",
+                                    value=float(base["benchmark_amount"]), step=100000.0)
+        pct = cc[2].number_input("Percentage %", value=float(base["percentage"]) * 100,
+                                 step=0.5) / 100
+        cc2 = st.columns(3)
+        adj = cc2[0].number_input("Adjustment factor",
+                                  value=float(base["adjustment_factor"]), step=0.05)
+        te_pct = cc2[1].number_input("TE % (of PM)",
+                                     value=float(base["te_percentage"]) * 100,
+                                     step=5.0) / 100
+        sad_pct = cc2[2].number_input("SAD % (of PM)",
+                                      value=float(base["sad_percentage"]) * 100,
+                                      step=1.0) / 100
+        reason = st.text_input("Reason for revision",
+                               "" if act else "V1 Initial planning",
+                               placeholder="e.g. Forecast PBT updated to management "
+                                           "accounts at 30 Sep")
+        do_rescope = st.checkbox("Re-run scoping on the new version (logged)", value=True)
+        fb = st.columns([1, 1, 3])
+        preview = fb[0].form_submit_button("Preview impact", width="stretch")
+        ok = fb[1].form_submit_button("Save as active version", type="primary",
+                                      width="stretch")
+    if preview or ok:
+        inputs = {"benchmark_type": btype, "benchmark_amount": amount, "percentage": pct,
+                  "adjustment_factor": adj, "te_percentage": te_pct,
+                  "sad_percentage": sad_pct, "reason_for_revision": reason.strip()}
+        try:
+            proposal = compute_materiality(inputs)
+            if ok and act and not reason.strip():
+                raise ValueError("give a reason for the revision")
+        except ValueError as e:
+            st.error(f"Invalid input: {e}")
+            st.stop()
+        if preview:
+            if act:
+                n_act = vno.get(act["version_id"])
+                st.markdown(f"**Preview: proposal vs active v{n_act}**")
+                render_compare(act, proposal, f"v{vno.get(act['version_id'])}", "proposal")
+            else:
+                st.info(f"First version: PM {proposal['pm']:,.0f}, "
+                        f"TE {proposal['te']:,.0f}, SAD {proposal['sad']:,.0f}. "
+                        f"Nothing to compare yet.")
+        if ok:
+            res = pipeline.save_materiality(c, eid, inputs, by=ME, rescope=do_rescope)
+            n_new = len(vers) + 1
+            st.session_state["flash_mat"] = {
+                "msg": f"Saved v{n_new} (PM {res['new']['pm']:,.0f}) as the active version"
+                       + (f"; scoping re-run - {len(res['changes'])} decision(s) changed."
+                          if res["rescoped"] else "."),
+                "changes": res["changes"], "resample": res["resample_recommended"]}
+            for k in ("cmp_a", "cmp_b"):          # compare defaults follow the new active
+                st.session_state.pop(k, None)
+            st.rerun()
+
+    if len(vers):
+        st.subheader(f"Version history ({len(vers)})")
+        hv = vers.copy()
+        hv["version"] = [f"v{n}" for n in hv["version_no"]]
+        hv["status"] = ["● Active" if x == 1 else "" for x in hv["is_active"]]
+        hv["created_by"] = hv["created_by"].fillna("-")
+        for col in ("percentage", "te_percentage", "sad_percentage"):
+            hv[col] = hv[col] * 100
+        pct_col = lambda t: st.column_config.NumberColumn(t, format="%.1f%%")  # noqa: E731
+        st.dataframe(
+            hv[["version", "status", "created_at", "created_by", "benchmark_type",
+                "benchmark_amount", "percentage", "adjustment_factor", "te_percentage",
+                "sad_percentage", "pm", "te", "sad", "reason_for_revision"]],
+            hide_index=True, width="stretch",
+            column_config={"percentage": pct_col("%"), "te_percentage": pct_col("TE %"),
+                           "sad_percentage": pct_col("SAD %"),
+                           "benchmark_amount": st.column_config.NumberColumn(
+                               "benchmark amount", format="localized"),
+                           "pm": st.column_config.NumberColumn("PM", format="localized"),
+                           "te": st.column_config.NumberColumn("TE", format="localized"),
+                           "sad": st.column_config.NumberColumn("SAD", format="localized"),
+                           "adjustment_factor": st.column_config.NumberColumn(
+                               "adj.", format="%.2f"),
+                           "benchmark_type": "basis", "created_at": "created",
+                           "created_by": "by", "reason_for_revision": "reason"})
+        if len(vers) >= 2:
+            series = {"PM": "#257de0", "TE": "#f47230", "SAD": "#00b894"}
+            long = hv.melt(id_vars=["version", "version_no"],
+                           value_vars=["pm", "te", "sad"],
+                           var_name="measure", value_name="amount")
+            long["measure"] = long["measure"].str.upper()
+            order = list(hv["version"])
+            enc_x = alt.X("version:O", sort=order, title=None, axis=alt.Axis(labelAngle=0))
+            enc_c = alt.Color("measure:N", title=None,
+                              scale=alt.Scale(domain=list(series),
+                                              range=list(series.values())),
+                              legend=alt.Legend(orient="top"))
+            lines = alt.Chart(long).mark_line(strokeWidth=2, point=alt.OverlayMarkDef(
+                size=70, filled=True, stroke="white", strokeWidth=2)).encode(
+                x=enc_x, y=alt.Y("amount:Q", title=None, axis=alt.Axis(format=",.0f")),
+                color=enc_c,
+                tooltip=[alt.Tooltip("version:N"), alt.Tooltip("measure:N"),
+                         alt.Tooltip("amount:Q", format=",.0f")])
+            ends = alt.Chart(long[long["version"] == order[-1]]).mark_text(
+                align="left", dx=8, color="#555555").encode(
+                x=enc_x, y="amount:Q", text="measure:N")
+            st.altair_chart((lines + ends).properties(height=230), width="stretch")
+
+    if len(vers) >= 2:
+        st.subheader("Compare versions")
+        ids = list(vers["version_id"])
+        rows_by_id = {int(r["version_id"]): r for r in vers.to_dict("records")}
+        def _short(text, n=60):
+            text = str(text or "")
+            return text if len(text) <= n else text[:n - 1].rstrip() + "…"
+
+        label = {int(r["version_id"]): f"v{r['version_no']} - "
+                 f"{_short(r['reason_for_revision'])}"
+                 + (" (active)" if r["is_active"] == 1 else "")
+                 for r in vers.to_dict("records")}
+        act_i = ids.index(act["version_id"]) if act else len(ids) - 1
+        cc = st.columns(2)
+        va = cc[0].selectbox("Version A", ids, index=max(act_i - 1, 0) if act_i else 1,
+                             format_func=lambda v: label[int(v)], key="cmp_a")
+        vb = cc[1].selectbox("Version B", ids, index=act_i,
+                             format_func=lambda v: label[int(v)], key="cmp_b")
+        if va == vb:
+            st.info("Pick two different versions.")
+        else:
+            render_compare(rows_by_id[int(va)], rows_by_id[int(vb)],
+                           f"v{vno[va]}", f"v{vno[vb]}")
+
+        st.subheader("Change the active version")
+        if not CAN_REVIEW:
+            st.caption("Changing the active version needs the Reviewer role.")
+        else:
+            others = [v for v in ids if not act or v != act["version_id"]]
+            with st.form("activate"):
+                ac = st.columns([1, 2])
+                pick = ac[0].selectbox("Version to activate", others,
+                                       format_func=lambda v: label[int(v)])
+                why = ac[1].text_input("Reason (required, logged)",
+                                       placeholder="e.g. Revised forecast withdrawn; "
+                                                   "back to the planning benchmark")
+                re_scope = st.checkbox("Re-run scoping on this version (logged)",
+                                       value=True)
+                go_act = st.form_submit_button("Activate version", type="primary")
+            if go_act:
+                try:
+                    res = pipeline.activate_materiality(c, eid, int(pick), ME, why,
+                                                        re_scope)
+                except ValueError as e:
+                    st.error(str(e))
+                else:
+                    st.session_state["flash_mat"] = {
+                        "msg": f"v{vno[pick]} is now active (PM {res['new']['pm']:,.0f})"
+                               + (f"; scoping re-run - {len(res['changes'])} decision(s) "
+                                  f"changed." if res["rescoped"] else "."),
+                        "changes": res["changes"],
+                        "resample": res["resample_recommended"]}
+                    for k in ("cmp_a", "cmp_b"):
+                        st.session_state.pop(k, None)
+                    st.rerun()
     c.close()
 
 
@@ -539,11 +772,35 @@ elif page == "3 - Scoping":
         st.stop()
 
     te, sad = act["te"], act["sad"]
-    st.caption(f"Using active materiality: TE {te:,.0f} - SAD {sad:,.0f}")
+    vers = db.read_materiality_versions(c, eid)
+    vno = dict(zip(vers["version_id"], vers["version_no"]))
+    st.caption(f"Using active materiality v{vno.get(act['version_id'], '?')}: "
+               f"TE {te:,.0f} - SAD {sad:,.0f}")
 
     if st.button("Run scoping engines", type="primary"):
-        pipeline.run_scoping(c, te, sad)
+        pipeline.run_scoping(c, te, sad, by=ME)
         st.success("Scoping complete and written back to the database.")
+    runs = db.read_scoping_runs(c, eid)
+    stale = scoping_staleness({"scoping_runs": runs.to_dict("records"), "materiality": act,
+                               "materiality_versions": vers.to_dict("records")})
+    if stale:
+        st.warning(f"{stale}. Run the scoping engines again, or change the active "
+                   f"version on '2 - Materiality'.")
+    if len(runs):
+        with st.expander(f"Scoping run history ({len(runs)})"):
+            hist = runs.copy()
+            hist["materiality"] = [f"v{vno[v]}" if v in vno else "TE entered by hand"
+                                   for v in hist["materiality_version_id"]]
+            st.dataframe(hist[["run_id", "run_at", "run_by", "materiality", "te", "sad",
+                               "full_scope_components", "accounts_to_test", "note"]]
+                         .fillna({"run_by": "-", "note": ""}),
+                         hide_index=True, width="stretch",
+                         column_config={
+                             "te": st.column_config.NumberColumn("TE", format="localized"),
+                             "sad": st.column_config.NumberColumn("SAD",
+                                                                  format="localized"),
+                             "full_scope_components": "full-scope components",
+                             "accounts_to_test": "accounts to test"})
 
     if st.session_state.get("flash_scope"):
         st.success(st.session_state.pop("flash_scope"))

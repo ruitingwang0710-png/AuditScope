@@ -27,7 +27,14 @@ CREATE TABLE IF NOT EXISTS materiality_versions (
     engagement_id   INTEGER, benchmark_type TEXT, benchmark_amount REAL,
     percentage REAL, adjustment_factor REAL, te_percentage REAL, sad_percentage REAL,
     pm REAL, te REAL, sad REAL, reason_for_revision TEXT,
-    is_active INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now'))
+    is_active INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')),
+    created_by TEXT
+);
+CREATE TABLE IF NOT EXISTS scoping_runs (
+    run_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
+    run_at TEXT DEFAULT (datetime('now')), run_by TEXT,
+    materiality_version_id INTEGER, te REAL, sad REAL,
+    full_scope_components INTEGER, accounts_to_test INTEGER, note TEXT
 );
 CREATE TABLE IF NOT EXISTS components (
     entity_id INTEGER PRIMARY KEY, engagement_id INTEGER, entity_name TEXT,
@@ -132,6 +139,7 @@ _MIGRATIONS = {
                 ("assertions_to_perform", "TEXT"), ("book_amount", "REAL"),
                 ("audited_amount", "REAL")],
     "alerts": [("entity_id", "INTEGER"), ("alert_key", "TEXT")],
+    "materiality_versions": [("created_by", "TEXT")],
 }
 
 
@@ -209,14 +217,53 @@ def save_materiality_version(con, engagement_id: int, m: dict,
         """INSERT INTO materiality_versions
            (engagement_id, benchmark_type, benchmark_amount, percentage,
             adjustment_factor, te_percentage, sad_percentage, pm, te, sad,
-            reason_for_revision, is_active)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            reason_for_revision, is_active, created_by)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (engagement_id, m["benchmark_type"], m["benchmark_amount"], m["percentage"],
          m["adjustment_factor"], m["te_percentage"], m["sad_percentage"],
          m["pm"], m["te"], m["sad"], m.get("reason_for_revision", ""),
-         1 if make_active else 0))
+         1 if make_active else 0, m.get("created_by")))
     con.commit()
     return cur.lastrowid
+
+
+def set_active_materiality(con, engagement_id: int, version_id: int) -> None:
+    """Make an existing version the active one (the others become inactive)."""
+    if not con.execute("SELECT 1 FROM materiality_versions WHERE engagement_id=? AND "
+                       "version_id=?", (engagement_id, int(version_id))).fetchone():
+        raise ValueError(f"Unknown materiality version {version_id}")
+    con.execute("UPDATE materiality_versions SET is_active = (version_id = ?) "
+                "WHERE engagement_id=?", (int(version_id), engagement_id))
+    con.commit()
+
+
+def read_materiality_versions(con, engagement_id: int) -> pd.DataFrame:
+    """All versions, oldest first, with version_no (1, 2, ...) for display."""
+    df = pd.read_sql("SELECT * FROM materiality_versions WHERE engagement_id=? "
+                     "ORDER BY version_id", con, params=(engagement_id,))
+    df.insert(0, "version_no", range(1, len(df) + 1))
+    return df
+
+
+def record_scoping_run(con, engagement_id: int, te: float, sad: float,
+                       full_scope: int, accounts_to_test: int,
+                       run_by: str | None = None, note: str | None = None) -> int:
+    """Log a scoping run with the materiality version it used (the active one)."""
+    act = active_materiality(con, engagement_id) or {}
+    same = (act and abs(float(act["te"]) - float(te)) < 0.005
+            and abs(float(act["sad"]) - float(sad)) < 0.005)
+    cur = con.execute(
+        "INSERT INTO scoping_runs (engagement_id, run_by, materiality_version_id, te, "
+        "sad, full_scope_components, accounts_to_test, note) VALUES (?,?,?,?,?,?,?,?)",
+        (engagement_id, run_by or "system", act.get("version_id") if same else None,
+         float(te), float(sad), int(full_scope), int(accounts_to_test), note))
+    con.commit()
+    return cur.lastrowid
+
+
+def read_scoping_runs(con, engagement_id: int) -> pd.DataFrame:
+    return pd.read_sql("SELECT * FROM scoping_runs WHERE engagement_id=? "
+                       "ORDER BY run_id DESC", con, params=(engagement_id,))
 
 
 def active_materiality(con, engagement_id: int) -> dict | None:

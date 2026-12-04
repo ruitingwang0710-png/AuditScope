@@ -48,6 +48,7 @@ erDiagram
         string reason_for_revision
         int is_active
         datetime created_at
+        string created_by
     }
     COMPONENTS {
         int entity_id PK
@@ -167,8 +168,9 @@ Each recalculation writes a row; `is_active = 1` is the live version.
 | adjustment_factor | REAL | |
 | pm / te / sad | REAL | computed results |
 | reason_for_revision | TEXT | e.g. "After audit adjustment" |
-| is_active | INTEGER | whether currently live |
+| is_active | INTEGER | whether currently live; a Reviewer can switch it (logged in `review_logs`) |
 | created_at | DATETIME | |
+| created_by | TEXT | signed-in user who saved the version (V3.10; added to older databases on open) |
 
 ### 3. components - group entities (with scope decision)
 
@@ -312,7 +314,7 @@ linked group counts for all of them.
 |---|---|---|
 | log_id | INTEGER PK | |
 | engagement_id | INTEGER | |
-| object_type / object_key | TEXT | `alert` / `ALR-...`, or `link` / `TXN-a ~ TXN-b` |
+| object_type / object_key | TEXT | `alert` / `ALR-...`, `link` / `TXN-a ~ TXN-b`, `scope` / `Account: ...`, or `materiality` / `active version` |
 | from_status / to_status | TEXT | |
 | note / changed_by / changed_at | TEXT | |
 
@@ -328,6 +330,21 @@ linked group counts for all of them.
 | materiality_version_id / te | INTEGER / REAL | materiality the run used |
 | n_samples / n_target / n_other | INTEGER | |
 | note | TEXT | optional reason for the run |
+
+### scoping_runs - one row per scoping run (V3.10)
+
+| Field | Type | Notes |
+|---|---|---|
+| run_id | INTEGER PK | |
+| engagement_id | INTEGER | |
+| run_at / run_by | TEXT | |
+| materiality_version_id | INTEGER | active version whose TE / SAD the run used; NULL if TE / SAD were entered by hand |
+| te / sad | REAL | thresholds used |
+| full_scope_components / accounts_to_test | INTEGER | outcome counts |
+| note | TEXT | e.g. the reason for a re-scope |
+
+Comparing the latest run's `materiality_version_id` with the active version
+tells the dashboard (and page 3) when scope no longer matches materiality.
 
 ### sample_history - copy of each run's samples (V3.4)
 
@@ -376,7 +393,8 @@ The dashboard is derived on read from the tables above: `components` /
 `accounts` (scope), `materiality_versions`, `samples` (testing and reuse
 status, audited amounts), `alerts` + `alert_reviews`, `transaction_links`,
 `mus_plans`, `audit_adjustments` (`applied_in_version` NULL = not yet
-re-scoped), `sampling_runs.materiality_version_id` / `run_at` (stale-sample
+re-scoped), `scoping_runs.materiality_version_id` (scope decided under a
+version that is no longer active), `sampling_runs.materiality_version_id` / `run_at` (stale-sample
 check against the active version, `alerts.created_at` and scope entries in
 `review_logs`) and `review_logs` (activity feed).
 

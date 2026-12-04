@@ -102,6 +102,18 @@ Target testing threshold       = TE                         # items >= TE go to 
 V2 After audit adjustment / V3 Final). Scope and samples use the "currently active
 version", with full history retained.
 
+**Comparing versions [V3.10]:** any two versions (or the active one and an unsaved
+proposal) are compared side by side. The PM change is split over its three inputs
+with a log-mean Divisia split, `effect_i = L(PM_a, PM_b) x ln(x_i,b / x_i,a)` with
+`L(a, b) = (b - a) / (ln b - ln a)`; because PM is a product, the effects add up to
+the PM change exactly, whatever order the inputs moved in (with a zero input it
+falls back to swapping inputs in one at a time). The impact on the audit is
+measured by re-running account scoping and sample selection in memory under each
+version on the same figures, population, red flags and evidence, with the last
+sampling run's settings. A Reviewer can switch the active version back (reason
+required, logged, re-scope optional); every scoping run records the version it
+used, so scope decided under a superseded version is flagged.
+
 ### Module 3 - Component Scoping Engine **[V1]**
 Inputs per entity: revenue / pbt / assets / liabilities / risk_rating /
 prior_year_adjustment. First computes contribution:

@@ -5,8 +5,9 @@ Builds one .xlsx working paper for an engagement from the SQLite database:
 
   Cover          engagement, active materiality, key figures, sign-off block
   Status         workflow stages and the open-items list (as on the dashboard)
-  Materiality    every version (active one marked)
+  Materiality    every version (active one marked) with who created it
   Component scope / Account scope
+  Scoping runs   each scoping run and the materiality version it used
   Samples        each sample with a WP reference, the underlying document,
                  selection reason, testing and reuse status
   Evidence       the evidence_tests log
@@ -217,13 +218,15 @@ def build_workpaper(con, eid: int, generated_by: str | None = None) -> bytes:
     _cover(wb, con, eid, s, generated_by, dash)
     _status(wb, dash)
 
-    mat = db.read_table(con, "materiality_versions")
-    mat = mat[mat["engagement_id"] == eid]
-    _sheet(wb, "Materiality", mat[["version_id", "is_active", "benchmark_type",
-                                   "benchmark_amount", "percentage", "adjustment_factor",
-                                   "te_percentage", "sad_percentage", "pm", "te", "sad",
-                                   "reason_for_revision", "created_at"]],
-           "is_active = 1 marks the version used for scoping and sampling.")
+    mat = db.read_materiality_versions(con, eid)
+    vno = dict(zip(mat["version_id"], mat["version_no"]))
+    _sheet(wb, "Materiality", mat[["version_no", "version_id", "is_active",
+                                   "benchmark_type", "benchmark_amount", "percentage",
+                                   "adjustment_factor", "te_percentage", "sad_percentage",
+                                   "pm", "te", "sad", "reason_for_revision", "created_by",
+                                   "created_at"]],
+           "is_active = 1 marks the version used for scoping and sampling. "
+           "Changes of active version are on the Review log.")
 
     comp = db.read_table(con, "components")
     _sheet(wb, "Component scope", comp[["entity_id", "entity_name", "revenue", "pbt",
@@ -234,6 +237,14 @@ def build_workpaper(con, eid: int, generated_by: str | None = None) -> bytes:
                                      "account_type", "balance", "movement",
                                      "risk_rating", "testing_required", "testing_type",
                                      "testing_reason"]])
+    scr = db.read_scoping_runs(con, eid)
+    scr["materiality_version"] = [f"v{vno[v]}" if v in vno else "-"
+                                  for v in scr["materiality_version_id"]]
+    _sheet(wb, "Scoping runs",
+           scr[["run_id", "run_at", "run_by", "materiality_version", "te", "sad",
+                "full_scope_components", "accounts_to_test", "note"]],
+           "Newest first. Scope decisions on the sheets above come from the latest run; "
+           "'-' = TE / SAD entered by hand, not a saved version.")
 
     samples = db.read_table(con, "samples")
     txns = db.read_table(con, "transactions")

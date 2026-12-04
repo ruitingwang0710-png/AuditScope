@@ -33,8 +33,11 @@ Python · Pandas · scikit-learn · SQLite · Streamlit · pytest   github.com/r
   prioritised open-items list (e.g. samples drawn under a superseded
   materiality version, accumulated misstatements approaching PM) and a
   portfolio view across engagements from the audit trail itself.
+- Built materiality version comparison: any two versions side by side, the PM
+  change attributed exactly to its inputs (log-mean Divisia), and the effect of
+  a revision on account scope and sample size previewed before it is saved.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 119 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 128 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -44,7 +47,7 @@ Shorter (2 lines) version:
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
   feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
-  Excel export (119 tests).
+  Excel export (128 tests).
 ```
 
 ---
@@ -177,7 +180,23 @@ the auditor rather than force individual items.
 - **Pure engine:** the rules run on a plain facts dict, so they are unit-tested
   without a database; the service layer only gathers facts.
 
-### 10. What I'd do next
+### 10. Materiality version comparison (V3)
+- **A revision is a decision about the audit, not a number:** before saving,
+  "Preview impact" shows what the new TE / SAD would do to account scope and
+  to the sample (target and NSS / MUS items) on today's data - the same scoping
+  and sampling engines, run in memory.
+- **Same figures, different materiality:** both sides are measured on the
+  same adjusted balances, population, red flags and evidence, so the
+  difference is the materiality alone.
+- **Exact attribution:** PM = benchmark x % x factor, so a log-mean Divisia
+  split assigns the PM change to each input with no residual and no
+  dependence on order (a sequential "change one at a time" split gives
+  different answers depending on which input you change first).
+- **Controlled switching:** going back to an earlier version is Reviewer-only,
+  needs a reason and is logged; each scoping run stores the version it used,
+  so the dashboard flags scope or samples that no longer match.
+
+### 11. What I'd do next
 FastAPI + PostgreSQL backend with SSO; an AI-drafted audit memo from the
 logged decisions; a supervised model once reviewer decisions (cleared vs
 escalated) give enough labels.
@@ -188,11 +207,11 @@ escalated) give enough labels.
 
 | Question | Short answer |
 |---|---|
-| How is PM calculated? | Benchmark x % x adjustment factor; TE and SAD as % of PM; each revision stored as a version with one active |
+| How is PM calculated? | Benchmark x % x adjustment factor; TE and SAD as % of PM; each revision stored as a version with one active, and any two can be compared for their effect on scope and samples |
 | Why NSS and MUS? | NSS for judgemental transaction testing; MUS when a statistical conclusion is needed - UML compared with TE |
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 108 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, and end-to-end pipeline runs on the sample data |
+| How did you test it? | 128 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, and end-to-end pipeline runs on the sample data |
 | Isn't ML a black box for audit? | Each flag lists its top factors in plain words, features are ones an auditor already uses, the model is seeded and reproducible, and a human clears or escalates every flag |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |

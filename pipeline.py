@@ -16,7 +16,9 @@ Build a fully populated demo database from the sample templates with:
 from __future__ import annotations
 
 import argparse
+import json
 import os
+from collections import defaultdict
 
 import pandas as pd
 
@@ -28,7 +30,8 @@ from engines import (add_hashes, alerts_for_sampling, apply_adjustments,
                      detect_red_flags, requirements_from_rows, score_accounts,
                      score_components, select_samples, transaction_risk_scores,
                      DEFAULT_ANOMALY, score_anomalies, anomaly_alerts,
-                     build_dashboard, find_candidates, merge_reviews, snapshot)
+                     build_dashboard, find_candidates, merge_reviews, snapshot,
+                     compare_versions, pm_drivers, version_impact)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE_DIR = os.path.join(HERE, "data", "templates")
@@ -104,8 +107,12 @@ def adjusted_figures(c, eid: int | None = None) -> tuple[list[dict], list[dict]]
                              db.read_table(c, "accounts").to_dict("records"), adj)
 
 
-def run_scoping(c, te: float, sad: float) -> list[dict]:
-    """Scope components and accounts on figures after audit adjustments."""
+def run_scoping(c, te: float, sad: float, by: str | None = None,
+                note: str | None = None) -> list[dict]:
+    """
+    Scope components and accounts on figures after audit adjustments, and
+    log the run with the materiality version it used.
+    """
     comps, accts = adjusted_figures(c)
     scored_c = score_components(comps)
     for r in scored_c:
@@ -115,7 +122,25 @@ def run_scoping(c, te: float, sad: float) -> list[dict]:
     for r in scored_a:
         db.update_account_scope(c, r["account_id"], r["testing_required"],
                                 r["testing_type"], r["testing_reason"])
+    eid = first_engagement_id(c)
+    if eid is not None:
+        db.record_scoping_run(
+            c, eid, te, sad, sum(r["scope_decision"] == "Full Scope" for r in scored_c),
+            sum(r["testing_required"] == 1 for r in scored_a), by, note)
     return scored_c, scored_a
+
+
+def _rescope_logged(c, eid: int, te: float, sad: float, by: str | None,
+                    reason: str) -> list[dict]:
+    """Re-run scoping and write every changed decision to the review log."""
+    before_comp = db.read_table(c, "components").to_dict("records")
+    before_acc = db.read_table(c, "accounts").to_dict("records")
+    after_comp, after_acc = run_scoping(c, te, sad, by=by, note=reason)
+    changes = compare_scopes(before_comp, after_comp, before_acc, after_acc)
+    for ch in changes:
+        db.log_change(c, eid, "scope", f"{ch['level']}: {ch['item']}", ch["before"],
+                      ch["after"], ch["reason"], by or "system")
+    return changes
 
 
 def run_rescope(c, eid: int, by: str | None = None,
@@ -131,26 +156,111 @@ def run_rescope(c, eid: int, by: str | None = None,
     # only lines not yet reflected in a materiality version move the benchmark
     pending = [a for a in adj if a.get("applied_in_version") is None
                or a["applied_in_version"] != a["applied_in_version"]]
-    before_comp = db.read_table(c, "components").to_dict("records")
-    before_acc = db.read_table(c, "accounts").to_dict("records")
     old = db.active_materiality(c, eid)
-    delta = benchmark_delta(pending, before_acc, old["benchmark_type"])
+    delta = benchmark_delta(pending, db.read_table(c, "accounts").to_dict("records"),
+                            old["benchmark_type"])
     new = old
     if delta:
         m = compute_materiality(revised_materiality_inputs(
             old, delta, f"{reason} (benchmark {delta:+,.0f})"))
+        m["created_by"] = by
         db.save_materiality_version(c, eid, m, make_active=True)
         new = db.active_materiality(c, eid)
     if pending:
         db.mark_adjustments_applied(c, eid, [a["adjustment_id"] for a in pending],
                                     new["version_id"])
-    after_comp, after_acc = run_scoping(c, new["te"], new["sad"])
-    changes = compare_scopes(before_comp, after_comp, before_acc, after_acc)
-    for ch in changes:
-        db.log_change(c, eid, "scope", f"{ch['level']}: {ch['item']}", ch["before"],
-                      ch["after"], ch["reason"], by or "system")
+    changes = _rescope_logged(c, eid, new["te"], new["sad"], by, reason)
     return {"benchmark_delta": delta, "old": old, "new": new, "changes": changes,
             "resample_recommended": bool(changes) or new["te"] != old["te"]}
+
+
+# ----------------------------------------------------------------- materiality
+def _version_no(c, eid: int, version_id: int | None) -> int | None:
+    vs = db.read_materiality_versions(c, eid)
+    hit = vs[vs["version_id"] == version_id]
+    return int(hit.iloc[0]["version_no"]) if len(hit) else None
+
+
+def _after_activation(c, eid: int, old: dict | None, by: str | None, reason: str,
+                      rescope: bool) -> dict:
+    new = db.active_materiality(c, eid)
+    comp = db.read_table(c, "components")
+    scoped = bool(len(comp)) and comp["scope_decision"].notna().any()
+    changes = (_rescope_logged(c, eid, new["te"], new["sad"], by, reason)
+               if rescope and scoped else [])
+    sampled = len(db.read_sampling_runs(c, eid)) > 0
+    return {"old": old, "new": new, "changes": changes,
+            "rescoped": bool(rescope and scoped),
+            "resample_recommended": sampled and (
+                old is None or new["te"] != old["te"] or bool(changes))}
+
+
+def save_materiality(c, eid: int, inputs: dict, by: str | None = None,
+                     rescope: bool = True) -> dict:
+    """Compute and save a new active version; optionally re-scope on it."""
+    m = compute_materiality(inputs)
+    m["created_by"] = by
+    old = db.active_materiality(c, eid)
+    db.save_materiality_version(c, eid, m, make_active=True)
+    return _after_activation(c, eid, old, by, m["reason_for_revision"] or "New version",
+                             rescope)
+
+
+def activate_materiality(c, eid: int, version_id: int, by: str | None = None,
+                         reason: str = "", rescope: bool = True) -> dict:
+    """
+    Make an earlier (or later) version the active one. A reason is required;
+    the switch is written to the review log and, if scoping has run, scope is
+    re-run on the version's TE / SAD with every changed decision logged.
+    """
+    if not (reason or "").strip():
+        raise ValueError("Give a reason for changing the active materiality version")
+    old = db.active_materiality(c, eid)
+    if old and int(old["version_id"]) == int(version_id):
+        raise ValueError("That version is already active")
+    db.set_active_materiality(c, eid, version_id)
+    db.log_change(c, eid, "materiality", "active version",
+                  f"v{_version_no(c, eid, old['version_id'])}" if old else None,
+                  f"v{_version_no(c, eid, version_id)}", reason.strip(), by or "system")
+    return _after_activation(c, eid, old, by, reason.strip(), rescope)
+
+
+def sampling_settings(c, eid: int) -> dict:
+    """Method and parameters of the latest sampling run ({} if none yet)."""
+    runs = db.read_sampling_runs(c, eid)
+    if not len(runs):
+        return {}
+    last = runs.iloc[0]
+    params = json.loads(last["params"] or "{}")
+    cfg = {k: params[k] for k in ("nss_sample_size", "red_flag_threshold",
+                                  "mus_confidence", "mus_expected_misstatement")
+           if k in params}
+    cfg["method"] = "MUS" if "MUS" in str(last["method"]) else "NSS"
+    return cfg
+
+
+def materiality_impact(c, eid: int, a: dict, b: dict) -> dict:
+    """
+    What changes between materiality a and b (saved versions or an unsaved
+    proposal): the side-by-side comparison, PM drivers, account scope and the
+    samples each would draw on today's population, red flags and evidence,
+    using the latest sampling run's method. Nothing is saved.
+    """
+    _, accts = adjusted_figures(c, eid)
+    hashed = add_hashes(db.read_table(c, "transactions").to_dict("records"))
+    pops = defaultdict(list)
+    for t in hashed:
+        pops[(int(t["entity_id"]), str(t["account_code"]))].append(t)
+    tested = db.tested_hashes(c)
+    groups = link_groups(db.confirmed_links(c, eid))
+    tested |= {h for t in tested for h in groups.get(t, set())}
+    rf = transaction_risk_scores(
+        alerts_for_sampling(db.read_alerts(c, eid), db.read_alert_reviews(c, eid)))
+    cfg = sampling_settings(c, eid)
+    out = version_impact(accts, dict(pops), a, b, cfg, rf, tested)
+    out.update(comparison=compare_versions(a, b), drivers=pm_drivers(a, b),
+               sampling=cfg or {"method": "NSS"})
+    return out
 
 
 def run_red_flags(c, eid: int, rules: dict | None = None,
@@ -292,6 +402,7 @@ def dashboard_facts(c, eid: int | None = None) -> dict:
                   "confirmed": int(n_status.get("Confirmed", 0)),
                   "rejected": int(n_status.get("Rejected", 0))},
         "review_log": _records(db.read_review_log(c, eid)),
+        "scoping_runs": _records(db.read_scoping_runs(c, eid)),
         "last_alert_at": c.execute("SELECT MAX(created_at) FROM alerts WHERE "
                                    "engagement_id=?", (eid,)).fetchone()[0],
     }

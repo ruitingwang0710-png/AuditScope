@@ -24,7 +24,8 @@ Keys of `facts` (lists hold plain dicts, missing values are None):
   or None), materiality_versions, samples, alerts (with review_status),
   anomaly_scored (int), sampling_runs, mus_plans, adjustments,
   fuzzy {candidates, undecided, confirmed, rejected}, review_log,
-  last_alert_at (timestamp of the latest red-flag run or None)
+  last_alert_at (timestamp of the latest red-flag run or None),
+  scoping_runs (optional; each with the materiality version it used)
 """
 from __future__ import annotations
 
@@ -191,6 +192,24 @@ def misstatement_position(facts: dict) -> dict[str, Any]:
             "share_of_pm": round(total / pm, 4) if pm else None}
 
 
+def scoping_staleness(facts: dict) -> str | None:
+    """Why the current scope no longer matches the active materiality, if so."""
+    runs = sorted(facts.get("scoping_runs") or [], key=lambda r: int(r["run_id"]))
+    act = facts.get("materiality")
+    if not runs or not act:
+        return None
+    last = runs[-1]
+    used = last.get("materiality_version_id")
+    if not _blank(used) and int(used) == int(act["version_id"]):
+        return None
+    nums = version_numbers(facts.get("materiality_versions") or [])
+    now = nums.get(int(act["version_id"]), "?")
+    if _blank(used):
+        return (f"Scope ran with TE {_f(last.get('te')):,.0f}, not the active "
+                f"v{now} TE {_f(act['te']):,.0f}")
+    return f"Scope ran under materiality v{nums.get(int(used), '?')}; v{now} is now active"
+
+
 def sampling_staleness(facts: dict) -> list[str]:
     """Reasons the current sample no longer reflects the engagement."""
     runs = sorted(facts.get("sampling_runs") or [], key=lambda r: int(r["run_id"]))
@@ -256,7 +275,10 @@ def workflow_stages(facts: dict) -> list[dict[str, Any]]:
         to_test = sum(_f(a.get("testing_required")) == 1 for a in accts)
         detail = (", ".join(f"{n} {d}" for d, n in mix.most_common())
                   + f"; {to_test} of {len(accts)} accounts to test")
-        if pending:
+        stale_scope = scoping_staleness(facts)
+        if stale_scope:
+            add("Scoping", 3, ATTENTION, detail + "; " + stale_scope, 0.5)
+        elif pending:
             add("Scoping", 3, ATTENTION, detail + "; " + _plural(len(pending),
                 "adjustment line") + " not yet re-scoped", 0.75)
         else:
@@ -393,6 +415,10 @@ def open_items(facts: dict, stages: list[dict] | None = None) -> list[dict[str, 
 
     pending = [a for a in facts.get("adjustments") or []
                if _blank(a.get("applied_in_version"))]
+    stale_scope = scoping_staleness(facts)
+    if stale_scope and any(s["stage"] == "Scoping" and s["status"] != NOT_STARTED
+                           for s in stages):
+        add(MEDIUM, "Scoping", f"{stale_scope} - re-run scoping", 3)
     if pending and any(s["stage"] == "Scoping" and s["status"] != NOT_STARTED
                        for s in stages):
         add(MEDIUM, "Scoping", f"{_plural(len(pending), 'audit adjustment line')} not yet "
@@ -427,7 +453,7 @@ def open_items(facts: dict, stages: list[dict] | None = None) -> list[dict[str, 
 
 # ----------------------------------------------------------------- activity
 def activity_feed(facts: dict, limit: int = 12) -> list[dict[str, Any]]:
-    """Review decisions, sampling runs, adjustments and materiality versions."""
+    """Review decisions, sampling and scoping runs, adjustments, materiality."""
     alerts = {a.get("alert_key"): a for a in facts.get("alerts") or []}
     nums = version_numbers(facts.get("materiality_versions") or [])
     ev = []
@@ -437,7 +463,14 @@ def activity_feed(facts: dict, limit: int = 12) -> list[dict[str, Any]]:
                 f"(PM {_f(v.get('pm')):,.0f})")
         if not _blank(v.get("reason_for_revision")):
             what += f" - {v['reason_for_revision']}"
-        ev.append({"at": v.get("created_at"), "who": None, "what": what})
+        ev.append({"at": v.get("created_at"), "who": v.get("created_by"), "what": what})
+    for r in sorted(facts.get("scoping_runs") or [], key=lambda r: int(r["run_id"])):
+        used = r.get("materiality_version_id")
+        ev.append({"at": r.get("run_at"), "who": r.get("run_by"),
+                   "what": "Scoping run"
+                           + (f" (materiality v{nums.get(int(used), '?')})"
+                              if not _blank(used) else "")
+                           + f": {int(_f(r.get('accounts_to_test')))} accounts to test"})
     for a in sorted(facts.get("adjustments") or [],
                     key=lambda a: int(_f(a.get("adjustment_id")))):
         ev.append({"at": a.get("posted_at"), "who": a.get("posted_by"),
@@ -459,7 +492,7 @@ def activity_feed(facts: dict, limit: int = 12) -> list[dict[str, Any]]:
             what += f" - {r['note']}"
         ev.append({"at": r.get("changed_at"), "who": r.get("changed_by"), "what": what})
     # newest first; ties within a second: review decisions, then sampling runs,
-    # adjustments and materiality versions
+    # adjustments, scoping runs and materiality versions
     ranked = sorted(((str(e["at"]), i, e) for i, e in enumerate(ev)
                      if not _blank(e["at"])), key=lambda x: (x[0], x[1]), reverse=True)
     ev = [e for _, _, e in ranked]

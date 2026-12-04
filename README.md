@@ -8,7 +8,9 @@ AuditScope turns the planning-to-testing part of a group audit into a traceable,
 explainable workflow. Upload a group's components, trial balances and
 transaction detail, and it:
 
-1. computes **materiality** (PM / TE / SAD, with versioned revisions),
+1. computes **materiality** (PM / TE / SAD) as versioned revisions: compare any
+   two versions, see what a revision does to **scope and sample size** before
+   saving it, and switch the active version (reason required, logged),
 2. decides **which components and accounts need testing**, and why,
 3. gives every transaction a **unique ID (hash)** so the same economic
    transaction is recognised across ledgers and accounts,
@@ -72,7 +74,7 @@ python pipeline.py --export auditscope_wp.xlsx
 The app opens on the dashboard; open any page directly with `?page=N`
 (0-9), e.g. `http://localhost:8501/?page=6`.
 
-Run the tests (119):
+Run the tests (128):
 
 ```bash
 python -m pytest -q
@@ -86,8 +88,8 @@ python -m pytest -q
 |---|---|
 | **0 - Dashboard** | Overall progress; each workflow stage as Done / In progress / Not started / Needs attention; **open items** ranked High / Medium / Low with a button to the page that resolves each; scope and testing coverage, red-flag review by type and misstatements vs SAD / TE / PM; recent activity; **all engagements** at a glance |
 | **1 - Upload Data** | Upload 6 CSVs (or use the sample group "ABC Holdings FY2026") into a local SQLite database |
-| **2 - Materiality** | PM = benchmark x % x adjustment; TE and SAD as % of PM; every revision kept as a version, one active |
-| **3 - Scoping** | Component scope (Full / Specific / Analytical review) from contribution and risk; account scope (Target + NSS / Target / NSS / Specific / None) from TE, SAD, risk and account type; **audit adjustments and re-scope** |
+| **2 - Materiality** | PM = benchmark x % x adjustment; TE and SAD as % of PM; every revision kept as a version, one active; **preview a revision's impact** before saving; **compare any two versions** (inputs, PM drivers, account scope and samples); version history chart; switch the active version (Reviewer, reason logged) |
+| **3 - Scoping** | Component scope (Full / Specific / Analytical review) from contribution and risk; account scope (Target + NSS / Target / NSS / Specific / None) from TE, SAD, risk and account type; **audit adjustments and re-scope**; scoping-run history with the materiality version each run used |
 | **4 - Sampling** | Target items (>= TE, round amounts, period-end postings, **red-flag score >= threshold**) + seeded NSS **or MUS** from the remainder; MUS evaluation (UML vs TE); **sampling history** with run-to-run comparison |
 | **5 - Evidence Reuse** | Reusable / Partially reusable / Not reusable per sample, the assertions still to perform, a test-recording form, editable assertion requirements, and estimated time saved |
 | **6 - Red-Flag Alerts** | 8 rules with score, severity, description and recommended action; configurable thresholds; **ML anomaly ranking** with reasons and a rules-vs-model comparison; **review workflow** (Open / Under review / Cleared / Escalated, rationale required, logged); red flag -> target sample linkage |
@@ -100,6 +102,8 @@ python -m pytest -q
 | Dashboard | Dashboard charts |
 |---|---|
 | ![Dashboard](docs/screenshots/0-dashboard.png) | ![Dashboard charts](docs/screenshots/0-dashboard-charts.png) |
+| **Materiality versions** | **Version comparison: scope and samples** |
+| ![Materiality versions](docs/screenshots/2-materiality-history.png) | ![Version comparison](docs/screenshots/2-materiality-compare.png) |
 | **Scoping** | **Sampling** |
 | ![Scoping](docs/screenshots/3-scoping.png) | ![Sampling](docs/screenshots/4-sampling.png) |
 | **Evidence reuse** | **Red-flag alerts** |
@@ -218,7 +222,8 @@ AR sample for DOC-0061: Partially reusable -> perform only Existence, Valuation,
 ### Excel working paper (V3)
 Cover (engagement, active materiality, key figures, overall progress,
 prepared / reviewed sign-off), Status (workflow stages and the open-items
-list, as on the dashboard), then Materiality, Component scope, Account scope, Samples (WP
+list, as on the dashboard), then Materiality (every version, who created it), Component scope, Account
+scope, Scoping runs (the materiality version each run used), Samples (WP
 references and source documents), Evidence, Red flags (with review status),
 ML anomalies, Transaction links, MUS evaluation, Audit adjustments, Sampling runs and
 Review log, all with frozen headers and filters. The cover records who
@@ -260,7 +265,7 @@ overall progress is their average:
 
 | Stage | Done when | Needs attention when |
 |---|---|---|
-| Scoping | scoping has run | adjustment lines are not yet re-scoped |
+| Scoping | scoping has run | adjustment lines are not yet re-scoped, or scope ran under a materiality version that is no longer active |
 | Alert review | every alert is cleared or escalated | - |
 | Sampling | samples exist | the last run used an older materiality version, red flags were re-run afterwards, or a re-scope changed decisions afterwards |
 | Testing | every sample is tested or fully covered by reusable evidence | - |
@@ -279,6 +284,33 @@ The **All engagements** tab gives the same snapshot for every engagement:
 progress, current stage, open and high items, testing coverage, open alerts
 and last activity.
 
+### Materiality versions (V3)
+Materiality is never edited in place: every revision is a new version, with
+who created it and why, and exactly one is active. For any two versions, or
+the active version and an unsaved proposal, page 2 shows:
+
+- **inputs and outputs side by side** with the change in amount and %;
+- **what drove the PM change** - PM = benchmark x % x adjustment, so the change
+  is split over the three inputs with a log-mean Divisia split, whose effects
+  always add up to the PM change exactly, whatever order the inputs moved in;
+- **the impact on the audit** - account scope under each version, and the
+  samples each would draw on today's population, red flags and evidence with
+  the last sampling run's settings (nothing is saved).
+
+```
+v2 -> v3 (after AJE-01/02): PM 195,000 -> 135,000 (-30.8%), all from the benchmark amount
+Accounts to test 13 -> 13, target items 21 -> 23, total samples 49 -> 51
+TAX2300 Income Tax Payable: Specific -> Target + NSS (high risk and exceeds TE 87,750)
+```
+Both sides are measured on the same (adjusted) figures, so the difference is
+the materiality alone.
+
+A Reviewer can make an earlier version active again; the switch needs a
+reason, is written to the review log, and re-runs scoping (every changed
+decision logged). Each scoping run records the materiality version it used,
+so the dashboard flags scope or samples that no longer match the active
+version.
+
 ### Sign-in, roles and engagements (V3)
 Passwords are stored as salted PBKDF2-SHA256 hashes; the first run creates an
 administrator. Roles are cumulative:
@@ -286,7 +318,7 @@ administrator. Roles are cumulative:
 | Role | Can |
 |---|---|
 | Preparer | import, run materiality / scoping / red flags / sampling, record tests and adjustments, move alerts to Under review |
-| Reviewer | + clear or escalate alerts, confirm or reject fuzzy matches, re-scope, edit assertion requirements |
+| Reviewer | + clear or escalate alerts, confirm or reject fuzzy matches, re-scope, change the active materiality version, edit assertion requirements |
 | Admin | + manage users and archive engagements |
 
 The signed-in user fills every *run by / posted by / reviewer / prepared by*
@@ -308,6 +340,7 @@ Engines (engines/)             pure functions, no UI/DB, unit-tested
   materiality . component_scoping . account_scoping . hashing
   sampling . evidence_reuse . red_flags . alert_review . fuzzy_match
   sampling_history . rescope . mus . anomaly (scikit-learn) . dashboard
+  materiality_compare
 Export (workpaper.py)          Excel working paper (openpyxl)
         |
 Data layer (db.py)             sqlite3 + pandas; schema, imports, migrations
@@ -331,6 +364,7 @@ AuditScope/
 ├── db.py                     # SQLite schema, imports, read/write, migrations
 ├── engines/
 │   ├── materiality.py        #   PM / TE / SAD
+│   ├── materiality_compare.py #  version comparison, PM drivers, impact
 │   ├── component_scoping.py  #   component scope
 │   ├── account_scoping.py    #   account scope
 │   ├── hashing.py            #   unique transaction ID
@@ -344,7 +378,7 @@ AuditScope/
 │   ├── mus.py                #   monetary unit sampling: plan, select, evaluate
 │   ├── anomaly.py            #   ML anomaly detection (Isolation Forest)
 │   └── dashboard.py          #   stage status, open items, coverage, activity
-├── tests/                    # 119 unit + end-to-end tests
+├── tests/                    # 128 unit + end-to-end tests
 ├── data/templates/           # 7 sample CSVs (simulated group, planted anomalies)
 ├── docs/
 │   ├── DESIGN_DOC.md         # problem, 9 modules, formulas
@@ -375,10 +409,10 @@ revenue) so every feature has something to show.
 
 ## Roadmap
 
-V1 (MVP), V2 (red-flag analytics) and V3.1-V3.9 (alert review, working-paper
+V1 (MVP), V2 (red-flag analytics) and V3.1-V3.10 (alert review, working-paper
 export, fuzzy matching, sampling history, re-scope after adjustments, MUS,
-sign-in and multi-engagement, ML anomaly detection, engagement dashboard) are
-delivered. Next ideas: AI-drafted audit memo, FastAPI + PostgreSQL, SSO.
+sign-in and multi-engagement, ML anomaly detection, engagement dashboard,
+materiality version comparison) are delivered. Next ideas: AI-drafted audit memo, FastAPI + PostgreSQL, SSO.
 See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
 [`docs/TIMELINE.md`](docs/TIMELINE.md).
 

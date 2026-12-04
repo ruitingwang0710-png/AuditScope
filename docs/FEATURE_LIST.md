@@ -52,7 +52,7 @@ Goal: behave like a real product.
 |---|---|
 | 1 | User login - **done (V3.7)** |
 | 2 | Multi-engagement management - **done (V3.7)** |
-| 3 | Multi-version materiality revision (full UI) |
+| 3 | Multi-version materiality revision (full UI) - **done (V3.10)** |
 | 4 | Sampling history - **done (V3.4)** |
 | 5 | Auto re-scope after audit adjustments - **done (V3.5)** |
 | 6 | AI-generated audit memo |
