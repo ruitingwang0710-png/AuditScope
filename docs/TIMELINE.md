@@ -131,6 +131,17 @@ Deliverables:
       run by / posted by / reviewer field and the working-paper cover
 - [x] 11 more tests (95 in total) plus an end-to-end sign-in check
 
+### V3.8 - ML anomaly detection (done)
+- [x] `engines/anomaly.py`: Isolation Forest (scikit-learn, seeded) over eight
+      explainable features; one-sided amount features; scores 0-100, rank and
+      plain-word factors per transaction; order-independent
+- [x] Top share (default 5%) raised as ML_ANOMALY alerts with stable keys:
+      same review workflow and red-flag -> target sample linkage as the rules
+- [x] Page 6: model toggle and share slider, ranking chart and table, "flagged
+      and missed by every rule" comparison; `anomaly_scores` table; "ML
+      anomalies" sheet in the working paper
+- [x] 13 more tests (108 in total) plus an end-to-end check
+
 ---
 
 ## Milestones

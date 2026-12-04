@@ -26,7 +26,8 @@ from engines import (add_hashes, alerts_for_sampling, apply_adjustments,
                      revised_materiality_inputs,
                      compute_materiality, expand_tests_with_links, link_groups,
                      detect_red_flags, requirements_from_rows, score_accounts,
-                     score_components, select_samples, transaction_risk_scores)
+                     score_components, select_samples, transaction_risk_scores,
+                     DEFAULT_ANOMALY, score_anomalies, anomaly_alerts)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE_DIR = os.path.join(HERE, "data", "templates")
@@ -151,9 +152,28 @@ def run_rescope(c, eid: int, by: str | None = None,
             "resample_recommended": bool(changes) or new["te"] != old["te"]}
 
 
-def run_red_flags(c, eid: int, rules: dict | None = None) -> int:
+def run_red_flags(c, eid: int, rules: dict | None = None,
+                  ml: bool | dict | None = None) -> int:
+    """
+    Rule-based red flags, plus ML_ANOMALY alerts from the Isolation Forest when
+    `ml` is True or a config dict (see engines.anomaly.DEFAULT_ANOMALY). Both
+    are saved as one alert set, so reviews and sampling treat them alike.
+    """
     txns = db.read_table(c, "transactions").to_dict("records")
-    return db.save_alerts(c, eid, detect_red_flags(txns, account_type_map(c), rules))
+    alerts = detect_red_flags(txns, account_type_map(c), rules)
+    scored = []
+    if ml:
+        cfg = {**DEFAULT_ANOMALY, **(ml if isinstance(ml, dict) else {})}
+        if rules and rules.get("financial_year_end"):
+            cfg["financial_year_end"] = rules["financial_year_end"]
+        scored = score_anomalies(txns, cfg)
+        alerts += anomaly_alerts(scored)
+        model = (f"IsolationForest n_estimators={cfg['n_estimators']} "
+                 f"seed={cfg['seed']} top_share={cfg['top_share']}")
+    db.save_anomaly_scores(c, eid, scored, model if scored else None)
+    alerts.sort(key=lambda a: (-a["alert_score"], a["alert_type"],
+                               str(a["transaction_hash"])))
+    return db.save_alerts(c, eid, alerts)
 
 
 def run_reuse_assessment(c) -> list[dict]:
@@ -241,7 +261,7 @@ def build_demo(db_path: str) -> dict:
         eid = first_engagement_id(c)
         act = db.active_materiality(c, eid)
         run_scoping(c, act["te"], act["sad"])
-        n_alerts = run_red_flags(c, eid)
+        n_alerts = run_red_flags(c, eid, ml=True)
         n_samples, n_accts = run_sampling(c, eid, act["te"])
     finally:
         c.close()

@@ -2,7 +2,7 @@
 
 **Group Audit Sampling, Evidence Reuse & Red-Flag Analytics System**
 
-`Python` · `Pandas` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
+`Python` · `Pandas` · `scikit-learn` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
 AuditScope turns the planning-to-testing part of a group audit into a traceable,
 explainable workflow. Upload a group's components, trial balances and
@@ -13,6 +13,8 @@ transaction detail, and it:
 3. gives every transaction a **unique ID (hash)** so the same economic
    transaction is recognised across ledgers and accounts,
 4. runs **red-flag analytics** over audit-trail references and transaction patterns,
+   plus an **ML anomaly model** (Isolation Forest) that ranks how unusual each
+   transaction is and explains why,
 5. generates **target + non-statistical (NSS) samples**, pulling high-risk
    red-flag items into the target sample,
 6. tracks **evidence reuse at assertion level**: when a transaction already
@@ -64,7 +66,7 @@ python pipeline.py --export auditscope_wp.xlsx
 
 Open any page directly with `?page=N`, e.g. `http://localhost:8501/?page=6`.
 
-Run the tests (95):
+Run the tests (108):
 
 ```bash
 python -m pytest -q
@@ -81,7 +83,7 @@ python -m pytest -q
 | **3 - Scoping** | Component scope (Full / Specific / Analytical review) from contribution and risk; account scope (Target + NSS / Target / NSS / Specific / None) from TE, SAD, risk and account type; **audit adjustments and re-scope** |
 | **4 - Sampling** | Target items (>= TE, round amounts, period-end postings, **red-flag score >= threshold**) + seeded NSS **or MUS** from the remainder; MUS evaluation (UML vs TE); **sampling history** with run-to-run comparison |
 | **5 - Evidence Reuse** | Reusable / Partially reusable / Not reusable per sample, the assertions still to perform, a test-recording form, editable assertion requirements, and estimated time saved |
-| **6 - Red-Flag Alerts** | 8 rules with score, severity, description and recommended action; configurable thresholds; **review workflow** (Open / Under review / Cleared / Escalated, rationale required, logged); red flag -> target sample linkage |
+| **6 - Red-Flag Alerts** | 8 rules with score, severity, description and recommended action; configurable thresholds; **ML anomaly ranking** with reasons and a rules-vs-model comparison; **review workflow** (Open / Under review / Cleared / Escalated, rationale required, logged); red flag -> target sample linkage |
 | **7 - Fuzzy Matching** | Candidate pairs of differently-keyed postings that are probably the same transaction, with score and reasons; confirm or reject; confirmed links feed evidence reuse |
 | **8 - Summary & Export** | Engagement dashboard and the **Excel working paper** download |
 | **9 - Engagements & Users** | Create, rename and archive engagements; add users, set roles, deactivate, reset passwords; access log |
@@ -95,6 +97,8 @@ python -m pytest -q
 | ![Evidence reuse](docs/screenshots/5-evidence-reuse.png) | ![Red-flag alerts](docs/screenshots/6-red-flags.png) |
 | **Alert review** | **Fuzzy matching** |
 | ![Alert review](docs/screenshots/6-red-flags-review.png) | ![Fuzzy matching](docs/screenshots/7-fuzzy-matching.png) |
+| **ML anomaly ranking** | **Summary & export** |
+| ![ML anomalies](docs/screenshots/6-ml-anomalies.png) | ![Summary](docs/screenshots/8-summary-export.png) |
 | **Re-scope after adjustments** | **Sampling history (NSS -> MUS)** |
 | ![Re-scope](docs/screenshots/3-rescope.png) | ![Sampling history](docs/screenshots/4-sampling-history.png) |
 | **Sign-in** | **Engagements & users** |
@@ -151,6 +155,32 @@ highest alert + 5 per extra alert (max 100); at or above the threshold
 transaction in two accounts is never reported as a duplicate. All thresholds
 are adjustable on page 6.
 
+### ML anomaly detection (V3)
+Rules catch patterns someone thought of in advance; the model asks which
+transactions look unlike the rest. An Isolation Forest (scikit-learn, seeded,
+300 trees) scores every unique transaction on eight explainable features:
+size, multiple of the account's and the counterparty's usual amount, days to
+year end, weekend posting, round amount, counterparty frequency and missing
+references. Amount features are one-sided - only larger than usual counts.
+
+- Score 0-100 (100 = most unusual in this population) and a rank for every
+  transaction, with the top contributing factors in plain words.
+- The top 5% (adjustable) become **ML_ANOMALY** alerts with stable keys, so
+  they are reviewed, cleared or escalated like rule alerts and feed the
+  target sample the same way; a transaction flagged by both rules and the
+  model gets the stacking bonus.
+- The page shows which model picks the rules also caught and which they
+  missed.
+
+```
+#1 DOC-0038 800,000 EXP  score 100  41.9x the median on EXP6000; missing contract number
+#2 DOC-0058  64,350 REV  score  79  missing bank reference; 3.9x CUST-06's usual; Saturday
+#3 DOC-0016 320,180 REV  score  76  4.2x CUST-03's usual; 5.0x the REV4000 median  <- no rule fired
+```
+
+The model ranks, it does not judge: an anomaly is a question for the
+reviewer, not a finding.
+
 ### Alert review (V3)
 Each alert has a stable key (rule + transaction, or rule + entity for
 aggregate rules), so a review decision survives re-running detection.
@@ -180,7 +210,7 @@ AR sample for DOC-0061: Partially reusable -> perform only Existence, Valuation,
 Cover (engagement, active materiality, key figures, prepared / reviewed
 sign-off), then Materiality, Component scope, Account scope, Samples (WP
 references and source documents), Evidence, Red flags (with review status),
-Transaction links, MUS evaluation, Audit adjustments, Sampling runs and
+ML anomalies, Transaction links, MUS evaluation, Audit adjustments, Sampling runs and
 Review log, all with frozen headers and filters. The cover records who
 generated it.
 
@@ -241,7 +271,7 @@ Service layer (pipeline.py)    import -> scoping -> red flags -> sampling -> reu
 Engines (engines/)             pure functions, no UI/DB, unit-tested
   materiality . component_scoping . account_scoping . hashing
   sampling . evidence_reuse . red_flags . alert_review . fuzzy_match
-  sampling_history . rescope . mus
+  sampling_history . rescope . mus . anomaly (scikit-learn)
 Export (workpaper.py)          Excel working paper (openpyxl)
         |
 Data layer (db.py)             sqlite3 + pandas; schema, imports, migrations
@@ -275,8 +305,9 @@ AuditScope/
 │   ├── fuzzy_match.py        #   fuzzy transaction matching
 │   ├── sampling_history.py   #   run-to-run comparison
 │   ├── rescope.py            #   audit adjustments -> materiality and scope
-│   └── mus.py                #   monetary unit sampling: plan, select, evaluate
-├── tests/                    # 95 unit + end-to-end tests
+│   ├── mus.py                #   monetary unit sampling: plan, select, evaluate
+│   └── anomaly.py            #   ML anomaly detection (Isolation Forest)
+├── tests/                    # 108 unit + end-to-end tests
 ├── data/templates/           # 7 sample CSVs (simulated group, planted anomalies)
 ├── docs/
 │   ├── DESIGN_DOC.md         # problem, 9 modules, formulas
@@ -307,10 +338,10 @@ revenue) so every feature has something to show.
 
 ## Roadmap
 
-V1 (MVP), V2 (red-flag analytics) and V3.1-V3.7 (alert review, working-paper
+V1 (MVP), V2 (red-flag analytics) and V3.1-V3.8 (alert review, working-paper
 export, fuzzy matching, sampling history, re-scope after adjustments, MUS,
-sign-in and multi-engagement) are delivered. Next ideas: ML anomaly
-detection, FastAPI + PostgreSQL, SSO.
+sign-in and multi-engagement, ML anomaly detection) are delivered. Next
+ideas: AI-drafted audit memo, full dashboard, FastAPI + PostgreSQL, SSO.
 See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
 [`docs/TIMELINE.md`](docs/TIMELINE.md).
 

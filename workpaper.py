@@ -11,6 +11,7 @@ Builds one .xlsx working paper for an engagement from the SQLite database:
   Evidence       the evidence_tests log
   Red flags      alerts with their review status and rationale
   Transaction links  fuzzy-match decisions
+  ML anomalies   Isolation Forest ranking with reasons (when the model ran)
   MUS evaluation  per-account MUS plan and UML vs TE (when MUS was used)
   Audit adjustments  recorded adjustments and the materiality version applying them
   Sampling runs  history of sampling runs and their parameters
@@ -232,6 +233,16 @@ def build_workpaper(con, eid: int, generated_by: str | None = None) -> bytes:
              "review_note", "reviewed_by", "reviewed_at"]
     _sheet(wb, "Red flags", adf[[c for c in acols if c in adf.columns]],
            "Cleared alerts carry the reviewer's rationale; Escalated alerts need follow-up.")
+
+    ml = db.read_anomaly_scores(con, eid)
+    if len(ml):
+        _sheet(wb, "ML anomalies",
+               ml[["rank", "anomaly_score", "flagged", "document_number", "entity_id",
+                   "account_code", "counterparty_id", "transaction_date", "amount",
+                   "factors", "transaction_hash"]],
+               f"{ml.iloc[0]['model']}. Unsupervised ranking of how unusual each "
+               f"transaction is (100 = most unusual); flagged rows are ML_ANOMALY "
+               f"alerts on the Red flags sheet.")
 
     links = db.read_transaction_links(con, eid)
     _sheet(wb, "Transaction links",

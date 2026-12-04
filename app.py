@@ -25,7 +25,7 @@ from engines import (compute_materiality, add_hashes, ASSERTIONS,
                      alert_summary, DEFAULT_RULES, REVIEW_STATUSES, merge_reviews,
                      alerts_for_sampling, review_summary,
                      DEFAULT_FUZZY, find_candidates, compare_runs,
-                     evaluate_mus, RELIABILITY_FACTORS)
+                     evaluate_mus, RELIABILITY_FACTORS, DEFAULT_ANOMALY)
 from engines.red_flags import RULE_META
 from registry import ROLES, Registry, can
 from pipeline import (account_type_map, current_requirements, first_engagement_id,
@@ -646,8 +646,9 @@ elif page == "5 - Evidence Reuse":
 elif page == "6 - Red-Flag Alerts":
     st.title("6 - Red-Flag Alerts")
     st.caption("Rule-based analytics over audit-trail references and transaction "
-               "patterns. Transactions with a high red-flag score are pulled into "
-               "the target sample on '4 - Sampling'.")
+               "patterns, plus an optional ML model that ranks how unusual each "
+               "transaction is. Transactions with a high red-flag score are pulled "
+               "into the target sample on '4 - Sampling'.")
     c = con()
     eid = first_engagement_id(c)
     txns = db.read_table(c, "transactions")
@@ -676,10 +677,22 @@ elif page == "6 - Red-Flag Alerts":
         rules["financial_year_end"] = cc2[2].text_input(
             "Financial year end (MM-DD)", DEFAULT_RULES["financial_year_end"])
 
+    mlc = st.columns([3, 3, 2])
+    use_ml = mlc[0].checkbox("Add ML anomaly detection (Isolation Forest)", value=True,
+                             help="Unsupervised model over amount, timing, round "
+                                  "amounts, counterparty frequency and missing "
+                                  "references. The most unusual transactions become "
+                                  "ML_ANOMALY alerts.")
+    top_share = mlc[1].slider("Share of transactions the model flags", 0.01, 0.20,
+                              DEFAULT_ANOMALY["top_share"], step=0.01,
+                              disabled=not use_ml)
     if st.button("Run red-flag detection", type="primary"):
-        n = pipeline.run_red_flags(c, eid, rules)
-        st.success(f"{n} alerts generated. Re-run '4 - Sampling' to pull high-score "
-                   f"transactions into the target sample.")
+        n = pipeline.run_red_flags(c, eid, rules,
+                                   ml={"top_share": top_share} if use_ml else None)
+        n_ml = sum(a["alert_type"] == "ML_ANOMALY" for a in db.read_alerts(c, eid))
+        st.success(f"{n} alerts generated ({n_ml} from the ML model). Re-run "
+                   f"'4 - Sampling' to pull high-score transactions into the target "
+                   f"sample.")
 
     alerts = db.read_alerts(c, eid)
     if not alerts:
@@ -714,7 +727,8 @@ elif page == "6 - Red-Flag Alerts":
     f1, f2, f3 = st.columns(3)
     sev = f1.multiselect("Severity", ["High", "Medium", "Low"],
                          default=["High", "Medium", "Low"])
-    types = f2.multiselect("Alert type", sorted(RULE_META), default=[])
+    types = f2.multiselect("Alert type", sorted(set(RULE_META) | {"ML_ANOMALY"}),
+                           default=[])
     stat = f3.multiselect("Review status", REVIEW_STATUSES, default=[])
     view = adf[adf["severity"].isin(sev)]
     if types:
@@ -781,6 +795,49 @@ elif page == "6 - Red-Flag Alerts":
                "cannot enter a sample even with a high score.")
     if len(link):
         st.dataframe(link, width="stretch", hide_index=True)
+
+    # ---------------------------------------------------------- ML ranking
+    ml = db.read_anomaly_scores(c, eid)
+    if len(ml):
+        st.subheader("ML anomaly ranking")
+        st.caption("An Isolation Forest isolates each transaction with random splits; "
+                   "the fewer splits it takes, the more unusual the transaction "
+                   "(score 100 = most unusual in this population). Only larger-than-"
+                   "usual amounts count. The model ranks, it does not judge: an "
+                   "ML_ANOMALY alert is a question for the reviewer, cleared or "
+                   "escalated like any other alert.")
+        rule_types = {}
+        for a in alerts:
+            if a["alert_type"] != "ML_ANOMALY" and isinstance(a.get("transaction_hash"), str):
+                rule_types.setdefault(a["transaction_hash"], set()).add(a["alert_type"])
+        ml["caught_by_rules"] = ml["transaction_hash"].map(
+            lambda h: ", ".join(sorted(rule_types.get(h, []))) or "-")
+        mm = st.columns(4)
+        mm[0].metric("Transactions scored", len(ml))
+        mm[1].metric("Flagged by the model", int(ml["flagged"].sum()))
+        mm[2].metric("Flagged and missed by every rule",
+                     int(((ml["flagged"] == 1) & (ml["caught_by_rules"] == "-")).sum()))
+        mm[3].metric("Top-10 also caught by rules",
+                     f"{int((ml.head(10)['caught_by_rules'] != '-').sum())} / "
+                     f"{min(10, len(ml))}")
+        top = ml.head(15).copy()
+        top["status"] = top["flagged"].map({1: "Flagged", 0: "Not flagged"})
+        st.altair_chart(
+            alt.Chart(top).mark_bar().encode(
+                x=alt.X("anomaly_score:Q", scale=alt.Scale(domain=[0, 100]),
+                        title="anomaly score"),
+                y=alt.Y("document_number:N", sort="-x", title=None,
+                        axis=alt.Axis(labelOverlap=False)),
+                color=alt.Color("status:N", title=None,
+                                scale=alt.Scale(domain=["Flagged", "Not flagged"],
+                                                range=["#1f4e79", "#b8c4d0"])),
+                tooltip=["document_number", "anomaly_score", "factors",
+                         "caught_by_rules"]).properties(height=24 * len(top)),
+            width="stretch")
+        st.dataframe(top[["rank", "anomaly_score", "status", "document_number",
+                          "entity_id", "account_code", "amount", "factors",
+                          "caught_by_rules"]], width="stretch", hide_index=True)
+        st.caption(f"Model: {ml.iloc[0]['model']}; scored {ml.iloc[0]['scored_at']}.")
     c.close()
 
 

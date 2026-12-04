@@ -62,6 +62,14 @@ CREATE TABLE IF NOT EXISTS mus_plans (
     expected_misstatement REAL, random_start REAL, items_selected INTEGER,
     te REAL, PRIMARY KEY (engagement_id, entity_id, account_code)
 );
+CREATE TABLE IF NOT EXISTS anomaly_scores (
+    engagement_id INTEGER, transaction_hash TEXT, entity_id INTEGER,
+    account_code TEXT, document_number TEXT, counterparty_id TEXT,
+    transaction_date TEXT, amount REAL, anomaly_score REAL, rank INTEGER,
+    flagged INTEGER, factors TEXT, model TEXT,
+    scored_at TEXT DEFAULT (datetime('now')),
+    PRIMARY KEY (engagement_id, transaction_hash)
+);
 CREATE TABLE IF NOT EXISTS evidence_tests (
     test_id INTEGER PRIMARY KEY AUTOINCREMENT, transaction_hash TEXT,
     tested_account TEXT, assertion TEXT, evidence_type TEXT,
@@ -527,6 +535,30 @@ def set_audited_amounts(con, pairs: list[tuple[int, float | None]]) -> None:
     con.executemany("UPDATE samples SET audited_amount=? WHERE sample_id=?",
                     [(a, int(i)) for i, a in pairs])
     con.commit()
+
+
+# -- ML anomaly scores (V3) -----------------------------------------------------
+ANOMALY_COLS = ["transaction_hash", "entity_id", "account_code", "document_number",
+                "counterparty_id", "transaction_date", "amount", "anomaly_score",
+                "rank", "flagged", "factors"]
+
+
+def save_anomaly_scores(con, engagement_id: int, rows: list[dict],
+                        model: str | None = None) -> int:
+    """Replace the engagement's anomaly scores with a fresh model run."""
+    con.execute("DELETE FROM anomaly_scores WHERE engagement_id=?", (engagement_id,))
+    con.executemany(
+        f"INSERT INTO anomaly_scores (engagement_id, {', '.join(ANOMALY_COLS)}, model) "
+        f"VALUES (?, {', '.join('?' * len(ANOMALY_COLS))}, ?)",
+        [(engagement_id, *[int(r[c]) if c == "flagged" else r.get(c)
+                           for c in ANOMALY_COLS], model) for r in rows])
+    con.commit()
+    return len(rows)
+
+
+def read_anomaly_scores(con, engagement_id: int) -> pd.DataFrame:
+    return pd.read_sql("SELECT * FROM anomaly_scores WHERE engagement_id=? "
+                       "ORDER BY rank", con, params=(engagement_id,))
 
 
 def read_table(con, table: str) -> pd.DataFrame:

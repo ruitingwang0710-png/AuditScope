@@ -4,7 +4,7 @@
 
 ```
 AuditScope - Group Audit Sampling, Evidence Reuse & Red-Flag Analytics System
-Python · Pandas · SQLite · Streamlit · pytest            github.com/ruitingwang0710-png/AuditScope
+Python · Pandas · scikit-learn · SQLite · Streamlit · pytest   github.com/ruitingwang0710-png/AuditScope
 
 - Built an audit analytics app that computes group materiality (PM/TE/SAD with
   versioned revisions), scopes components and accounts against materiality and
@@ -26,8 +26,11 @@ Python · Pandas · SQLite · Streamlit · pytest            github.com/ruitingw
   re-scoping when audit adjustments move the materiality benchmark.
 - Made it multi-user and multi-engagement: salted PBKDF2 sign-in,
   Preparer / Reviewer / Admin roles, one isolated database per engagement.
+- Added an explainable ML anomaly model (Isolation Forest) that ranks every
+  transaction, states why each is unusual, and feeds the same review and
+  target-sampling workflow as the rules - surfacing items no rule caught.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 95 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 108 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -36,7 +39,7 @@ Shorter (2 lines) version:
 ```
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
-  feeding sample selection, fuzzy matching, MUS, re-scoping and Excel export (95 tests).
+  feeding sample selection, ML anomaly ranking, MUS, re-scoping and Excel export (108 tests).
 ```
 
 ---
@@ -133,9 +136,28 @@ the auditor rather than force individual items.
   account. Roles mirror the audit team: a preparer can raise but not clear an
   alert; only a reviewer can sign it off.
 
-### 8. What I'd do next
-Anomaly models once there is labelled data; FastAPI + PostgreSQL backend with
-SSO; an AI-drafted audit memo from the logged decisions.
+### 8. ML anomaly detection (V3)
+- **Why Isolation Forest:** there are no labels in audit data (nobody marks
+  transactions "fraud"), so a supervised model is out. Isolation Forest is
+  unsupervised, fast on small populations and needs no distance metric.
+- **Explainability over accuracy:** eight features an auditor would recognise
+  (multiple of the usual amount, days to year end, weekend, round amount,
+  counterparty frequency, missing references), and each flag lists its top
+  factors in words. A score without a reason would be useless in a file.
+- **One-sided amounts:** an unusually small posting is rarely material, so
+  only larger-than-usual amounts count - a design choice from audit risk,
+  not from the algorithm.
+- **Same workflow as the rules:** flags become ML_ANOMALY alerts with stable
+  keys, so they are reviewed and cleared like any other alert and push items
+  into the target sample. On the demo data the model's top 3 include one
+  transaction no rule caught.
+- **Reproducible:** seeded, and rows sorted by hash before fitting, so the same
+  population always gets the same scores (tested by shuffling the input).
+
+### 9. What I'd do next
+FastAPI + PostgreSQL backend with SSO; an AI-drafted audit memo from the
+logged decisions; a supervised model once reviewer decisions (cleared vs
+escalated) give enough labels.
 
 ---
 
@@ -148,5 +170,6 @@ SSO; an AI-drafted audit memo from the logged decisions.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 95 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, and end-to-end pipeline runs on the sample data |
+| How did you test it? | 108 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, and end-to-end pipeline runs on the sample data |
+| Isn't ML a black box for audit? | Each flag lists its top factors in plain words, features are ones an auditor already uses, the model is seeded and reproducible, and a human clears or escalates every flag |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |

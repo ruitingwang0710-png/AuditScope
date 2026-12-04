@@ -58,7 +58,7 @@ Goal: behave like a real product.
 | 6 | AI-generated audit memo |
 | 7 | Export Excel working paper - **done (V3.2)** |
 | 8 | Dashboard summary (full) |
-| 9 | ML anomaly detection |
+| 9 | ML anomaly detection - **done (V3.8)** |
 | 10 | Role-based access control - **done (V3.7)** |
 | 11 | Fuzzy transaction match - **done (V3.3)** |
 | + | Alert review / clearance workflow - **done (V3.1)** |

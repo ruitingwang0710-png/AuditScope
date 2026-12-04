@@ -18,7 +18,7 @@ def test_workpaper_has_all_sheets_and_rows(tmp_path):
     c, eid = _demo(tmp_path)
     wb = load_workbook(io.BytesIO(build_workpaper(c, eid)))
     assert wb.sheetnames == ["Cover", "Materiality", "Component scope", "Account scope",
-                             "Samples", "Evidence", "Red flags",
+                             "Samples", "Evidence", "Red flags", "ML anomalies",
                              "Transaction links", "Audit adjustments",
                              "Sampling runs", "Review log"]
     n_samples = len(db.read_table(c, "samples"))

@@ -360,6 +360,17 @@ linked group counts for all of them.
 `samples` also carries `book_amount` and `audited_amount` for the MUS
 evaluation.
 
+### anomaly_scores - ML anomaly ranking (V3.8)
+
+| Field | Type | Notes |
+|---|---|---|
+| engagement_id / transaction_hash | PK | one row per unique transaction |
+| entity_id / account_code / document_number / counterparty_id / transaction_date / amount | | for display |
+| anomaly_score | REAL | 0-100, 100 = most unusual in the population |
+| rank / flagged | INTEGER | flagged rows are also ML_ANOMALY alerts |
+| factors | TEXT | top contributing features in plain words |
+| model / scored_at | TEXT | e.g. `IsolationForest n_estimators=300 seed=2026 top_share=0.05` |
+
 ---
 
 ## Registry database (V3.7)
