@@ -4,6 +4,7 @@ workpaper.py - Excel working-paper export (V3)
 Builds one .xlsx working paper for an engagement from the SQLite database:
 
   Cover          engagement, active materiality, key figures, sign-off block
+  Status         workflow stages and the open-items list (as on the dashboard)
   Materiality    every version (active one marked)
   Component scope / Account scope
   Samples        each sample with a WP reference, the underlying document,
@@ -30,6 +31,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 import db
+import pipeline
 from engines import evaluate_mus, merge_reviews, review_summary
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E79")
@@ -42,7 +44,7 @@ AMOUNT_COLS = {"revenue", "pbt", "assets", "liabilities", "prior_year_adjustment
                "balance", "movement", "amount", "benchmark_amount", "pm", "te", "sad",
                "book_value", "interval", "projected_misstatement",
                "upper_misstatement_limit", "audited_amount"}
-PCT_COLS = {"percentage", "te_percentage", "sad_percentage"}
+PCT_COLS = {"percentage", "te_percentage", "sad_percentage", "progress"}
 WRAP_COLS = {"scope_reason", "testing_reason", "selection_reason", "reuse_reason",
              "description", "recommended_action", "review_note", "note"}
 DISCLAIMER = ("Educational prototype using simulated data and general audit concepts. "
@@ -123,7 +125,32 @@ def _sheet(wb, title: str, df: pd.DataFrame, note: str | None = None) -> None:
     _write_table(ws, df, start_row=row)
 
 
-def _cover(wb, con, eid: int, s: dict, generated_by: str | None = None) -> None:
+def _status(wb, dash: dict) -> None:
+    """Workflow stages, then the open-items list, on one sheet."""
+    ws = wb.create_sheet("Status")
+    ws.cell(row=1, column=1, value=(
+        f"Overall progress {dash['progress']:.0%}. Stages and open items as on the "
+        f"AuditScope dashboard; 'app page' is where each item is resolved.")
+    ).font = Font(italic=True, color="595959")
+    stages = pd.DataFrame(dash["stages"])[["stage", "status", "detail", "progress",
+                                           "page"]].rename(columns={"page": "app_page"})
+    _write_table(ws, stages, start_row=3)
+    row = 3 + len(stages) + 3
+    ws.cell(row=row - 1, column=1, value="Open items").font = Font(
+        bold=True, color="1F4E79", size=12)
+    items = (pd.DataFrame(dash["open_items"]) if dash["open_items"] else
+             pd.DataFrame([{"area": "-", "priority": "-", "item": "No open items",
+                            "page": None}]))
+    _write_table(ws, items[["area", "priority", "item", "page"]]
+                 .rename(columns={"page": "app_page"}), start_row=row)
+    ws.freeze_panes = None
+    ws.auto_filter.ref = None
+    for col, width in zip("ABCDE", (18, 16, 90, 10, 10)):
+        ws.column_dimensions[col].width = width
+
+
+def _cover(wb, con, eid: int, s: dict, generated_by: str | None = None,
+           dash: dict | None = None) -> None:
     ws = wb.active
     ws.title = "Cover"
     eng = db.read_table(con, "engagements")
@@ -156,6 +183,11 @@ def _cover(wb, con, eid: int, s: dict, generated_by: str | None = None) -> None:
         ("Red-flag alerts (High)", f"{s['alerts']} ({s['high_alerts']})"),
         ("Alerts outstanding / cleared / escalated",
          f"{s['alerts_outstanding']} / {s['alerts_cleared']} / {s['alerts_escalated']}"),
+        ("Overall progress", f"{dash['progress']:.0%}" if dash else "-"),
+        ("Open items (High)",
+         f"{len(dash['open_items'])} "
+         f"({sum(i['priority'] == 'High' for i in dash['open_items'])})"
+         if dash else "-"),
         (None, None),
         ("Sign-off", None),
         ("Prepared by", e.get("prepared_by")), ("Date", ""),
@@ -180,8 +212,10 @@ def _cover(wb, con, eid: int, s: dict, generated_by: str | None = None) -> None:
 def build_workpaper(con, eid: int, generated_by: str | None = None) -> bytes:
     """Return the working paper as .xlsx bytes."""
     s = engagement_summary(con, eid)
+    dash = pipeline.dashboard(con, eid)
     wb = Workbook()
-    _cover(wb, con, eid, s, generated_by)
+    _cover(wb, con, eid, s, generated_by, dash)
+    _status(wb, dash)
 
     mat = db.read_table(con, "materiality_versions")
     mat = mat[mat["engagement_id"] == eid]

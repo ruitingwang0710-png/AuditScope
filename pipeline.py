@@ -27,7 +27,8 @@ from engines import (add_hashes, alerts_for_sampling, apply_adjustments,
                      compute_materiality, expand_tests_with_links, link_groups,
                      detect_red_flags, requirements_from_rows, score_accounts,
                      score_components, select_samples, transaction_risk_scores,
-                     DEFAULT_ANOMALY, score_anomalies, anomaly_alerts)
+                     DEFAULT_ANOMALY, score_anomalies, anomaly_alerts,
+                     build_dashboard, find_candidates, merge_reviews, snapshot)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE_DIR = os.path.join(HERE, "data", "templates")
@@ -251,6 +252,78 @@ def run_sampling(c, eid: int, te: float, nss_sample_size: int = 5,
         params["nss_sample_size"] = int(nss_sample_size)
     db.record_sampling_run(c, eid, f"Target + {method}", params, run_by, note)
     return n, len(testable)
+
+
+def _records(df: pd.DataFrame) -> list[dict]:
+    """DataFrame rows as dicts with NaN turned into None."""
+    return df.astype(object).where(df.notna(), None).to_dict("records")
+
+
+def dashboard_facts(c, eid: int | None = None) -> dict:
+    """Everything engines.dashboard needs about one engagement database."""
+    eid = eid if eid is not None else first_engagement_id(c)
+    if eid is None:
+        return {"engagement": None}
+    eng = db.read_table(c, "engagements")
+    eng = eng[eng["engagement_id"] == eid]
+    txns = db.read_table(c, "transactions")
+    links = db.read_transaction_links(c, eid)
+    decided = {(r.hash_a, r.hash_b) for r in links.itertuples()}
+    n_status = links["status"].value_counts() if len(links) else {}
+    cands = find_candidates(txns.to_dict("records")) if len(txns) else []
+    versions = db.read_table(c, "materiality_versions")
+    versions = versions[versions["engagement_id"] == eid]
+    return {
+        "engagement": _records(eng)[0] if len(eng) else None,
+        "components": _records(db.read_table(c, "components")),
+        "accounts": _records(db.read_table(c, "accounts")),
+        "transactions": _records(txns[["entity_id", "account_code", "amount"]]),
+        "materiality": db.active_materiality(c, eid),
+        "materiality_versions": _records(versions),
+        "samples": _records(db.read_table(c, "samples")),
+        "alerts": merge_reviews(db.read_alerts(c, eid), db.read_alert_reviews(c, eid)),
+        "anomaly_scored": len(db.read_anomaly_scores(c, eid)),
+        "sampling_runs": _records(db.read_sampling_runs(c, eid)),
+        "mus_plans": _records(db.read_mus_plans(c, eid)),
+        "adjustments": _records(db.read_adjustments(c, eid)),
+        "fuzzy": {"candidates": len(cands),
+                  "undecided": sum((x["hash_a"], x["hash_b"]) not in decided
+                                   for x in cands),
+                  "confirmed": int(n_status.get("Confirmed", 0)),
+                  "rejected": int(n_status.get("Rejected", 0))},
+        "review_log": _records(db.read_review_log(c, eid)),
+        "last_alert_at": c.execute("SELECT MAX(created_at) FROM alerts WHERE "
+                                   "engagement_id=?", (eid,)).fetchone()[0],
+    }
+
+
+def dashboard(c, eid: int | None = None) -> dict:
+    """Stages, open items, coverage and activity for the dashboard page."""
+    return build_dashboard(dashboard_facts(c, eid))
+
+
+def portfolio(entries: list[tuple[dict, str]]) -> list[dict]:
+    """
+    One snapshot row per engagement. entries: (registry engagement row, path
+    to its database). Missing database files are reported, not created.
+    """
+    rows = []
+    for eng, path in entries:
+        base = {"eng_key": eng["eng_key"], "engagement": eng["name"],
+                "status": eng.get("status")}
+        if not os.path.exists(path):
+            rows.append({**base, "current_stage": "No database file"})
+            continue
+        db.init_db(path)
+        c = db.connect(path)
+        try:
+            d = dashboard(c)
+        finally:
+            c.close()
+        e = d["engagement"] or {}
+        rows.append({**base, "group": e.get("group_name"),
+                     "financial_year": e.get("financial_year"), **snapshot(d)})
+    return rows
 
 
 def build_demo(db_path: str) -> dict:

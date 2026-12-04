@@ -26,7 +26,11 @@ transaction detail, and it:
 8. keeps a **sampling history** you can diff run against run, **re-scopes
    automatically after audit adjustments**, offers **statistical sampling
    (MUS)** with an upper-misstatement-limit evaluation, and runs as a
-   **multi-user, multi-engagement** app with sign-in and roles.
+   **multi-user, multi-engagement** app with sign-in and roles,
+9. opens on an **engagement dashboard**: where every workflow stage stands,
+   a prioritised **open-items list** that links to the page that resolves each
+   item, coverage and review charts, **misstatements against materiality**,
+   and a portfolio view across all engagements.
 
 > The core idea: **not just finding anomalous transactions, but systematising the
 > audit workflow** - every scope, sample, reuse and alert decision carries a reason.
@@ -47,7 +51,8 @@ streamlit run app.py
 
 On first run the app asks you to create an administrator account (there is
 no default password). Then, on page 1, click **"Build the full demo in one
-click"** and browse pages 2-9. Users, roles and engagements live in
+click"**, go back to **0 - Dashboard** and follow the open items, or browse
+pages 2-9. Users, roles and engagements live in
 `auditscope_registry.db`; each engagement has its own database under
 `engagements/`. Set `AUDITSCOPE_HOME` to keep them somewhere else. A
 database from an earlier version (`auditscope.db`) is picked up
@@ -64,9 +69,10 @@ Export the Excel working paper from the command line:
 python pipeline.py --export auditscope_wp.xlsx
 ```
 
-Open any page directly with `?page=N`, e.g. `http://localhost:8501/?page=6`.
+The app opens on the dashboard; open any page directly with `?page=N`
+(0-9), e.g. `http://localhost:8501/?page=6`.
 
-Run the tests (108):
+Run the tests (119):
 
 ```bash
 python -m pytest -q
@@ -78,6 +84,7 @@ python -m pytest -q
 
 | Page | What you see |
 |---|---|
+| **0 - Dashboard** | Overall progress; each workflow stage as Done / In progress / Not started / Needs attention; **open items** ranked High / Medium / Low with a button to the page that resolves each; scope and testing coverage, red-flag review by type and misstatements vs SAD / TE / PM; recent activity; **all engagements** at a glance |
 | **1 - Upload Data** | Upload 6 CSVs (or use the sample group "ABC Holdings FY2026") into a local SQLite database |
 | **2 - Materiality** | PM = benchmark x % x adjustment; TE and SAD as % of PM; every revision kept as a version, one active |
 | **3 - Scoping** | Component scope (Full / Specific / Analytical review) from contribution and risk; account scope (Target + NSS / Target / NSS / Specific / None) from TE, SAD, risk and account type; **audit adjustments and re-scope** |
@@ -85,13 +92,15 @@ python -m pytest -q
 | **5 - Evidence Reuse** | Reusable / Partially reusable / Not reusable per sample, the assertions still to perform, a test-recording form, editable assertion requirements, and estimated time saved |
 | **6 - Red-Flag Alerts** | 8 rules with score, severity, description and recommended action; configurable thresholds; **ML anomaly ranking** with reasons and a rules-vs-model comparison; **review workflow** (Open / Under review / Cleared / Escalated, rationale required, logged); red flag -> target sample linkage |
 | **7 - Fuzzy Matching** | Candidate pairs of differently-keyed postings that are probably the same transaction, with score and reasons; confirm or reject; confirmed links feed evidence reuse |
-| **8 - Summary & Export** | Engagement dashboard and the **Excel working paper** download |
+| **8 - Summary & Export** | Key figures and the **Excel working paper** download |
 | **9 - Engagements & Users** | Create, rename and archive engagements; add users, set roles, deactivate, reset passwords; access log |
 
 ### Screenshots
 
-| Scoping | Sampling |
+| Dashboard | Dashboard charts |
 |---|---|
+| ![Dashboard](docs/screenshots/0-dashboard.png) | ![Dashboard charts](docs/screenshots/0-dashboard-charts.png) |
+| **Scoping** | **Sampling** |
 | ![Scoping](docs/screenshots/3-scoping.png) | ![Sampling](docs/screenshots/4-sampling.png) |
 | **Evidence reuse** | **Red-flag alerts** |
 | ![Evidence reuse](docs/screenshots/5-evidence-reuse.png) | ![Red-flag alerts](docs/screenshots/6-red-flags.png) |
@@ -207,8 +216,9 @@ AR sample for DOC-0061: Partially reusable -> perform only Existence, Valuation,
 ```
 
 ### Excel working paper (V3)
-Cover (engagement, active materiality, key figures, prepared / reviewed
-sign-off), then Materiality, Component scope, Account scope, Samples (WP
+Cover (engagement, active materiality, key figures, overall progress,
+prepared / reviewed sign-off), Status (workflow stages and the open-items
+list, as on the dashboard), then Materiality, Component scope, Account scope, Samples (WP
 references and source documents), Evidence, Red flags (with review status),
 ML anomalies, Transaction links, MUS evaluation, Audit adjustments, Sampling runs and
 Review log, all with frozen headers and filters. The cover records who
@@ -243,6 +253,32 @@ projected over the interval and the upper misstatement limit
 with TE. The reliability factors are textbook Poisson factors for
 demonstration only.
 
+### Engagement dashboard (V3)
+The dashboard reads the engagement's existing tables; it stores nothing of
+its own. Each stage gets a status, a one-line detail and a progress share, and
+overall progress is their average:
+
+| Stage | Done when | Needs attention when |
+|---|---|---|
+| Scoping | scoping has run | adjustment lines are not yet re-scoped |
+| Alert review | every alert is cleared or escalated | - |
+| Sampling | samples exist | the last run used an older materiality version, red flags were re-run afterwards, or a re-scope changed decisions afterwards |
+| Testing | every sample is tested or fully covered by reusable evidence | - |
+| MUS evaluation | every MUS account has audited amounts and UML <= TE | an account's UML exceeds TE |
+
+Open items are derived the same way, each with the page that resolves it:
+the next setup step while one is missing (High), high-severity alerts still
+open (High), MUS accounts not accepted (High),
+**accumulated misstatements** - the net P&L effect of audit adjustments plus
+MUS projected misstatement - above TE (Medium; "consider revising the audit
+plan", ISA 450) or above PM (High), adjustments not yet re-scoped, stale
+samples, escalated alerts, MUS
+accounts awaiting audited amounts, undecided fuzzy matches and untested
+samples (Medium), partly tested samples and open lower-severity alerts (Low).
+The **All engagements** tab gives the same snapshot for every engagement:
+progress, current stage, open and high items, testing coverage, open alerts
+and last activity.
+
 ### Sign-in, roles and engagements (V3)
 Passwords are stored as salted PBKDF2-SHA256 hashes; the first run creates an
 administrator. Roles are cumulative:
@@ -262,7 +298,7 @@ This is a local prototype's sign-in, not production authentication.
 ## Architecture
 
 ```
-Streamlit UI (app.py)          sign-in + 9 pages, deep-linkable with ?page=N
+Streamlit UI (app.py)          sign-in + dashboard + 9 pages, deep-linkable (?page=N)
         |
 Registry (registry.py)         users, roles, engagements, access log
         |
@@ -271,7 +307,7 @@ Service layer (pipeline.py)    import -> scoping -> red flags -> sampling -> reu
 Engines (engines/)             pure functions, no UI/DB, unit-tested
   materiality . component_scoping . account_scoping . hashing
   sampling . evidence_reuse . red_flags . alert_review . fuzzy_match
-  sampling_history . rescope . mus . anomaly (scikit-learn)
+  sampling_history . rescope . mus . anomaly (scikit-learn) . dashboard
 Export (workpaper.py)          Excel working paper (openpyxl)
         |
 Data layer (db.py)             sqlite3 + pandas; schema, imports, migrations
@@ -288,7 +324,7 @@ reproducible.
 
 ```
 AuditScope/
-├── app.py                    # Streamlit front end (sign-in + 9 pages)
+├── app.py                    # Streamlit front end (sign-in + dashboard + 9 pages)
 ├── registry.py               # users, roles, engagements, access log
 ├── pipeline.py               # workflow steps + one-command demo / export
 ├── workpaper.py              # Excel working-paper export
@@ -306,8 +342,9 @@ AuditScope/
 │   ├── sampling_history.py   #   run-to-run comparison
 │   ├── rescope.py            #   audit adjustments -> materiality and scope
 │   ├── mus.py                #   monetary unit sampling: plan, select, evaluate
-│   └── anomaly.py            #   ML anomaly detection (Isolation Forest)
-├── tests/                    # 108 unit + end-to-end tests
+│   ├── anomaly.py            #   ML anomaly detection (Isolation Forest)
+│   └── dashboard.py          #   stage status, open items, coverage, activity
+├── tests/                    # 119 unit + end-to-end tests
 ├── data/templates/           # 7 sample CSVs (simulated group, planted anomalies)
 ├── docs/
 │   ├── DESIGN_DOC.md         # problem, 9 modules, formulas
@@ -338,10 +375,10 @@ revenue) so every feature has something to show.
 
 ## Roadmap
 
-V1 (MVP), V2 (red-flag analytics) and V3.1-V3.8 (alert review, working-paper
+V1 (MVP), V2 (red-flag analytics) and V3.1-V3.9 (alert review, working-paper
 export, fuzzy matching, sampling history, re-scope after adjustments, MUS,
-sign-in and multi-engagement, ML anomaly detection) are delivered. Next
-ideas: AI-drafted audit memo, full dashboard, FastAPI + PostgreSQL, SSO.
+sign-in and multi-engagement, ML anomaly detection, engagement dashboard) are
+delivered. Next ideas: AI-drafted audit memo, FastAPI + PostgreSQL, SSO.
 See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
 [`docs/TIMELINE.md`](docs/TIMELINE.md).
 

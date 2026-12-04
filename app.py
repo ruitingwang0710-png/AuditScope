@@ -1,7 +1,8 @@
 """
 app.py - AuditScope Streamlit front end (V1 + V2 red flags)
 ===========================================================
-Pages: (1) Upload Data  (2) Materiality  (3) Scoping  (4) Sampling
+Pages: (0) Dashboard
+       (1) Upload Data  (2) Materiality  (3) Scoping  (4) Sampling
        (5) Evidence Reuse  (6) Red-Flag Alerts  (7) Fuzzy Matching
        (8) Summary & Export
        (9) Engagements & Users
@@ -116,21 +117,302 @@ if st.session_state.get("_last_eng") != ENG_KEY:
 DB_PATH = REG.engagement_path(ENG_KEY)
 db.init_db(DB_PATH)
 
-PAGES = ["1 - Upload Data", "2 - Materiality", "3 - Scoping", "4 - Sampling",
-         "5 - Evidence Reuse", "6 - Red-Flag Alerts", "7 - Fuzzy Matching",
-         "8 - Summary & Export", "9 - Engagements & Users"]
-try:
-    _start = min(max(int(st.query_params.get("page", 1)), 1), len(PAGES)) - 1
-except ValueError:
-    _start = 0
-page = st.sidebar.radio("Navigation", PAGES, index=_start)
+PAGES = ["0 - Dashboard", "1 - Upload Data", "2 - Materiality", "3 - Scoping",
+         "4 - Sampling", "5 - Evidence Reuse", "6 - Red-Flag Alerts",
+         "7 - Fuzzy Matching", "8 - Summary & Export", "9 - Engagements & Users"]
+PAGE_BY_NO = {int(p.split(" - ")[0]): p for p in PAGES}
+if st.session_state.get("nav") not in PAGES:          # first run: honour ?page=N
+    try:
+        st.session_state["nav"] = PAGE_BY_NO.get(int(st.query_params.get("page", 0)),
+                                                 PAGES[0])
+    except ValueError:
+        st.session_state["nav"] = PAGES[0]
+page = st.sidebar.radio("Navigation", PAGES, key="nav")
+
+
+def go_to(label: str) -> None:
+    """Button callback: switch the sidebar navigation to another page."""
+    st.session_state["nav"] = label
+
+
 st.sidebar.divider()
 st.sidebar.caption("Educational prototype - simulated data - no client-confidential "
                    "information or proprietary firm methodology")
 
 
+# ============================================================ Page 0: Dashboard
+RAMP = ["#0e3d7e", "#257de0", "#84b9f3"]        # done -> in progress -> not started
+STATUS_ICON = {"Done": "🟢", "In progress": "🟡", "Not started": "⚪",
+               "Needs attention": "🔴"}
+PRIORITY_BADGE = {"High": ":red-badge[High]", "Medium": ":orange-badge[Medium]",
+                  "Low": ":gray-badge[Low]"}
+
+
+@st.cache_data(show_spinner=False)
+def _portfolio(entries: tuple) -> list[dict]:
+    """entries: ((registry row items, db path, file mtime), ...) - mtime keys the cache."""
+    return pipeline.portfolio([(dict(e), path) for e, path, _ in entries])
+
+
+def _open_engagement(key: int) -> None:
+    st.session_state["eng_key"] = key
+
+
+if page == "0 - Dashboard":
+    st.title("0 - Dashboard")
+    tab_eng, tab_all = st.tabs(["This engagement", "All engagements"])
+
+    with tab_eng:
+        c = con()
+        dash = pipeline.dashboard(c)
+        c.close()
+        e, act, cnt, pos = (dash["engagement"], dash["materiality"], dash["counts"],
+                            dash["position"])
+        if e:
+            st.caption(f"**{e['group_name']}** - FY{e['financial_year']} - "
+                       f"{e['currency']}" + (f" - active materiality: PM {act['pm']:,.0f}, "
+                                             f"TE {act['te']:,.0f}, SAD {act['sad']:,.0f}"
+                                             if act else ""))
+        else:
+            st.info("This engagement has no data yet. Start on '1 - Upload Data' - one "
+                    "click there builds the full demo.")
+        items = dash["open_items"]
+        n_high = sum(i["priority"] == "High" for i in items)
+        m = st.columns(5)
+        m[0].metric("Overall progress", f"{dash['progress']:.0%}")
+        m[1].metric("Samples covered", f"{cnt['covered']} / {cnt['samples']}",
+                    help="Tested, or fully covered by reusable evidence")
+        m[2].metric("Red flags closed", f"{cnt['alerts_closed']} / {cnt['alerts']}",
+                    help="Cleared or escalated by a reviewer")
+        m[3].metric("High-priority open items", n_high)
+        m[4].metric("Misstatements vs PM",
+                    f"{pos['share_of_pm']:.0%}" if pos["share_of_pm"] is not None else "-",
+                    help="Net P&L effect of audit adjustments plus MUS projected "
+                         "misstatement, as a share of planning materiality")
+        st.progress(dash["progress"])
+
+        st.subheader("Workflow")
+        sdf = pd.DataFrame(dash["stages"])
+        sdf["status"] = [f"{STATUS_ICON[s]} {s}" for s in sdf["status"]]
+        sdf["progress"] = sdf["progress"] * 100
+        st.dataframe(
+            sdf[["stage", "status", "progress", "detail", "page"]],
+            hide_index=True, width="stretch",
+            column_config={
+                "progress": st.column_config.ProgressColumn(
+                    "progress", min_value=0, max_value=100, format="%.0f%%"),
+                "detail": st.column_config.TextColumn("detail", width="large"),
+                "page": st.column_config.NumberColumn("page", width="small",
+                                                      format="%d")})
+
+        st.subheader(f"Open items ({len(items)})")
+        if not items:
+            st.success("No open items - every stage is complete.")
+        for i, it in enumerate(items):
+            row = st.columns([8, 1], vertical_alignment="center")
+            row[0].markdown(f"{PRIORITY_BADGE[it['priority']]} **{it['area']}** - "
+                            f"{it['item']}")
+            row[1].button(f"Page {it['page']}", key=f"open_item_{i}", on_click=go_to,
+                          args=(PAGE_BY_NO[it["page"]],), width="stretch")
+
+        st.subheader("Coverage")
+        g1, g2 = st.columns(2, gap="large")
+        with g1:
+            st.markdown("**Group revenue by component and scope**")
+            sc = pd.DataFrame(dash["scope_coverage"])
+            if sc.empty or (sc["scope_decision"] == "Not scoped").all():
+                st.info("Run '3 - Scoping' to see scope coverage.")
+            else:
+                order = {"Full Scope": 0, "Specific Scope": 1, "Analytical Review": 2}
+                dom = sorted(sc["scope_decision"].unique(),
+                             key=lambda d: (order.get(d, 9), d))
+                rng = (RAMP + ["#c8ced6"] * len(dom))[:len(dom)]
+                st.altair_chart(
+                    alt.Chart(sc).mark_bar(cornerRadiusEnd=4).encode(
+                        x=alt.X("share:Q", title="share of group revenue",
+                                axis=alt.Axis(format="%", grid=True)),
+                        y=alt.Y("entity_name:N", sort="-x", title=None,
+                                axis=alt.Axis(labelLimit=220)),
+                        color=alt.Color("scope_decision:N", title=None,
+                                        scale=alt.Scale(domain=dom, range=rng),
+                                        legend=alt.Legend(orient="top", columns=2)),
+                        tooltip=[alt.Tooltip("entity_name:N", title="component"),
+                                 alt.Tooltip("scope_decision:N", title="scope"),
+                                 alt.Tooltip("revenue:Q", format=",.0f"),
+                                 alt.Tooltip("share:Q", format=".1%")],
+                    ).properties(height=alt.Step(30)),
+                    width="stretch")
+                tested = sc[sc["scope_decision"].isin(["Full Scope", "Specific Scope"])]
+                st.caption(f"Full and specific scope cover {tested['share'].sum():.0%} "
+                           f"of group revenue.")
+        with g2:
+            st.markdown("**Testing progress by account**")
+            cov = pd.DataFrame(dash["account_coverage"])
+            cov = cov[cov["samples"] > 0] if len(cov) else cov
+            if cov.empty:
+                st.info("Run '4 - Sampling' to see testing progress.")
+            else:
+                cats = ["Covered", "In progress", "Not started"]
+                long = cov.melt(id_vars=["label", "account_name", "coverage", "samples"],
+                                value_vars=cats, var_name="status", value_name="n")
+                long["stack"] = long["status"].map(cats.index)
+                st.altair_chart(
+                    alt.Chart(long[long["n"] > 0]).mark_bar(stroke="white",
+                                                            strokeWidth=2).encode(
+                        x=alt.X("n:Q", stack="zero", title="samples",
+                                axis=alt.Axis(tickMinStep=1)),
+                        y=alt.Y("label:N", sort=list(cov["label"]), title=None),
+                        color=alt.Color("status:N", title=None,
+                                        scale=alt.Scale(domain=cats, range=RAMP),
+                                        legend=alt.Legend(orient="top")),
+                        order=alt.Order("stack:Q"),
+                        tooltip=[alt.Tooltip("label:N", title="account"),
+                                 alt.Tooltip("account_name:N", title="name"),
+                                 alt.Tooltip("status:N"),
+                                 alt.Tooltip("n:Q", title="samples"),
+                                 alt.Tooltip("coverage:Q", format=".0%",
+                                             title="value sampled")],
+                    ).properties(height=alt.Step(24)),
+                    width="stretch")
+                pop_amt = cov["population_amount"].sum()
+                st.caption(f"Samples cover {cov['sampled_amount'].sum() / pop_amt:.0%} of "
+                           f"the value of the sampled populations."
+                           if pop_amt else "")
+
+        st.subheader("Red flags and misstatements")
+        g3, g4 = st.columns(2, gap="large")
+        with g3:
+            st.markdown("**Red-flag review by alert type**")
+            am = pd.DataFrame(dash["alert_matrix"])
+            if am.empty:
+                st.info("No red-flag alerts yet ('6 - Red-Flag Alerts').")
+            else:
+                piv = (am.pivot_table(index="alert_type", columns="review_status",
+                                      values="count", aggfunc="sum", fill_value=0)
+                       .reindex(columns=REVIEW_STATUSES, fill_value=0))
+                groups = pd.DataFrame({
+                    "Closed": piv["Cleared"] + piv["Escalated"],
+                    "Under review": piv["Under review"], "Open": piv["Open"]})
+                long = groups.reset_index().melt(id_vars="alert_type", var_name="status",
+                                                 value_name="n")
+                long = long.merge(piv[["Cleared", "Escalated"]].reset_index(),
+                                  on="alert_type")
+                states = ["Closed", "Under review", "Open"]
+                long["stack"] = long["status"].map(states.index)
+                type_order = list(groups.sum(axis=1).sort_values(ascending=False).index)
+                st.altair_chart(
+                    alt.Chart(long[long["n"] > 0]).mark_bar(stroke="white",
+                                                            strokeWidth=2).encode(
+                        x=alt.X("n:Q", stack="zero", title="alerts",
+                                axis=alt.Axis(tickMinStep=1)),
+                        y=alt.Y("alert_type:N", sort=type_order, title=None,
+                                axis=alt.Axis(labelLimit=260, labelOverlap=False)),
+                        color=alt.Color("status:N", title=None,
+                                        scale=alt.Scale(domain=states, range=RAMP),
+                                        legend=alt.Legend(orient="top")),
+                        order=alt.Order("stack:Q"),
+                        tooltip=[alt.Tooltip("alert_type:N", title="alert type"),
+                                 alt.Tooltip("status:N"),
+                                 alt.Tooltip("n:Q", title="alerts"),
+                                 alt.Tooltip("Cleared:Q"), alt.Tooltip("Escalated:Q")],
+                    ).properties(height=alt.Step(24)),
+                    width="stretch")
+                st.caption("Closed = cleared with a rationale or escalated by a reviewer.")
+        with g4:
+            st.markdown("**Misstatements against materiality**")
+            if not act:
+                st.info("Set materiality on '2 - Materiality' first.")
+            else:
+                bars = pd.DataFrame([
+                    {"measure": "Audit adjustments (net P&L)",
+                     "amount": abs(pos["adjustments_pbt"])},
+                    {"measure": "MUS projected misstatement",
+                     "amount": pos["mus_projected"]},
+                    {"measure": "Accumulated total", "amount": pos["total"]}])
+                levels = pd.DataFrame([{"level": f"{k.upper()} {pos[k]:,.0f}",
+                                        "amount": pos[k]} for k in ("sad", "te", "pm")])
+                top = max(pos["pm"], pos["total"]) * 1.3      # room for the PM label
+                x = alt.X("amount:Q", title=f"amount ({e['currency'] if e else ''})",
+                          scale=alt.Scale(domain=[0, top]), axis=alt.Axis(format=",.0f"))
+                base = alt.Chart(bars).encode(          # top padding: threshold labels
+                    x=x, y=alt.Y("measure:N", sort=list(bars["measure"]), title=None,
+                                 scale=alt.Scale(paddingOuter=0.9),
+                                 axis=alt.Axis(labelLimit=220)))
+                labels = [                       # staggered rows, never overlapping
+                    alt.Chart(levels.iloc[[i]]).mark_text(
+                        align="left", dx=3, baseline="top", color="#555555").encode(
+                        x=x, y=alt.value(2 + 13 * i), text="level:N")
+                    for i in range(len(levels))]
+                chart = alt.layer(
+                    base.mark_bar(cornerRadiusEnd=4, color=RAMP[1]).encode(
+                        tooltip=[alt.Tooltip("measure:N"),
+                                 alt.Tooltip("amount:Q", format=",.0f")]),
+                    base.mark_text(align="left", dx=4, color="#555555").encode(
+                        text=alt.Text("amount:Q", format=",.0f"),
+                        opacity=alt.condition("datum.amount > 0", alt.value(1),
+                                              alt.value(0))),
+                    alt.Chart(levels).mark_rule(color="#666666", strokeDash=[4, 3],
+                                                strokeWidth=1.5).encode(
+                        x=x, tooltip=[alt.Tooltip("level:N", title="threshold")]),
+                    *labels,
+                ).properties(height=alt.Step(44))
+                st.altair_chart(chart, width="stretch")
+                st.caption(f"{pos['adjustment_lines']} adjustment line(s) recorded; MUS "
+                           f"projections count once an account's audited amounts are "
+                           f"entered. Dashed lines: SAD, TE and PM.")
+
+        st.subheader("Recent activity")
+        if dash["activity"]:
+            st.dataframe(pd.DataFrame(dash["activity"]).rename(
+                columns={"at": "when (UTC)"}), hide_index=True, width="stretch")
+        else:
+            st.caption("Nothing recorded yet.")
+
+    with tab_all:
+        show_arch = st.checkbox("Include archived engagements")
+        engs = REG.list_engagements(include_archived=show_arch)
+        entries = []
+        for eng in engs:
+            path = REG.engagement_path(eng["eng_key"])
+            mtime = os.path.getmtime(path) if os.path.exists(path) else None
+            entries.append((tuple(eng.items()), path, mtime))
+        pf = pd.DataFrame(_portfolio(tuple(entries)))
+        st.caption(f"{len(pf)} engagement(s). Each engagement keeps its own database; "
+                   f"figures refresh when it changes.")
+        if len(pf):
+            pf["progress"] = pf["progress"].fillna(0) * 100
+            if "last_activity" in pf:
+                pf["last_activity"] = pf["last_activity"].fillna("-")
+            pf["testing"] = pf.get("testing", pd.Series(0, index=pf.index)).fillna(0) * 100
+            pf["stage"] = [f"{STATUS_ICON.get(s, '⚪')} {cur}" for s, cur in
+                           zip(pf.get("stage_status", pd.Series(index=pf.index)),
+                               pf["current_stage"])]
+            cols = (["engagement"] + (["status"] if show_arch else [])
+                    + ["progress", "stage", "high_items", "open_items", "testing",
+                       "alerts_open", "last_activity"])
+            st.dataframe(
+                pf[[k for k in cols if k in pf.columns]], hide_index=True, width="stretch",
+                column_config={
+                    "progress": st.column_config.ProgressColumn(
+                        "progress", min_value=0, max_value=100, format="%.0f%%"),
+                    "testing": st.column_config.ProgressColumn(
+                        "samples covered", min_value=0, max_value=100, format="%.0f%%"),
+                    "stage": "current stage", "high_items": "high items",
+                    "open_items": "open items", "alerts_open": "alerts open",
+                    "last_activity": "last activity (UTC)"})
+            active = [r for r in _portfolio(tuple(entries)) if r.get("status") == "Active"]
+            if len(active) > 1:
+                oc = st.columns([3, 1], vertical_alignment="bottom")
+                pick = oc[0].selectbox("Engagement", [r["eng_key"] for r in active],
+                                       format_func=lambda k: next(
+                                           r["engagement"] for r in active
+                                           if r["eng_key"] == k),
+                                       key="portfolio_pick")
+                oc[1].button("Open on the dashboard", on_click=_open_engagement,
+                             args=(pick,), disabled=pick == ENG_KEY, width="stretch")
+
 # ============================================================ Page 1: Upload
-if page == "1 - Upload Data":
+elif page == "1 - Upload Data":
     st.title("1 - Upload Group Data")
     st.write("Upload the CSV files below (or try the built-in sample first). "
              "Importing writes the data into a local SQLite database.")
@@ -154,7 +436,8 @@ if page == "1 - Upload Data":
         s = pipeline.build_demo(DB_PATH)
         st.success(f"Demo ready: {s['transactions']} transactions, {s['alerts']} "
                    f"red-flag alerts, {s['samples']} samples across "
-                   f"{s['testable_accounts']} testable accounts. Browse pages 2-8.")
+                   f"{s['testable_accounts']} testable accounts. Open '0 - Dashboard' "
+                   f"for the open items, or browse pages 2-8.")
 
     if st.button("Import / Re-import", type="primary", width="stretch"):
         def rd(uploaded, name):

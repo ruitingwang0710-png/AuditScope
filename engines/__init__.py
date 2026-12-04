@@ -13,6 +13,7 @@ from .mus import plan_sample, select_mus, evaluate_mus, RELIABILITY_FACTORS
 from .rescope import (apply_adjustments, benchmark_delta, compare_scopes,
                       revised_materiality_inputs)
 from .anomaly import DEFAULT_ANOMALY, score_anomalies, anomaly_alerts
+from .dashboard import build_dashboard, snapshot
 from .red_flags import (detect_red_flags, transaction_risk_scores, alert_summary,
                         DEFAULT_RULES)
 from .evidence_reuse import (DEFAULT_ASSERTION_REQUIREMENTS, ASSERTIONS,
@@ -33,4 +34,5 @@ __all__ = [
     "compare_runs", "apply_adjustments", "benchmark_delta", "compare_scopes",
     "revised_materiality_inputs", "plan_sample", "select_mus", "evaluate_mus",
     "RELIABILITY_FACTORS", "DEFAULT_ANOMALY", "score_anomalies", "anomaly_alerts",
+    "build_dashboard", "snapshot",
 ]

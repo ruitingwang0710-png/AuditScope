@@ -29,8 +29,12 @@ Python · Pandas · scikit-learn · SQLite · Streamlit · pytest   github.com/r
 - Added an explainable ML anomaly model (Isolation Forest) that ranks every
   transaction, states why each is unusual, and feeds the same review and
   target-sampling workflow as the rules - surfacing items no rule caught.
+- Built an engagement dashboard that derives each workflow stage's status, a
+  prioritised open-items list (e.g. samples drawn under a superseded
+  materiality version, accumulated misstatements approaching PM) and a
+  portfolio view across engagements from the audit trail itself.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 108 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 119 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -39,7 +43,8 @@ Shorter (2 lines) version:
 ```
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
-  feeding sample selection, ML anomaly ranking, MUS, re-scoping and Excel export (108 tests).
+  feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
+  Excel export (119 tests).
 ```
 
 ---
@@ -154,7 +159,25 @@ the auditor rather than force individual items.
 - **Reproducible:** seeded, and rows sorted by hash before fitting, so the same
   population always gets the same scores (tested by shuffling the input).
 
-### 9. What I'd do next
+### 9. Engagement dashboard (V3)
+- **Derived, not entered:** no one types a status. Each stage's status comes
+  from the data the workflow already writes (scope decisions, alerts and
+  their reviews, samples and evidence, MUS audited amounts), so the dashboard
+  cannot drift from the file.
+- **Stale samples are the useful catch:** sampling records the materiality
+  version it used; if a re-scope activates a new version, red flags are re-run
+  or scope decisions change afterwards, the sample no longer reflects the
+  plan and the dashboard says so and points to page 4.
+- **Misstatements vs materiality:** adjustments (net P&L effect) plus MUS
+  projected misstatement are compared with TE and PM - above TE it suggests
+  revisiting the audit plan (the ISA 450 question), above PM it is High.
+- **Open items as actions:** every item names the page that resolves it, and
+  the button goes there; the same list is the "Status" sheet in the working
+  paper, so the open-items list travels with the file.
+- **Pure engine:** the rules run on a plain facts dict, so they are unit-tested
+  without a database; the service layer only gathers facts.
+
+### 10. What I'd do next
 FastAPI + PostgreSQL backend with SSO; an AI-drafted audit memo from the
 logged decisions; a supervised model once reviewer decisions (cleared vs
 escalated) give enough labels.

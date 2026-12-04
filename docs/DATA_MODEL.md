@@ -371,6 +371,15 @@ evaluation.
 | factors | TEXT | top contributing features in plain words |
 | model / scored_at | TEXT | e.g. `IsolationForest n_estimators=300 seed=2026 top_share=0.05` |
 
+### Dashboard (V3.9) - no new tables
+The dashboard is derived on read from the tables above: `components` /
+`accounts` (scope), `materiality_versions`, `samples` (testing and reuse
+status, audited amounts), `alerts` + `alert_reviews`, `transaction_links`,
+`mus_plans`, `audit_adjustments` (`applied_in_version` NULL = not yet
+re-scoped), `sampling_runs.materiality_version_id` / `run_at` (stale-sample
+check against the active version, `alerts.created_at` and scope entries in
+`review_logs`) and `review_logs` (activity feed).
+
 ---
 
 ## Registry database (V3.7)

@@ -17,7 +17,7 @@ Goal: get the core logic working, put it on GitHub, put it on the CV.
 | 6 | Unique transaction ID (exact-match hash) | M6 | done |
 | 7 | Record tested / not tested | M7 | planned (Week 4) |
 | 8 | Evidence reuse: reusable / partial / not (assertion coverage) | M7 | planned (Week 4) |
-| 9 | Lite dashboard (key metrics) | M9 | planned |
+| 9 | Lite dashboard (key metrics) | M9 | done (page 8; full dashboard in V3.9) |
 
 Tech stack: `Python . Pandas . SQLite . Streamlit . GitHub`
 
@@ -57,7 +57,7 @@ Goal: behave like a real product.
 | 5 | Auto re-scope after audit adjustments - **done (V3.5)** |
 | 6 | AI-generated audit memo |
 | 7 | Export Excel working paper - **done (V3.2)** |
-| 8 | Dashboard summary (full) |
+| 8 | Dashboard summary (full) - **done (V3.9)** |
 | 9 | ML anomaly detection - **done (V3.8)** |
 | 10 | Role-based access control - **done (V3.7)** |
 | 11 | Fuzzy transaction match - **done (V3.3)** |

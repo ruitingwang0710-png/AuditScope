@@ -142,6 +142,19 @@ Deliverables:
       anomalies" sheet in the working paper
 - [x] 13 more tests (108 in total) plus an end-to-end check
 
+### V3.9 - Engagement dashboard (done)
+- [x] `engines/dashboard.py` (pure): stage status (Done / In progress / Not
+      started / Needs attention) with detail and progress share; prioritised
+      open items; account and scope coverage; red-flag review matrix; MUS
+      acceptance; misstatements (adjustments + MUS projections) vs SAD / TE / PM;
+      activity feed
+- [x] Stale-sample detection: last sampling run under an older materiality
+      version, red flags re-run afterwards, or scope changed afterwards
+- [x] `pipeline.dashboard_facts` / `dashboard` / `portfolio`; page 0 is the new
+      landing page with jump-to-page buttons and an "All engagements" tab
+- [x] "Status" sheet and overall progress on the working-paper cover
+- [x] 11 more tests (119 in total) plus an end-to-end check
+
 ---
 
 ## Milestones

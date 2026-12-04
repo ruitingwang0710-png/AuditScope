@@ -227,7 +227,7 @@ high frequency, high amount missing contract number, revenue without matching ba
 receipt, month-end/year-end revenue concentration, bank/customer/supplier
 concentration. Linked to M5: `high red_flag_score -> pulled into target sample`.
 
-### Module 9 - Dashboard & Review Center **[V1 lite / V3 full]**
+### Module 9 - Dashboard & Review Center **[V1 lite / V3 full - delivered in V3.9]**
 Pages: Engagement Overview / Materiality & Scope / Component Scope / Account Scope
 / Sample Selection / Evidence Reuse / Red-Flag Alerts / Review Summary.
 Key metrics: in-scope components, accounts requiring testing, target/NSS sample
