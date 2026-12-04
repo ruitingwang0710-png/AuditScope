@@ -28,7 +28,9 @@ transaction detail, and it:
 8. keeps a **sampling history** you can diff run against run, **re-scopes
    automatically after audit adjustments**, offers **statistical sampling
    (MUS)** with an upper-misstatement-limit evaluation, and runs as a
-   **multi-user, multi-engagement** app with sign-in and roles,
+   **multi-user, multi-engagement** app with sign-in and roles; an engagement
+   team can keep its engagements in a **shared OneDrive folder**, with
+   check-out / check-in so no one's work is overwritten,
 9. opens on an **engagement dashboard**: where every workflow stage stands,
    a prioritised **open-items list** that links to the page that resolves each
    item, coverage and review charts, **misstatements against materiality**,
@@ -51,14 +53,16 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-On first run the app asks you to create an administrator account (there is
+On first run the app asks where to keep the data - **this computer** or a
+**OneDrive team folder** - and to create an administrator account (there is
 no default password). Then, on page 1, click **"Build the full demo in one
 click"**, go back to **0 - Dashboard** and follow the open items, or browse
 pages 2-9. Users, roles and engagements live in
 `auditscope_registry.db`; each engagement has its own database under
-`engagements/`. Set `AUDITSCOPE_HOME` to keep them somewhere else. A
-database from an earlier version (`auditscope.db`) is picked up
-automatically as your first engagement.
+`engagements/`. The choice is remembered in `~/.auditscope/config.json`
+(change it with "Change workspace" on the sign-in page); `AUDITSCOPE_HOME`
+overrides it. A database from an earlier version (`auditscope.db`) is
+picked up automatically as your first engagement.
 Or build the demo database from the command line:
 
 ```bash
@@ -74,7 +78,7 @@ python pipeline.py --export auditscope_wp.xlsx
 The app opens on the dashboard; open any page directly with `?page=N`
 (0-9), e.g. `http://localhost:8501/?page=6`.
 
-Run the tests (128):
+Run the tests (139):
 
 ```bash
 python -m pytest -q
@@ -114,8 +118,10 @@ python -m pytest -q
 | ![ML anomalies](docs/screenshots/6-ml-anomalies.png) | ![Summary](docs/screenshots/8-summary-export.png) |
 | **Re-scope after adjustments** | **Sampling history (NSS -> MUS)** |
 | ![Re-scope](docs/screenshots/3-rescope.png) | ![Sampling history](docs/screenshots/4-sampling-history.png) |
-| **Sign-in** | **Engagements & users** |
-| ![Sign-in](docs/screenshots/0-sign-in.png) | ![Engagements and users](docs/screenshots/9-engagements-users.png) |
+| **Sign-in** | **First-time setup (OneDrive team folder)** |
+| ![Sign-in](docs/screenshots/0-sign-in.png) | ![First-time setup](docs/screenshots/0-setup.png) |
+| **Team folder: a teammate's read-only copy** | **Engagements & users** |
+| ![Team folder](docs/screenshots/9-team-folder.png) | ![Engagements and users](docs/screenshots/9-engagements-users.png) |
 
 ---
 
@@ -319,11 +325,33 @@ administrator. Roles are cumulative:
 |---|---|
 | Preparer | import, run materiality / scoping / red flags / sampling, record tests and adjustments, move alerts to Under review |
 | Reviewer | + clear or escalate alerts, confirm or reject fuzzy matches, re-scope, change the active materiality version, edit assertion requirements |
-| Admin | + manage users and archive engagements |
+| Admin | + manage users and archive engagements, release a check-out, move the workspace to OneDrive |
 
 The signed-in user fills every *run by / posted by / reviewer / prepared by*
 field. Each engagement is a separate SQLite file, so clients never mix.
 This is a local prototype's sign-in, not production authentication.
+
+### OneDrive team folder (V3)
+An engagement team shares one OneDrive folder holding the registry and the
+engagement databases. A synced folder is not a database server - if two
+people open the same SQLite file through OneDrive, one person's work is
+overwritten or OneDrive keeps both as conflict copies, and a sync that
+catches a database mid-write can damage it. So engagements are **checked
+out**, as working papers are in desktop audit software:
+
+| Step | What happens |
+|---|---|
+| Open | if nobody holds it, a lock file (`locks/eng_0001.json`: who, which computer, when, and the hash of the file they started from) goes into the team folder and the engagement is copied to a local cache; teammates get a **read-only copy** with a banner naming who is editing |
+| Save | the local copy goes back in one step (temp file + atomic rename), so OneDrive never syncs a half-written database |
+| Check in | save, then release the lock - automatic when you switch engagement or sign out |
+| Conflict | if the team file changed since check-out, or the lock is no longer yours, nothing is overwritten: your copy is kept as `eng_0001 (conflict ...).db` and listed on page 9 |
+
+A check-out idle for 12 hours can be taken over; an administrator can
+release one (reason logged). The registry is shared too: every change to it
+is written to a copy that replaces the file in one step under a short lock.
+An existing local workspace moves to OneDrive with **Publish to OneDrive**
+on page 9; teammates then pick the shared folder under **Change workspace**
+on the sign-in page.
 
 ---
 
@@ -333,6 +361,8 @@ This is a local prototype's sign-in, not production authentication.
 Streamlit UI (app.py)          sign-in + dashboard + 9 pages, deep-linkable (?page=N)
         |
 Registry (registry.py)         users, roles, engagements, access log
+Workspace (workspace.py,       this computer or a OneDrive team folder;
+  teamfolder.py)               check-out / check-in, atomic saves, conflicts
         |
 Service layer (pipeline.py)    import -> scoping -> red flags -> sampling -> reuse
         |
@@ -359,6 +389,8 @@ reproducible.
 AuditScope/
 ├── app.py                    # Streamlit front end (sign-in + dashboard + 9 pages)
 ├── registry.py               # users, roles, engagements, access log
+├── workspace.py              # where the data lives; OneDrive detection, publish
+├── teamfolder.py             # check-out / check-in for a shared OneDrive folder
 ├── pipeline.py               # workflow steps + one-command demo / export
 ├── workpaper.py              # Excel working-paper export
 ├── db.py                     # SQLite schema, imports, read/write, migrations
@@ -378,7 +410,7 @@ AuditScope/
 │   ├── mus.py                #   monetary unit sampling: plan, select, evaluate
 │   ├── anomaly.py            #   ML anomaly detection (Isolation Forest)
 │   └── dashboard.py          #   stage status, open items, coverage, activity
-├── tests/                    # 128 unit + end-to-end tests
+├── tests/                    # 139 unit + end-to-end tests
 ├── data/templates/           # 7 sample CSVs (simulated group, planted anomalies)
 ├── docs/
 │   ├── DESIGN_DOC.md         # problem, 9 modules, formulas
@@ -409,10 +441,11 @@ revenue) so every feature has something to show.
 
 ## Roadmap
 
-V1 (MVP), V2 (red-flag analytics) and V3.1-V3.10 (alert review, working-paper
+V1 (MVP), V2 (red-flag analytics) and V3.1-V3.11 (alert review, working-paper
 export, fuzzy matching, sampling history, re-scope after adjustments, MUS,
 sign-in and multi-engagement, ML anomaly detection, engagement dashboard,
-materiality version comparison) are delivered. Next ideas: AI-drafted audit memo, FastAPI + PostgreSQL, SSO.
+materiality version comparison, redesigned sign-in and OneDrive team folders)
+are delivered. Next ideas: AI-drafted audit memo, FastAPI + PostgreSQL, SSO.
 See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
 [`docs/TIMELINE.md`](docs/TIMELINE.md).
 

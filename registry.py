@@ -16,8 +16,11 @@ Roles (cumulative):
             re-scope after adjustments, edit assertion requirements
   Admin     + manage users and archive engagements
 
-Location: AUDITSCOPE_HOME (env var) or this folder. This is a local
-prototype's sign-in, not production authentication.
+Location: the workspace folder (workspace.py) - this folder by default.
+In a OneDrive team folder (team=True) the registry is shared, so every write
+is made on a copy that replaces the file in one step under a short lock;
+OneDrive then never syncs a half-written database. This is a prototype's
+sign-in, not production authentication.
 """
 from __future__ import annotations
 
@@ -26,10 +29,13 @@ import hmac
 import os
 import re
 import secrets
+import shutil
 import sqlite3
+import uuid
 from contextlib import contextmanager
 
 import db
+import teamfolder
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROLES = ["Preparer", "Reviewer", "Admin"]
@@ -65,25 +71,58 @@ def can(role: str | None, action: str) -> bool:
 
 # ----------------------------------------------------------------- registry
 class Registry:
-    def __init__(self, home: str | None = None):
+    def __init__(self, home: str | None = None, team: bool = False):
         self.home = home or os.environ.get("AUDITSCOPE_HOME") or HERE
+        self.team = team
         self.path = os.path.join(self.home, "auditscope_registry.db")
         self.eng_dir = os.path.join(self.home, "engagements")
         os.makedirs(self.eng_dir, exist_ok=True)
+        if not self.team:
+            with self._con() as c:
+                c.executescript(SCHEMA)
+        elif not self._has_schema():           # don't rewrite a shared file needlessly
+            with self._con(write=True) as c:
+                c.executescript(SCHEMA)
+
+    def _has_schema(self) -> bool:
+        if not os.path.exists(self.path):
+            return False
         with self._con() as c:
-            c.executescript(SCHEMA)
+            have = {r[0] for r in c.execute("SELECT name FROM sqlite_master "
+                                            "WHERE type='table'")}
+        return {"users", "engagements", "access_log"} <= have
 
     @contextmanager
-    def _con(self):
-        c = sqlite3.connect(self.path)
-        try:
-            yield c
-            c.commit()
-        finally:
-            c.close()
+    def _con(self, write: bool = False):
+        """
+        Local folder: the file itself. Team folder: reads use the file; a write
+        works on a copy that then replaces the file atomically, under a lock.
+        """
+        if not (self.team and write):
+            c = sqlite3.connect(self.path)
+            try:
+                yield c
+                c.commit()
+            finally:
+                c.close()
+            return
+        with teamfolder.file_lock(self.path + ".lock"):
+            tmp = f"{self.path}.{uuid.uuid4().hex[:8]}.tmp"
+            if os.path.exists(self.path):
+                shutil.copyfile(self.path, tmp)
+            c = sqlite3.connect(tmp)
+            try:
+                yield c
+                c.commit()
+                c.close()
+                os.replace(tmp, self.path)
+            finally:
+                c.close()
+                if os.path.exists(tmp):
+                    os.remove(tmp)
 
     def log(self, username: str | None, event: str, detail: str = "") -> None:
-        with self._con() as c:
+        with self._con(write=True) as c:
             c.execute("INSERT INTO access_log (username, event, detail) VALUES (?,?,?)",
                       (username, event, detail))
 
@@ -118,7 +157,7 @@ class Registry:
         self._check_new(username, password, role)
         salt = secrets.token_bytes(16)
         try:
-            with self._con() as c:
+            with self._con(write=True) as c:
                 c.execute("INSERT INTO users (username, display_name, role, "
                           "password_hash, salt) VALUES (?,?,?,?,?)",
                           (username, (display_name or username).strip(), role,
@@ -153,14 +192,14 @@ class Registry:
     def set_role(self, username: str, role: str, by: str) -> None:
         if role not in ROLES:
             raise ValueError(f"Role must be one of {ROLES}")
-        with self._con() as c:
+        with self._con(write=True) as c:
             if role != "Admin" and not self._admins_left(c, username):
                 raise ValueError("At least one active Admin must remain")
             c.execute("UPDATE users SET role=? WHERE username=?", (role, username))
         self.log(by, "role changed", f"{username} -> {role}")
 
     def set_active(self, username: str, active: bool, by: str) -> None:
-        with self._con() as c:
+        with self._con(write=True) as c:
             if not active and not self._admins_left(c, username):
                 raise ValueError("At least one active Admin must remain")
             c.execute("UPDATE users SET active=? WHERE username=?", (int(active), username))
@@ -170,7 +209,7 @@ class Registry:
         if len(password or "") < MIN_PASSWORD_LENGTH:
             raise ValueError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
         salt = secrets.token_bytes(16)
-        with self._con() as c:
+        with self._con(write=True) as c:
             c.execute("UPDATE users SET password_hash=?, salt=? WHERE username=?",
                       (self._hash(password, salt), salt.hex(), username))
         self.log(by, "password reset", username)
@@ -198,20 +237,23 @@ class Registry:
         name = (name or "").strip()
         if not name:
             raise ValueError("Engagement name is required")
-        with self._con() as c:
+        with self._con(write=True) as c:
             cur = c.execute("INSERT INTO engagements (name, db_file, created_by) "
                             "VALUES (?, '', ?)", (name, by))
             key = cur.lastrowid
             rel = os.path.join("engagements", f"eng_{key:04d}.db")
             c.execute("UPDATE engagements SET db_file=? WHERE eng_key=?", (rel, key))
-        db.init_db(os.path.join(self.home, rel))
+        path = os.path.join(self.home, rel)
+        tmp = f"{path}.{uuid.uuid4().hex[:8]}.tmp"      # appears complete or not at all
+        db.init_db(tmp)
+        os.replace(tmp, path)
         self.log(by, "engagement created", f"{key}: {name}")
         return key
 
     def register_existing(self, path: str, name: str, by: str = "system") -> int:
         """Register an existing database file (e.g. a pre-V3.7 auditscope.db)."""
         rel = os.path.relpath(path, self.home)
-        with self._con() as c:
+        with self._con(write=True) as c:
             cur = c.execute("INSERT INTO engagements (name, db_file, created_by) "
                             "VALUES (?,?,?)", (name, rel, by))
         self.log(by, "engagement registered", f"{cur.lastrowid}: {name} ({rel})")
@@ -238,13 +280,13 @@ class Registry:
     def rename_engagement(self, eng_key: int, name: str, by: str) -> None:
         if not (name or "").strip():
             raise ValueError("Engagement name is required")
-        with self._con() as c:
+        with self._con(write=True) as c:
             c.execute("UPDATE engagements SET name=? WHERE eng_key=?", (name.strip(), eng_key))
         self.log(by, "engagement renamed", f"{eng_key}: {name}")
 
     def set_engagement_status(self, eng_key: int, status: str, by: str) -> None:
         if status not in ("Active", "Archived"):
             raise ValueError("Status must be Active or Archived")
-        with self._con() as c:
+        with self._con(write=True) as c:
             c.execute("UPDATE engagements SET status=? WHERE eng_key=?", (status, eng_key))
         self.log(by, f"engagement {status.lower()}", str(eng_key))

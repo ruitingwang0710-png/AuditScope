@@ -36,8 +36,11 @@ Python · Pandas · scikit-learn · SQLite · Streamlit · pytest   github.com/r
 - Built materiality version comparison: any two versions side by side, the PM
   change attributed exactly to its inputs (log-mean Divisia), and the effect of
   a revision on account scope and sample size previewed before it is saved.
+- Let an engagement team share work through a OneDrive folder without a
+  server: check-out locks, atomic save-back and hash-based conflict detection,
+  so a sync client never overwrites or corrupts a teammate's work.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 128 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 139 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -47,7 +50,7 @@ Shorter (2 lines) version:
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
   feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
-  Excel export (128 tests).
+  Excel export and OneDrive team sharing (139 tests).
 ```
 
 ---
@@ -196,7 +199,21 @@ the auditor rather than force individual items.
   needs a reason and is logged; each scoping run stores the version it used,
   so the dashboard flags scope or samples that no longer match.
 
-### 11. What I'd do next
+### 11. OneDrive team folder (V3)
+- **Why not just put the database in OneDrive?** SQLite assumes one machine's
+  file locks; a sync client can upload a file mid-write or keep both people's
+  edits as conflict copies. So the app never edits the shared file in place.
+- **Check-out / check-in** (the way desktop audit software handles working
+  papers on a shared drive): a lock file says who is editing; they work on a
+  local copy; Save replaces the team file in one step (temp file + rename);
+  everyone else sees a read-only snapshot.
+- **Conflicts are detected, not guessed:** the lock stores the hash of the
+  file the user started from; if the team file no longer matches, the save is
+  refused and the work kept as a named conflict copy for a reviewer.
+- **Recovering:** a lock idle for 12 hours can be taken over; an Admin can
+  release any lock, with the reason in the access log.
+
+### 12. What I'd do next
 FastAPI + PostgreSQL backend with SSO; an AI-drafted audit memo from the
 logged decisions; a supervised model once reviewer decisions (cleared vs
 escalated) give enough labels.
@@ -212,6 +229,7 @@ escalated) give enough labels.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 128 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, and end-to-end pipeline runs on the sample data |
+| How did you test it? | 139 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, and end-to-end pipeline runs on the sample data |
+| Can two people edit the same engagement? | Not at once: the first checks it out, others get a read-only copy; a save that would overwrite someone's work is refused and kept as a conflict copy |
 | Isn't ML a black box for audit? | Each flag lists its top factors in plain words, features are ones an auditor already uses, the model is seeded and reproducible, and a human clears or escalates every flag |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |

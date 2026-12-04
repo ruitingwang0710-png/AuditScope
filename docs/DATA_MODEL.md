@@ -430,6 +430,42 @@ engagement listed here has its own database file with all the tables above.
 Sign-ins, failed sign-ins, sign-outs, user and engagement changes
 (username, event, detail, at).
 
+## Team folder layout (V3.11)
+
+A workspace in a shared OneDrive folder has the same files as a local one,
+plus check-out locks. SQLite files are never opened in place there: the app
+works on a local copy and swaps the file back in one step.
+
+```
+OneDrive - Contoso Audit/AuditScope/      (the shared team folder)
+  auditscope_registry.db                  users, roles, engagements, access log
+  engagements/eng_0001.db                 one database per engagement
+  engagements/eng_0001 (conflict r.wang 2026-12-04 090000).db   kept, never merged
+  locks/eng_0001.json                     who has the engagement checked out
+
+~/.auditscope/                            (each computer, not synced)
+  config.json                             {"home": <workspace folder>, "team": true}
+  cache/<sha1(folder)[:12]>/eng_0001.db           checked-out working copy
+  cache/<sha1(folder)[:12]>/eng_0001.readonly.db  read-only snapshot for others
+```
+
+### locks/eng_NNNN.json
+
+| Field | Notes |
+|---|---|
+| eng_key | engagement in the registry |
+| user / display_name | who checked it out |
+| machine | computer name (a check-out on another computer is read-only, even for the same user) |
+| checked_out_at / seen_at | `seen_at` is refreshed every 5 minutes while open; a lock idle for 12 hours can be taken over |
+| saved_at | last save back to the team folder |
+| base_hash | SHA-256 of the team file at check-out / last save; a save is refused if the team file no longer matches |
+| taken_over_from | set when a stale lock was taken over |
+
+Registry writes in a team folder copy the registry to a temp file, change it
+and replace the original, under a short `auditscope_registry.db.lock`
+(O_EXCL) file lock. `AUDITSCOPE_HOME` (+ `AUDITSCOPE_TEAM=1`) and
+`AUDITSCOPE_CONFIG` override the workspace and config folder.
+
 ### Not built: `reference_links`, `counterparty_exposure`
 - `reference_links`: cross-reference graph of invoice/contract/bank references, for
   red-flag reference-chain analysis.

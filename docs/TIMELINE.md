@@ -174,6 +174,21 @@ Deliverables:
 - [x] 9 more tests (128 in total) plus end-to-end checks of preview, save,
       compare and activate
 
+### V3.11 - Sign-in redesign and OneDrive team folders (done)
+- [x] Sign-in and first-time setup rebuilt in the style of finance software:
+      brand panel, sign-in card, workspace shown on the card; matching logo in
+      the app
+- [x] `workspace.py`: data on this computer or in a OneDrive team folder,
+      chosen at setup and remembered per computer; OneDrive folders detected on
+      macOS and Windows; "Publish to OneDrive" moves a local workspace
+- [x] `teamfolder.py`: check-out lock files, local working copies, read-only
+      copies for teammates, atomic save / check-in, conflict copies instead of
+      overwrites, stale-lock take-over and administrator release
+- [x] Team registry written by copy-and-replace under a short lock; sidebar
+      check-out status (Save / Check in), auto check-in on switching
+      engagement or signing out; "Workspace" tab on page 9
+- [x] 11 more tests (139 in total) plus a two-computer end-to-end check
+
 ---
 
 ## Milestones

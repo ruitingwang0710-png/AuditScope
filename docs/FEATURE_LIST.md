@@ -63,6 +63,7 @@ Goal: behave like a real product.
 | 11 | Fuzzy transaction match - **done (V3.3)** |
 | + | Alert review / clearance workflow - **done (V3.1)** |
 | + | Statistical sampling (MUS) - **done (V3.6)** |
+| + | Team sharing through a OneDrive folder (check-out / check-in) - **done (V3.11)** |
 
 Upgraded stack: `React/Next.js . FastAPI . PostgreSQL . Pandas . scikit-learn .
 Plotly/Power BI . Docker . Render/Railway/AWS`

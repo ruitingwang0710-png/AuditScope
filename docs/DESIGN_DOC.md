@@ -271,6 +271,19 @@ functions); **rules are configurable** (thresholds centralised, not scattered in
 code); **every decision is explainable** (scope/sample/reuse all produce a reason
 field).
 
+### Team folders (V3.11)
+
+A team shares one OneDrive folder instead of a database server. Because a
+sync client can upload a half-written SQLite file or keep two people's edits
+as conflict copies, an engagement is **checked out** before it is edited
+(`teamfolder.py`): a lock file records who has it, the work happens on a local
+copy, and Save / Check in replace the team file atomically. A save is refused,
+and the work kept as a conflict copy, if the team file changed since check-out
+or the lock was lost. Everyone else sees a read-only snapshot. Stale locks
+(12 hours idle) can be taken over; an Admin can release any lock with a logged
+reason. `workspace.py` finds the OneDrive folders on the computer and remembers
+the chosen workspace per computer.
+
 ## 6. V1 MVP implementation boundary
 
 **In:** Modules 1-7 + Module 9 lite dashboard; exact-match hash; SQLite

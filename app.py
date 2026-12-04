@@ -13,6 +13,7 @@ Run with:  streamlit run app.py      (deep link a page with ?page=N)
 """
 from __future__ import annotations
 
+import html
 import os
 
 import altair as alt
@@ -29,6 +30,8 @@ from engines import (compute_materiality, add_hashes, ASSERTIONS,
                      evaluate_mus, RELIABILITY_FACTORS, DEFAULT_ANOMALY)
 from engines.dashboard import scoping_staleness
 from engines.red_flags import RULE_META
+import teamfolder
+import workspace
 from registry import ROLES, Registry, can
 from pipeline import (account_type_map, current_requirements, first_engagement_id,
                       run_reuse_assessment)
@@ -36,48 +39,263 @@ from pipeline import (account_type_map, current_requirements, first_engagement_i
 HERE = os.path.dirname(os.path.abspath(__file__))
 TPL = os.path.join(HERE, "data", "templates")
 
-st.set_page_config(page_title="AuditScope", page_icon="🧭", layout="wide")
+st.set_page_config(page_title="AuditScope", page_icon=":material/fact_check:",
+                   layout="wide")
+APP_VERSION = "3.11"
 
-# ============================================================ Sign-in
-REG = Registry()
-REG.migrate_legacy(os.path.join(REG.home, "auditscope.db"))   # pre-V3.7 database
+# ============================================================ Workspace + sign-in
+WS = workspace.load(HERE)
+REG = Registry(WS.home, team=WS.team)
+if not WS.team:
+    REG.migrate_legacy(os.path.join(REG.home, "auditscope.db"))   # pre-V3.7 database
+
+AUTH_CSS = """
+<style>
+.stApp {background: #f3f5f9;}
+header[data-testid="stHeader"] {display: none;}
+[data-testid="stMainBlockContainer"] {max-width: none; padding: 0 0 0 44vw;}
+[data-testid="InputInstructions"], [data-testid="stHeaderActionElements"] {display: none;}
+.as-brand {position: fixed; top: 0; bottom: 0; left: 0; width: 44vw; z-index: 1;
+  display: flex; flex-direction: column; justify-content: space-between;
+  padding: 44px 56px 36px; color: #fff; overflow: hidden;
+  background: radial-gradient(1200px 600px at -10% 110%, #2a6bb0 0%, rgba(42,107,176,0) 60%),
+              linear-gradient(160deg, #0a2140 0%, #12325d 55%, #1f4e79 100%);}
+.as-brand::after {content: ""; position: absolute; right: -140px; top: -140px;
+  width: 420px; height: 420px; border-radius: 50%;
+  border: 1px solid rgba(255,255,255,.10); box-shadow: 0 0 0 60px rgba(255,255,255,.03);}
+.as-logo {display: flex; align-items: center; gap: 12px; font-size: 21px;
+  font-weight: 700; letter-spacing: .2px;}
+.as-logo svg {flex: none;}
+.as-hero {max-width: 520px;}
+.as-eyebrow {font-size: 12px; font-weight: 700; letter-spacing: 1.6px;
+  text-transform: uppercase; color: #8fb8e8; margin-bottom: 14px;}
+.as-hero h1 {font-size: 34px; line-height: 1.2; font-weight: 700; color: #fff;
+  margin: 0 0 16px; padding: 0;}
+.as-hero p {font-size: 15.5px; line-height: 1.6; color: #c9d8ea; margin: 0 0 26px;}
+.as-feat {display: flex; gap: 12px; align-items: flex-start; margin: 0 0 14px;
+  font-size: 15px; color: #e6eef8;}
+.as-feat b {flex: none; width: 22px; height: 22px; border-radius: 50%;
+  background: rgba(132,185,243,.18); color: #9cc8f5; font-size: 13px;
+  display: flex; align-items: center; justify-content: center;}
+.as-legal {font-size: 12.5px; color: #8aa3c2; display: flex; gap: 18px;}
+.st-key-auth_card {max-width: 448px; margin: 8vh auto 3vh; background: #fff;
+  border: 1px solid #e2e7ef; border-radius: 14px; padding: 38px 40px 30px;
+  box-shadow: 0 1px 2px rgba(16,40,80,.04), 0 16px 40px rgba(16,40,80,.08);}
+.as-title {font-size: 26px; font-weight: 700; color: #101828; margin: 2px 0 6px;}
+.as-sub {font-size: 14.5px; color: #5b6677; margin: 0 0 6px;}
+.as-kicker {font-size: 12px; font-weight: 700; letter-spacing: 1.2px;
+  text-transform: uppercase; color: #1f4e79;}
+.as-step {display: flex; align-items: center; gap: 10px; font-size: 14px;
+  font-weight: 700; color: #101828; margin: 10px 0 2px;}
+.as-step span {width: 22px; height: 22px; border-radius: 50%; background: #1f4e79;
+  color: #fff; font-size: 12px; display: flex; align-items: center;
+  justify-content: center;}
+.st-key-auth_card label p {font-size: 13px; font-weight: 600; color: #344054;}
+.st-key-auth_card [data-testid="stTextInputRootElement"] {background: #fff;
+  border: 1px solid #cdd5e0; border-radius: 8px;}
+.st-key-auth_card [data-testid="stTextInputRootElement"]:focus-within {
+  border-color: #1f4e79; box-shadow: 0 0 0 3px rgba(31,78,121,.14);}
+.st-key-auth_card [data-baseweb="base-input"], .st-key-auth_card input {
+  background: #fff !important;}
+.st-key-auth_card input {height: 42px; font-size: 15px;}
+.st-key-auth_card [data-baseweb="select"] > div {background: #fff;
+  border: 1px solid #cdd5e0; border-radius: 8px; min-height: 44px;}
+.st-key-auth_card [data-testid="stFormSubmitButton"] button,
+.st-key-auth_card .st-key-join_team button {min-height: 46px; border-radius: 8px;
+  font-weight: 600;}
+.st-key-auth_card [data-testid="stFormSubmitButton"] button p {font-size: 15.5px;}
+.as-ws {display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+  border: 1px solid #e2e7ef; border-radius: 10px; background: #f8fafc;}
+.as-ws-icon {flex: none; width: 34px; height: 34px; border-radius: 8px;
+  background: #e8f0fa; display: flex; align-items: center; justify-content: center;
+  font-size: 17px;}
+.as-ws-k {font-size: 11.5px; font-weight: 700; letter-spacing: .8px;
+  text-transform: uppercase; color: #667085;}
+.as-ws-v {font-size: 14px; font-weight: 600; color: #101828; line-height: 1.35;}
+.as-ws-v small {display: block; font-weight: 400; color: #5b6677; font-size: 12.5px;
+  word-break: break-all;}
+.as-help {font-size: 13px; color: #5b6677; margin-top: 2px;}
+.as-foot {max-width: 560px; margin: 0 auto 6vh; text-align: center; font-size: 12px;
+  color: #8a94a6;}
+@media (max-width: 900px) {
+  .as-brand {display: none;}
+  [data-testid="stMainBlockContainer"] {padding-left: 0;}
+}
+</style>
+"""
+
+LOGO_SVG = """<svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true">
+<rect width="38" height="38" rx="9" fill="#ffffff" fill-opacity=".12"/>
+<rect x=".5" y=".5" width="37" height="37" rx="8.5" fill="none" stroke="#ffffff"
+ stroke-opacity=".25"/>
+<path d="M11 13h11M11 18h8M11 23h6" stroke="#9cc8f5" stroke-width="2.2"
+ stroke-linecap="round"/>
+<path d="M19.5 24.5l3.2 3.2 6.3-7.7" fill="none" stroke="#ffffff" stroke-width="2.6"
+ stroke-linecap="round" stroke-linejoin="round"/></svg>"""
+
+BRAND_HTML = f"""
+<div class="as-brand">
+  <div class="as-logo">{LOGO_SVG}<span>AuditScope</span></div>
+  <div class="as-hero">
+    <div class="as-eyebrow">Group audit · planning to testing</div>
+    <h1>Every scope, sample and alert decision - with its reason.</h1>
+    <p>From materiality to evidence: component and account scoping, target and
+       statistical sampling, evidence reuse across accounts and red-flag review,
+       in one traceable workflow.</p>
+    <div class="as-feat"><b>✓</b><span>Materiality versions and what each revision
+      does to scope and sample size</span></div>
+    <div class="as-feat"><b>✓</b><span>Target, NSS and MUS sampling with
+      assertion-level evidence reuse</span></div>
+    <div class="as-feat"><b>✓</b><span>Rule-based and ML red flags, reviewed and
+      logged</span></div>
+    <div class="as-feat"><b>✓</b><span>Engagement teams share a OneDrive folder,
+      with check-out so no one's work is overwritten</span></div>
+  </div>
+  <div class="as-legal"><span>Educational prototype · simulated data only</span>
+    <span>v{APP_VERSION}</span></div>
+</div>
+"""
+
+
+def _auth_shell() -> None:
+    st.markdown(AUTH_CSS + BRAND_HTML, unsafe_allow_html=True)
+
+
+def _heading(kicker: str, title: str, sub: str) -> None:
+    st.markdown(f"<div class='as-kicker'>{kicker}</div><div class='as-title'>{title}"
+                f"</div><div class='as-sub'>{sub}</div>", unsafe_allow_html=True)
+
+
+def _workspace_card(ws: workspace.Workspace) -> None:
+    icon = "☁️" if ws.team else "💻"
+    where = ("set by AUDITSCOPE_HOME" if ws.source == "env"
+             else html.escape(ws.label))
+    st.markdown(f"<div class='as-ws'><div class='as-ws-icon'>{icon}</div><div>"
+                f"<div class='as-ws-k'>Workspace</div><div class='as-ws-v'>{ws.kind}"
+                f"<small>{where}</small></div></div></div>", unsafe_allow_html=True)
+
+
+def _workspace_picker(prefix: str) -> tuple[str, bool]:
+    """Choose This computer or a OneDrive team folder. Returns (folder, team)."""
+    roots = workspace.onedrive_roots()
+    kinds = ["This computer", "OneDrive team folder"]
+    kind = st.radio("Where should AuditScope keep its data?", kinds,
+                    index=int(WS.team), key=f"{prefix}_kind",
+                    captions=[f"Only on this computer - {workspace.describe(HERE, roots)}",
+                              "Shared with your engagement team through OneDrive"])
+    if kind == kinds[0]:
+        return HERE, False
+    if roots:
+        rc = st.columns([3, 2])
+        root = rc[0].selectbox("OneDrive account", [r["path"] for r in roots],
+                               format_func=lambda p: next(r["label"] for r in roots
+                                                          if r["path"] == p),
+                               key=f"{prefix}_root")
+        name = rc[1].text_input("Folder", value=workspace.DEFAULT_TEAM_FOLDER,
+                                key=f"{prefix}_folder")
+        path = os.path.join(root, name.strip() or workspace.DEFAULT_TEAM_FOLDER)
+        st.caption(f"{workspace.describe(path, roots)} - created if it does not exist. "
+                   f"Share this folder with your team in OneDrive.")
+    else:
+        path = st.text_input("Synced folder", key=f"{prefix}_path",
+                             placeholder="Path to a OneDrive folder").strip()
+        st.caption("No OneDrive folder found on this computer: sign in to the OneDrive "
+                   "app, or enter the path of a synced folder.")
+    return path, True
+
+
+def _footer() -> None:
+    st.markdown(f"<div class='as-foot'>AuditScope {APP_VERSION} · salted PBKDF2-SHA256 "
+                f"password hashes · educational prototype</div>",
+                unsafe_allow_html=True)
+
 
 if not REG.has_users():
-    st.title("🧭 AuditScope - first-time setup")
-    st.write("Create the administrator account. There is no default password; "
-             "more users can be added on '9 - Engagements & Users'.")
-    with st.form("setup"):
-        u = st.text_input("Username", placeholder="e.g. r.wang")
-        dn = st.text_input("Display name", placeholder="e.g. R. Wang")
-        p1 = st.text_input("Password", type="password")
-        p2 = st.text_input("Confirm password", type="password")
-        go = st.form_submit_button("Create administrator", type="primary")
-    if go:
-        if p1 != p2:
-            st.error("Passwords do not match.")
-        else:
-            try:
-                REG.create_user(u, dn, "Admin", p1)
-                st.session_state["user"] = REG.authenticate(u, p1)
-                st.rerun()
-            except ValueError as e:
-                st.error(str(e))
+    _auth_shell()
+    with st.container(key="auth_card"):
+        _heading("First-time setup", "Create your workspace",
+                 "Choose where the engagement data lives, then create the "
+                 "administrator account. There is no default password.")
+        choice = (WS.home, WS.team)
+        if WS.source != "env":
+            st.markdown("<div class='as-step'><span>1</span>Workspace</div>",
+                        unsafe_allow_html=True)
+            choice = _workspace_picker("setup")
+            if choice[1] and choice[0] and workspace.has_users(choice[0]):
+                st.info("Your team already uses this folder. Sign in with the account "
+                        "your administrator created for you.")
+                if st.button("Join this team folder", type="primary", width="stretch",
+                             key="join_team"):
+                    workspace.save(*choice)
+                    st.rerun()
+                st.stop()
+            st.markdown("<div class='as-step'><span>2</span>Administrator</div>",
+                        unsafe_allow_html=True)
+        with st.form("setup", border=False):
+            u = st.text_input("Username", placeholder="e.g. r.wang")
+            dn = st.text_input("Display name", placeholder="e.g. R. Wang")
+            pc = st.columns(2)
+            p1 = pc[0].text_input("Password", type="password",
+                                  placeholder="8+ characters")
+            p2 = pc[1].text_input("Confirm password", type="password")
+            go = st.form_submit_button("Create workspace", type="primary",
+                                       width="stretch")
+        if go:
+            home, team = choice
+            if p1 != p2:
+                st.error("Passwords do not match.")
+            elif not home:
+                st.error("Choose the team folder.")
+            else:
+                try:
+                    os.makedirs(home, exist_ok=True)
+                    reg = (REG if (home, team) == (WS.home, WS.team)
+                           else Registry(home, team=team))
+                    reg.create_user(u, dn, "Admin", p1)
+                    if WS.source != "env":
+                        workspace.save(home, team)
+                    st.session_state["user"] = reg.authenticate(u, p1)
+                    st.rerun()
+                except (ValueError, OSError, TimeoutError) as e:
+                    st.error(str(e))
+    _footer()
     st.stop()
 
 if not st.session_state.get("user"):
-    st.title("🧭 AuditScope - sign in")
-    with st.form("login"):
-        u = st.text_input("Username")
-        pw = st.text_input("Password", type="password")
-        go = st.form_submit_button("Sign in", type="primary")
-    if go:
-        user = REG.authenticate(u, pw)
-        if user:
-            st.session_state["user"] = user
-            st.rerun()
-        st.error("Unknown user, wrong password or inactive account.")
-    st.caption("Local prototype sign-in - passwords are stored as salted "
-               "PBKDF2-SHA256 hashes in auditscope_registry.db.")
+    _auth_shell()
+    with st.container(key="auth_card"):
+        _heading("AuditScope", "Sign in", "Welcome back. Sign in with your AuditScope "
+                                          "account.")
+        with st.form("login", border=False):
+            u = st.text_input("Username", placeholder="e.g. r.wang")
+            pw = st.text_input("Password", type="password",
+                               placeholder="Your password")
+            go = st.form_submit_button("Sign in", type="primary", width="stretch")
+        if go:
+            user = REG.authenticate(u, pw)
+            if user:
+                st.session_state["user"] = user
+                st.rerun()
+            st.error("Unknown user, wrong password or inactive account.")
+        _workspace_card(WS)
+        if WS.source != "env":
+            with st.expander("Change workspace"):
+                home, team = _workspace_picker("signin")
+                if team and home and not workspace.has_users(home):
+                    st.caption("No AuditScope workspace in this folder yet: you will "
+                               "create its administrator next. To move this computer's "
+                               "engagements there, sign in here and use "
+                               "'9 - Engagements & Users' instead.")
+                if st.button("Use this workspace", disabled=not home or (
+                        os.path.realpath(home) == os.path.realpath(WS.home)
+                        and team == WS.team)):
+                    os.makedirs(home, exist_ok=True)
+                    workspace.save(home, team)
+                    st.rerun()
+        st.markdown("<div class='as-help'>Forgot your password? Ask an administrator to "
+                    "reset it on '9 - Engagements &amp; Users'.</div>",
+                    unsafe_allow_html=True)
+    _footer()
     st.stop()
 
 USER = st.session_state["user"]
@@ -91,15 +309,52 @@ def con():
 
 
 # ============================================================ Sidebar
-st.sidebar.title("🧭 AuditScope")
+st.sidebar.markdown(
+    "<div style='display:flex;align-items:center;gap:10px;margin:0 0 4px'>"
+    + LOGO_SVG.replace('fill="#ffffff" fill-opacity=".12"', 'fill="#1f4e79"')
+    .replace('stroke="#ffffff"\n stroke-opacity=".25"', 'stroke="none"')
+    + "<span style='font-size:1.45rem;font-weight:700;color:#0a2140'>AuditScope</span>"
+    "</div>", unsafe_allow_html=True)
 st.sidebar.caption("Group Audit Sampling, Evidence Reuse & Red-Flag Analytics")
-sc = st.sidebar.columns([3, 2])
-sc[0].markdown(f"**{ME}**  \n{USER['role']}")
-if sc[1].button("Sign out"):
+
+
+def _check_in(key: int, release: bool = True, quiet: bool = False) -> None:
+    """Team folder: save a checked-out engagement back (and release it)."""
+    try:
+        r = teamfolder.save(WS.home, WS.cache, key, REG.engagement_path(key),
+                            USER["username"], release=release)
+    except teamfolder.ConflictError as e:
+        st.session_state["flash_team"] = ("error", str(e))
+        return
+    except ValueError:
+        return                                   # not checked out here
+    if release:
+        st.session_state.setdefault("team_view", set()).add(key)
+    st.session_state["team_rerun"] = True
+    if not quiet:
+        what = "Saved to the team folder" if r["saved"] else "No changes to save"
+        st.session_state["flash_team"] = (
+            "success", what + ("; checked in - others can edit it now." if release
+                               else "; still checked out to you."))
+
+
+def _check_out(key: int, take_over: bool = False) -> None:
+    st.session_state.setdefault("team_view", set()).discard(key)
+    st.session_state["take_over"] = take_over
+    st.session_state["team_rerun"] = True
+
+
+def _sign_out() -> None:
+    if WS.team and st.session_state.get("_last_eng") is not None:
+        _check_in(st.session_state["_last_eng"], quiet=True)
     REG.log(USER["username"], "sign-out")
     for k in list(st.session_state):
         del st.session_state[k]
-    st.rerun()
+
+
+sc = st.sidebar.columns([3, 2])
+sc[0].markdown(f"**{ME}**  \n{USER['role']}")
+sc[1].button("Sign out", on_click=_sign_out)
 
 ENGS = REG.list_engagements()
 if not ENGS:
@@ -115,9 +370,61 @@ if st.session_state.get("_last_eng") != ENG_KEY:
     for k in ("rescope", "flash", "flash_link", "flash_scope", "flash_mat",
               "cmp_a", "cmp_b"):
         st.session_state.pop(k, None)          # results belong to one engagement
+    prev = st.session_state.get("_last_eng")
+    if WS.team and prev is not None and prev in _keys:
+        _check_in(prev, quiet=True)            # leaving it: save and release
     st.session_state["_last_eng"] = ENG_KEY
-DB_PATH = REG.engagement_path(ENG_KEY)
+SHARED_DB = REG.engagement_path(ENG_KEY)
+TEAM = None
+if WS.team:
+    if ENG_KEY in st.session_state.get("team_view", set()):
+        lk = teamfolder.read_lock(WS.home, ENG_KEY)
+        TEAM = {"mode": "readonly", "lock": lk, "resumed": False,
+                "path": teamfolder.snapshot(WS.cache, ENG_KEY, SHARED_DB)}
+    else:
+        TEAM = teamfolder.open_engagement(
+            WS.home, WS.cache, ENG_KEY, SHARED_DB, USER["username"], ME,
+            take_over=st.session_state.pop("take_over", False))
+    DB_PATH = TEAM["path"]
+else:
+    DB_PATH = SHARED_DB
 db.init_db(DB_PATH)
+
+
+
+@st.fragment(run_every="4s")
+def _team_status() -> None:
+    """Sidebar check-out status; refreshes on its own so it never lags an action."""
+    if st.session_state.pop("team_rerun", False):
+        st.rerun()                               # mode changed: rerun the whole page
+    lk = teamfolder.read_lock(WS.home, ENG_KEY)
+    if TEAM["mode"] == "edit" and teamfolder.is_mine(lk, USER["username"]):
+        dirty = teamfolder.has_unsaved_changes(WS.cache, ENG_KEY, lk)
+        st.markdown(f"✏️ **Checked out to you**  \n:gray[since "
+                    f"{lk['checked_out_at'][5:16]} - "
+                    f"{'unsaved changes' if dirty else 'all changes saved'}]")
+        tc = st.columns(2)
+        tc[0].button("Save", on_click=_check_in, args=(ENG_KEY, False), width="stretch",
+                     help="Write your changes to the team folder and keep editing")
+        tc[1].button("Check in", on_click=_check_in, args=(ENG_KEY,), width="stretch",
+                     help="Save to the team folder and release the engagement")
+    elif lk and not teamfolder.is_mine(lk, USER["username"]):
+        st.markdown(f"🔒 **Read-only** - {html.escape(lk['display_name'])} is editing"
+                    f"  \n:gray[on {lk['machine']} since {lk['checked_out_at'][5:16]}]")
+        if teamfolder.is_stale(lk):
+            st.button(f"Take over (idle > {teamfolder.STALE_HOURS} h)",
+                      on_click=_check_out, args=(ENG_KEY, True), width="stretch")
+    else:
+        st.markdown("📖 **Viewing the team copy**  \n:gray[checked in - nobody is "
+                    "editing it]")
+        st.button("Check out to edit", on_click=_check_out, args=(ENG_KEY,),
+                  type="primary", width="stretch")
+    st.caption(f"☁️ {html.escape(WS.label)}")
+
+
+if WS.team:
+    with st.sidebar:
+        _team_status()
 
 PAGES = ["0 - Dashboard", "1 - Upload Data", "2 - Materiality", "3 - Scoping",
          "4 - Sampling", "5 - Evidence Reuse", "6 - Red-Flag Alerts",
@@ -140,6 +447,18 @@ def go_to(label: str) -> None:
 st.sidebar.divider()
 st.sidebar.caption("Educational prototype - simulated data - no client-confidential "
                    "information or proprietary firm methodology")
+
+if st.session_state.get("flash_team"):
+    kind, msg = st.session_state.pop("flash_team")
+    (st.success if kind == "success" else st.error)(msg)
+if WS.team and TEAM["mode"] == "readonly":
+    lk = TEAM["lock"]
+    st.info(f"📖 Read-only copy of the team folder - "
+            + (f"{lk['display_name']} has this engagement checked out on "
+               f"{lk['machine']}. " if lk else "it is checked in. ")
+            + "Changes made here are not saved; "
+            + ("check it out in the sidebar to edit." if not lk else
+               "ask them to check it in, then reopen it."))
 
 
 # ============================================================ Page 0: Dashboard
@@ -376,6 +695,9 @@ if page == "0 - Dashboard":
         entries = []
         for eng in engs:
             path = REG.engagement_path(eng["eng_key"])
+            if WS.team:                        # read local copies, never the team file
+                path = (DB_PATH if eng["eng_key"] == ENG_KEY else
+                        teamfolder.snapshot(WS.cache, eng["eng_key"], path))
             mtime = os.path.getmtime(path) if os.path.exists(path) else None
             entries.append((tuple(eng.items()), path, mtime))
         pf = pd.DataFrame(_portfolio(tuple(entries)))
@@ -1503,7 +1825,8 @@ elif page == "9 - Engagements & Users":
     st.title("9 - Engagements & Users")
     if st.session_state.get("flash_admin"):
         st.success(st.session_state.pop("flash_admin"))
-    tab_eng, tab_users, tab_log = st.tabs(["Engagements", "Users", "Access log"])
+    tab_eng, tab_users, tab_ws, tab_log = st.tabs(["Engagements", "Users", "Workspace",
+                                                    "Access log"])
 
     with tab_eng:
         st.caption("Each engagement keeps its data in its own SQLite file, so "
@@ -1592,6 +1915,95 @@ elif page == "9 - Engagements & Users":
                         st.session_state["flash_admin"] = f"Updated {who}."
                         st.rerun()
                     except ValueError as e:
+                        st.error(str(e))
+
+    with tab_ws:
+        st.markdown(f"**{WS.kind}** - {html.escape(WS.label)}")
+        st.caption(f"Folder: `{WS.home}`")
+        if WS.team:
+            st.caption("Engagements in a team folder are checked out before they are "
+                       "edited: the person editing works on a local copy, everyone else "
+                       "sees a read-only copy, and Save / Check in writes the file back "
+                       "in one step so OneDrive never syncs a half-written database. "
+                       f"A check-out idle for {teamfolder.STALE_HOURS} hours can be "
+                       f"taken over.")
+            locks = teamfolder.list_locks(WS.home)
+            st.subheader(f"Checked out ({len(locks)})")
+            if locks:
+                lk_df = pd.DataFrame(locks)
+                lk_df["engagement"] = [_names.get(k, f"#{k}") for k in lk_df["eng_key"]]
+                lk_df["idle"] = ["stale" if teamfolder.is_stale(x) else "active"
+                                 for x in locks]
+                st.dataframe(lk_df[["engagement", "display_name", "machine",
+                                    "checked_out_at", "saved_at", "idle"]]
+                             .fillna({"saved_at": "-"}),
+                             hide_index=True, width="stretch",
+                             column_config={"display_name": "checked out by",
+                                            "checked_out_at": "since",
+                                            "saved_at": "last saved"})
+                if CAN_ADMIN:
+                    with st.form("release_lock"):
+                        rk = st.selectbox("Release a check-out", [x["eng_key"] for x in locks],
+                                          format_func=lambda k: _names.get(k, f"#{k}"))
+                        why = st.text_input("Reason (logged)",
+                                            placeholder="e.g. Laptop lost; work since "
+                                                        "the last save is discarded")
+                        if st.form_submit_button("Release"):
+                            if not why.strip():
+                                st.error("Give a reason.")
+                            else:
+                                teamfolder.release(WS.home, None, rk, USER["username"],
+                                                   force=True)
+                                REG.log(USER["username"], "check-out released",
+                                        f"{rk}: {why.strip()}")
+                                st.session_state["flash_admin"] = "Check-out released."
+                                st.rerun()
+            else:
+                st.caption("Nothing is checked out.")
+            conflicts = teamfolder.conflict_copies(WS.home)
+            if conflicts:
+                st.warning("Conflict copies in the team folder - open and compare them, "
+                           "then delete the one you do not need in OneDrive:  \n"
+                           + "  \n".join(f"`{c}`" for c in conflicts))
+        else:
+            st.caption("Engagements are stored only on this computer.")
+            if WS.source == "env":
+                st.caption("The workspace is set by AUDITSCOPE_HOME.")
+            elif CAN_ADMIN:
+                st.subheader("Move to a OneDrive team folder")
+                st.caption("Copies the users, roles and every engagement into a OneDrive "
+                           "folder and switches this computer to it; the local files stay "
+                           "as a backup. Then share the folder with your team in "
+                           "OneDrive - each teammate picks it under 'Change workspace' "
+                           "on the sign-in page.")
+                roots = workspace.onedrive_roots()
+                with st.form("publish"):
+                    if roots:
+                        pc = st.columns([3, 2])
+                        root = pc[0].selectbox(
+                            "OneDrive account", [r["path"] for r in roots],
+                            format_func=lambda p: next(r["label"] for r in roots
+                                                       if r["path"] == p))
+                        name = pc[1].text_input("Folder",
+                                                value=workspace.DEFAULT_TEAM_FOLDER)
+                        dst = os.path.join(root, name.strip()
+                                           or workspace.DEFAULT_TEAM_FOLDER)
+                    else:
+                        dst = st.text_input("Synced folder",
+                                            placeholder="Path to a OneDrive folder")
+                    go_pub = st.form_submit_button("Publish to OneDrive", type="primary")
+                if go_pub:
+                    try:
+                        if not dst.strip():
+                            raise ValueError("Choose a folder")
+                        n_pub = workspace.publish(WS.home, dst.strip(), USER["username"])
+                        workspace.save(dst.strip(), team=True)
+                        st.session_state["flash_admin"] = (
+                            f"Published {n_pub} engagement(s) to "
+                            f"{workspace.describe(dst.strip())}. This computer now uses "
+                            f"the team folder; share it with your team in OneDrive.")
+                        st.rerun()
+                    except (ValueError, OSError) as e:
                         st.error(str(e))
 
     with tab_log:
