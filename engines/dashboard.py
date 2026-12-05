@@ -43,7 +43,7 @@ COVERED = "Covered"                 # tested, or fully covered by reusable evide
 CLOSED_REVIEWS = {"Cleared", "Escalated"}
 SAMPLE_ORDER = {"Target": 0, "NSS": 1, "MUS": 2}
 NEXT_STEP = {
-    "Import data": "Import the engagement data (or build the demo)",
+    "Import data": "Receive the client's trial balances (or build the demo)",
     "Materiality": "Set and activate a materiality version",
     "Scoping": "Run component and account scoping",
     "Red flags": "Run red-flag analytics",
@@ -247,29 +247,29 @@ def workflow_stages(facts: dict) -> list[dict[str, Any]]:
 
     # 1 import
     if not comps:
-        add("Import data", 1, NOT_STARTED, "No engagement data imported", 0)
+        add("Import data", "1", NOT_STARTED, "No engagement data imported", 0)
     elif not txns:
-        add("Import data", 1, IN_PROGRESS, f"{_plural(len(comps), 'component')}, "
+        add("Import data", "1", IN_PROGRESS, f"{_plural(len(comps), 'component')}, "
             f"{_plural(len(accts), 'account')}; no transactions yet", 0.5)
     else:
-        add("Import data", 1, DONE, f"{_plural(len(comps), 'component')}, "
+        add("Import data", "1", DONE, f"{_plural(len(comps), 'component')}, "
             f"{_plural(len(accts), 'account')}, {_plural(len(txns), 'transaction')}", 1)
 
     # 2 materiality
     if act:
         n = version_numbers(facts.get("materiality_versions") or []).get(
             int(act["version_id"]), 1)
-        add("Materiality", 2, DONE, f"v{n} active: PM {_f(act['pm']):,.0f} / "
+        add("Materiality", "5", DONE, f"v{n} active: PM {_f(act['pm']):,.0f} / "
             f"TE {_f(act['te']):,.0f} / SAD {_f(act['sad']):,.0f}", 1)
     else:
-        add("Materiality", 2, NOT_STARTED, "No active materiality version", 0)
+        add("Materiality", "5", NOT_STARTED, "No active materiality version", 0)
 
     # 3 scoping
     decided = [c for c in comps if not _blank(c.get("scope_decision"))]
     pending = [a for a in facts.get("adjustments") or []
                if _blank(a.get("applied_in_version"))]
     if not decided:
-        add("Scoping", 3, NOT_STARTED, "Scoping not run yet", 0)
+        add("Scoping", "7", NOT_STARTED, "Scoping not run yet", 0)
     else:
         mix = Counter(c["scope_decision"] for c in decided)
         to_test = sum(_f(a.get("testing_required")) == 1 for a in accts)
@@ -277,26 +277,26 @@ def workflow_stages(facts: dict) -> list[dict[str, Any]]:
                   + f"; {to_test} of {len(accts)} accounts to test")
         stale_scope = scoping_staleness(facts)
         if stale_scope:
-            add("Scoping", 3, ATTENTION, detail + "; " + stale_scope, 0.5)
+            add("Scoping", "7", ATTENTION, detail + "; " + stale_scope, 0.5)
         elif pending:
-            add("Scoping", 3, ATTENTION, detail + "; " + _plural(len(pending),
+            add("Scoping", "7", ATTENTION, detail + "; " + _plural(len(pending),
                 "adjustment line") + " not yet re-scoped", 0.75)
         else:
-            add("Scoping", 3, DONE, detail, 1)
+            add("Scoping", "7", DONE, detail, 1)
 
     # 4 red flags
     ran = bool(alerts) or bool(facts.get("anomaly_scored"))
     if not ran:
-        add("Red flags", 6, NOT_STARTED, "Red-flag analytics not run", 0)
+        add("Red flags", "10.2", NOT_STARTED, "Red-flag analytics not run", 0)
     else:
         hi = sum(a.get("severity") == "High" for a in alerts)
         ml = sum(a.get("alert_type") == "ML_ANOMALY" for a in alerts)
-        add("Red flags", 6, DONE, f"{_plural(len(alerts), 'alert')} ({hi} high)"
+        add("Red flags", "10.2", DONE, f"{_plural(len(alerts), 'alert')} ({hi} high)"
             + (f", incl. {ml} ML anomalies" if ml else ""), 1)
 
     # 5 alert review
     if not alerts:
-        add("Alert review", 6, DONE if ran else NOT_STARTED,
+        add("Alert review", "10.2", DONE if ran else NOT_STARTED,
             "No alerts to review" if ran else "Nothing to review yet", 1 if ran else 0)
     else:
         st = Counter(a.get("review_status") or "Open" for a in alerts)
@@ -305,7 +305,7 @@ def workflow_stages(facts: dict) -> list[dict[str, Any]]:
                       and a.get("review_status") not in CLOSED_REVIEWS for a in alerts)
         status = (DONE if closed == len(alerts) else
                   IN_PROGRESS if closed or st["Under review"] else NOT_STARTED)
-        add("Alert review", 6, status,
+        add("Alert review", "10.2", status,
             f"{closed} of {len(alerts)} closed ({st['Cleared']} cleared, "
             f"{st['Escalated']} escalated)" + (f"; {hi_open} high still open" if hi_open
                                                else ""), closed / len(alerts))
@@ -314,19 +314,19 @@ def workflow_stages(facts: dict) -> list[dict[str, Any]]:
     fz = facts.get("fuzzy") or {}
     cand, undecided = int(fz.get("candidates") or 0), int(fz.get("undecided") or 0)
     if not txns:
-        add("Fuzzy matching", 7, NOT_STARTED, "No transactions to match", 0)
+        add("Fuzzy matching", "10.3", NOT_STARTED, "No transactions to match", 0)
     elif not cand:
-        add("Fuzzy matching", 7, DONE, "No candidate pairs at default settings", 1)
+        add("Fuzzy matching", "10.3", DONE, "No candidate pairs at default settings", 1)
     else:
         done = cand - undecided
-        add("Fuzzy matching", 7,
+        add("Fuzzy matching", "10.3",
             DONE if not undecided else IN_PROGRESS if done else NOT_STARTED,
             f"{done} of {_plural(cand, 'candidate pair')} decided "
             f"({int(fz.get('confirmed') or 0)} confirmed)", done / cand)
 
     # 7 sampling
     if not samples:
-        add("Sampling", 4, NOT_STARTED, "No samples yet", 0)
+        add("Sampling", "10.1", NOT_STARTED, "No samples yet", 0)
     else:
         mix = Counter(s.get("sample_type") for s in samples)
         order = sorted(mix, key=lambda t: (SAMPLE_ORDER.get(t, 9), str(t)))
@@ -339,20 +339,20 @@ def workflow_stages(facts: dict) -> list[dict[str, Any]]:
                        f" by {last.get('run_by') or 'system'}")
         stale = sampling_staleness(facts)
         if stale:
-            add("Sampling", 4, ATTENTION, detail + "; " + stale[0], 0.5)
+            add("Sampling", "10.1", ATTENTION, detail + "; " + stale[0], 0.5)
         else:
-            add("Sampling", 4, DONE, detail, 1)
+            add("Sampling", "10.1", DONE, detail, 1)
 
     # 8 testing
     if not samples:
-        add("Testing", 5, NOT_STARTED, "Nothing to test yet", 0)
+        add("Testing", "11", NOT_STARTED, "Nothing to test yet", 0)
     else:
         cats = Counter(coverage_category(s) for s in samples)
         tested = sum(s.get("testing_status") == "Tested" for s in samples)
         n = len(samples)
         status = (DONE if cats[COVERED] == n else
                   IN_PROGRESS if cats[COVERED] or cats[IN_PROGRESS] else NOT_STARTED)
-        add("Testing", 5, status,
+        add("Testing", "11", status,
             f"{cats[COVERED]} of {n} samples covered ({tested} tested, "
             f"{cats[COVERED] - tested} by reusable evidence); "
             f"{cats[IN_PROGRESS]} in progress", cats[COVERED] / n)
@@ -364,12 +364,12 @@ def workflow_stages(facts: dict) -> list[dict[str, Any]]:
         failed = [m for m in ev if not m["accepted"]]
         pct = len(ev) / len(mus)
         if failed:
-            add("MUS evaluation", 4, ATTENTION, f"{len(failed)} of {len(mus)} account(s) "
+            add("MUS evaluation", "10.1", ATTENTION, f"{len(failed)} of {len(mus)} account(s) "
                 f"not accepted (UML above TE)", pct)
         elif len(ev) == len(mus):
-            add("MUS evaluation", 4, DONE, f"All {len(mus)} account(s) accepted", 1)
+            add("MUS evaluation", "10.1", DONE, f"All {len(mus)} account(s) accepted", 1)
         else:
-            add("MUS evaluation", 4, IN_PROGRESS if ev else NOT_STARTED,
+            add("MUS evaluation", "10.1", IN_PROGRESS if ev else NOT_STARTED,
                 f"{len(ev)} of {len(mus)} account(s) evaluated", pct)
     return stages
 
@@ -397,57 +397,57 @@ def open_items(facts: dict, stages: list[dict] | None = None) -> list[dict[str, 
     hi = [a for a in open_alerts if a.get("severity") == "High"]
     if hi:
         add(HIGH, "Red flags", f"{_plural(len(hi), 'high-severity alert')} still open "
-            f"or under review", 6)
+            f"or under review", "10.2")
     mus = mus_results(facts.get("mus_plans") or [], samples)
     for m in mus:
         if m["evaluated"] and not m["accepted"]:
             add(HIGH, "MUS evaluation", f"{m['entity_id']} / {m['account_code']}: upper "
                 f"limit {m['upper_misstatement_limit']:,.0f} exceeds TE {m['te']:,.0f} - "
-                f"extend testing or propose an adjustment", 4)
+                f"extend testing or propose an adjustment", "10.1")
     pos = misstatement_position(facts)
     if pos["pm"] and pos["total"] >= pos["pm"]:
         add(HIGH, "Misstatements", f"Accumulated misstatements {pos['total']:,.0f} exceed "
-            f"PM {pos['pm']:,.0f} - reassess materiality and the audit plan", 2)
+            f"PM {pos['pm']:,.0f} - reassess materiality and the audit plan", "5")
     elif pos["te"] and pos["total"] >= pos["te"]:
         add(MEDIUM, "Misstatements", f"Accumulated misstatements {pos['total']:,.0f} "
             f"exceed TE {pos['te']:,.0f} and approach PM - consider revising the audit "
-            f"plan (ISA 450)", 2)
+            f"plan (CSA 1251)", "5")
 
     pending = [a for a in facts.get("adjustments") or []
                if _blank(a.get("applied_in_version"))]
     stale_scope = scoping_staleness(facts)
     if stale_scope and any(s["stage"] == "Scoping" and s["status"] != NOT_STARTED
                            for s in stages):
-        add(MEDIUM, "Scoping", f"{stale_scope} - re-run scoping", 3)
+        add(MEDIUM, "Scoping", f"{stale_scope} - re-run scoping", "7")
     if pending and any(s["stage"] == "Scoping" and s["status"] != NOT_STARTED
                        for s in stages):
         add(MEDIUM, "Scoping", f"{_plural(len(pending), 'audit adjustment line')} not yet "
-            f"reflected in materiality and scope - run re-scope", 3)
+            f"reflected in materiality and scope - run re-scope", "7")
     for reason in sampling_staleness(facts):
-        add(MEDIUM, "Sampling", f"{reason} - re-run sampling", 4)
+        add(MEDIUM, "Sampling", f"{reason} - re-run sampling", "10.1")
     esc = sum(a.get("review_status") == "Escalated" for a in alerts)
     if esc:
         add(MEDIUM, "Red flags", f"{_plural(esc, 'escalated alert')} need follow-up "
-            f"(adjustment or report to the engagement leader)", 6)
+            f"(adjustment or report to the engagement leader)", "10.2")
     waiting = [m for m in mus if not m["evaluated"]]
     if waiting:
         add(MEDIUM, "MUS evaluation", f"{_plural(len(waiting), 'MUS account')} awaiting "
-            f"audited amounts", 4)
+            f"audited amounts", "10.1")
     undecided = int((facts.get("fuzzy") or {}).get("undecided") or 0)
     if undecided:
         add(MEDIUM, "Fuzzy matching", f"{_plural(undecided, 'candidate pair')} awaiting "
-            f"a reviewer decision", 7)
+            f"a reviewer decision", "10.3")
     cats = Counter(coverage_category(s) for s in samples)
     if cats[NOT_STARTED]:
         add(MEDIUM, "Testing", f"{_plural(cats[NOT_STARTED], 'sample')} with no testing "
-            f"recorded", 5)
+            f"recorded", "11")
     if cats[IN_PROGRESS]:
         add(LOW, "Testing", f"{_plural(cats[IN_PROGRESS], 'sample')} partly tested "
-            f"(assertions still to perform)", 5)
+            f"(assertions still to perform)", "11")
     other = len(open_alerts) - len(hi)
     if other:
         add(LOW, "Red flags", _plural(other, "medium/low-severity alert") + " still open",
-            6)
+            "10.2")
     return sorted(items, key=lambda i: PRIORITY_ORDER[i["priority"]])
 
 

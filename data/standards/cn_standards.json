@@ -1,0 +1,1048 @@
+{
+ "profile": "CN",
+ "profile_name": "中国注册会计师审计准则 + 中国企业会计准则（默认 Jurisdiction Profile）",
+ "reviewed_at": "2026-12-05",
+ "review_note": "名称、修订文号与生效日期于 2026-12-05 依据财政部、中注协公开页面核对；标注 unverified 的条目尚未在官方页面直接确认。系统规则只引用与之相关的准则，不把示例参数描述为准则要求。",
+ "standards": [
+  {
+   "id": "CSA-1101",
+   "name": "中国注册会计师审计准则第1101号——注册会计师的总体目标和审计工作的基本要求",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2022〕36号（2022-12-22，随附修订）",
+   "revision_date": "2022-12-22",
+   "effective_date": "2023-07-01",
+   "applicable_period": "2023-07-01 以后执行的审计业务",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "https://www.cicpa.org.cn/ztzl1/Professional_standards/xxzztx/zyzz/sjzz/",
+   "verified": true,
+   "rules": [
+    "WF-01"
+   ]
+  },
+  {
+   "id": "CSA-1111",
+   "name": "中国注册会计师审计准则第1111号——就审计业务约定条款达成一致意见",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2022〕1号（2022-01-05，随附修订）",
+   "revision_date": "2022-01-05",
+   "effective_date": "2022-01-05",
+   "applicable_period": "发布之日起",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "https://kjs.mof.gov.cn/zhengcefabu/202201/t20220107_3781413.htm",
+   "verified": true,
+   "rules": [
+    "ENG-01"
+   ]
+  },
+  {
+   "id": "CSA-1121",
+   "name": "中国注册会计师审计准则第1121号——对财务报表审计实施的质量管理",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2020〕17号（2020-11-19）",
+   "revision_date": "2020-11-19",
+   "effective_date": "2023-01-01",
+   "applicable_period": "从事证券服务业务的会计师事务所 2023-01-01 起；其他会计师事务所 2024-01-01 起",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "https://www.gov.cn/zhengce/zhengceku/2020-12/09/content_5568446.htm",
+   "verified": true,
+   "rules": [
+    "ENG-01",
+    "WF-02"
+   ]
+  },
+  {
+   "id": "CSA-1131",
+   "name": "中国注册会计师审计准则第1131号——审计工作底稿",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2022〕36号（随附修订）",
+   "revision_date": "2022-12-22",
+   "effective_date": "2023-07-01",
+   "applicable_period": "2023-07-01 以后",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
+   "verified": true,
+   "rules": [
+    "VER-01",
+    "VER-02",
+    "WF-02",
+    "WP-01"
+   ]
+  },
+  {
+   "id": "CSA-1141",
+   "name": "中国注册会计师审计准则第1141号——财务报表审计中与舞弊相关的责任",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2022〕36号（随附修订；实质修订 2019）",
+   "revision_date": "2022-12-22",
+   "effective_date": "2023-07-01",
+   "applicable_period": "2023-07-01 以后",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
+   "verified": true,
+   "rules": [
+    "RF-01",
+    "ML-01"
+   ]
+  },
+  {
+   "id": "CSA-1201",
+   "name": "中国注册会计师审计准则第1201号——计划审计工作",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2022〕36号（随附修订）",
+   "revision_date": "2022-12-22",
+   "effective_date": "2023-07-01",
+   "applicable_period": "2023-07-01 以后",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
+   "verified": true,
+   "rules": [
+    "ENG-01",
+    "INT-01"
+   ]
+  },
+  {
+   "id": "CSA-1211",
+   "name": "中国注册会计师审计准则第1211号——重大错报风险的识别和评估",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2022〕36号（实质修订，原名“通过了解被审计单位及其环境识别和评估重大错报风险”）",
+   "revision_date": "2022-12-22",
+   "effective_date": "2023-07-01",
+   "applicable_period": "2023-07-01 以后",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
+   "verified": true,
+   "rules": [
+    "SCOPE-02"
+   ]
+  },
+  {
+   "id": "CSA-1221",
+   "name": "中国注册会计师审计准则第1221号——计划和执行审计工作时的重要性",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2019〕5号（2019-02-20）",
+   "revision_date": "2019-02-20",
+   "effective_date": "2019-07-01",
+   "applicable_period": "2019-07-01 以后",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "https://kjs.mof.gov.cn/zhengcefabu/201904/t20190409_3217288.htm",
+   "verified": true,
+   "rules": [
+    "MAT-01",
+    "MAT-02",
+    "MAT-03"
+   ]
+  },
+  {
+   "id": "CSA-1231",
+   "name": "中国注册会计师审计准则第1231号——针对评估的重大错报风险采取的应对措施",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2022〕36号（随附修订）",
+   "revision_date": "2022-12-22",
+   "effective_date": "2023-07-01",
+   "applicable_period": "2023-07-01 以后",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
+   "verified": true,
+   "rules": [
+    "SCOPE-02",
+    "SAMP-01"
+   ]
+  },
+  {
+   "id": "CSA-1251",
+   "name": "中国注册会计师审计准则第1251号——评价审计过程中识别出的错报",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2022〕36号（随附修订）",
+   "revision_date": "2022-12-22",
+   "effective_date": "2023-07-01",
+   "applicable_period": "2023-07-01 以后",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
+   "verified": true,
+   "rules": [
+    "MIS-01"
+   ]
+  },
+  {
+   "id": "CSA-1301",
+   "name": "中国注册会计师审计准则第1301号——审计证据",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2022〕36号（随附修订）",
+   "revision_date": "2022-12-22",
+   "effective_date": "2023-07-01",
+   "applicable_period": "2023-07-01 以后",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
+   "verified": true,
+   "rules": [
+    "TB-CHK",
+    "EVR-01",
+    "INT-01"
+   ]
+  },
+  {
+   "id": "CSA-1311",
+   "name": "中国注册会计师审计准则第1311号——对存货、诉讼和索赔、分部信息等特定项目获取审计证据的具体考虑",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2019〕5号（2019-02-20）",
+   "revision_date": "2019-02-20",
+   "effective_date": "2019-07-01",
+   "applicable_period": "2019-07-01 以后",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "https://kjs.mof.gov.cn/zhengcefabu/201904/t20190409_3217288.htm",
+   "verified": true,
+   "rules": []
+  },
+  {
+   "id": "CSA-1312",
+   "name": "中国注册会计师审计准则第1312号——函证",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2010〕21号（2010-11-01）",
+   "revision_date": "2010-11-01",
+   "effective_date": "2012-01-01",
+   "applicable_period": "2012-01-01 以后",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "https://www.cicpa.org.cn/ztzl1/Professional_standards/xxzztx/zyzz/sjzz/",
+   "verified": true,
+   "rules": []
+  },
+  {
+   "id": "CSA-1313",
+   "name": "中国注册会计师审计准则第1313号——分析程序",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2022〕36号（随附修订）",
+   "revision_date": "2022-12-22",
+   "effective_date": "2023-07-01",
+   "applicable_period": "2023-07-01 以后",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
+   "verified": true,
+   "rules": []
+  },
+  {
+   "id": "CSA-1314",
+   "name": "中国注册会计师审计准则第1314号——审计抽样",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2010〕21号（2010-11-01，此后未修订正文）",
+   "revision_date": "2010-11-01",
+   "effective_date": "2012-01-01",
+   "applicable_period": "2012-01-01 以后",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "https://www.cicpa.org.cn/ztzl1/Professional_standards/xxzztx/zyzz/sjzz/",
+   "verified": true,
+   "rules": [
+    "SAMP-01",
+    "SAMP-02"
+   ]
+  },
+  {
+   "id": "CSA-1321",
+   "name": "中国注册会计师审计准则第1321号——会计估计和相关披露的审计",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2022〕36号（实质修订并更名）",
+   "revision_date": "2022-12-22",
+   "effective_date": "2023-07-01",
+   "applicable_period": "2023-07-01 以后",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
+   "verified": true,
+   "rules": []
+  },
+  {
+   "id": "CSA-1323",
+   "name": "中国注册会计师审计准则第1323号——关联方",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2022〕36号（随附修订）",
+   "revision_date": "2022-12-22",
+   "effective_date": "2023-07-01",
+   "applicable_period": "2023-07-01 以后",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
+   "verified": true,
+   "rules": []
+  },
+  {
+   "id": "CSA-1324",
+   "name": "中国注册会计师审计准则第1324号——持续经营",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2022〕36号（随附修订；实质修订 2016）",
+   "revision_date": "2022-12-22",
+   "effective_date": "2023-07-01",
+   "applicable_period": "2023-07-01 以后",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
+   "verified": true,
+   "rules": []
+  },
+  {
+   "id": "CSA-1331",
+   "name": "中国注册会计师审计准则第1331号——首次审计业务涉及的期初余额",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2022〕36号（随附修订）",
+   "revision_date": "2022-12-22",
+   "effective_date": "2023-07-01",
+   "applicable_period": "2023-07-01 以后",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
+   "verified": true,
+   "rules": [
+    "TB-05",
+    "ENG-01"
+   ]
+  },
+  {
+   "id": "CSA-1332",
+   "name": "中国注册会计师审计准则第1332号——期后事项",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2016〕24号（2016-12-23）",
+   "revision_date": "2016-12-23",
+   "effective_date": "2017-01-01",
+   "applicable_period": "A+H 股及 H 股公司 2017-01-01 起；其他被审计单位 2018-01-01 起",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "https://www.cicpa.org.cn/ztzl1/Professional_standards/Professional_guidelines/yifabu/201612/t20161228_60606.html",
+   "verified": true,
+   "rules": []
+  },
+  {
+   "id": "CSA-1341",
+   "name": "中国注册会计师审计准则第1341号——书面声明",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2022〕36号（随附修订）",
+   "revision_date": "2022-12-22",
+   "effective_date": "2023-07-01",
+   "applicable_period": "2023-07-01 以后",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
+   "verified": true,
+   "rules": []
+  },
+  {
+   "id": "CSA-1401",
+   "name": "中国注册会计师审计准则第1401号——对集团财务报表审计的特殊考虑",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "财会〔2022〕36号（随附修订；实质内容为 2019 年修订版）",
+   "revision_date": "2022-12-22",
+   "effective_date": "2023-07-01",
+   "applicable_period": "2023-07-01 以后",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
+   "verified": true,
+   "terms": [
+    "组成部分",
+    "重要组成部分（单个组成部分对集团具有财务重大性，或由于其特定性质或情况可能存在导致集团财务报表发生重大错报的特别风险）",
+    "组成部分注册会计师",
+    "组成部分重要性"
+   ],
+   "rules": [
+    "GRP-01",
+    "GRP-02",
+    "SCOPE-01"
+   ]
+  },
+  {
+   "id": "CSA-1401-ED2024",
+   "name": "中国注册会计师审计准则第1401号——对集团财务报表审计的特殊考虑（征求意见稿）",
+   "kind": "CSA",
+   "jurisdiction": "CN",
+   "revision": "中注协通知，2024-09-29 签发，2024-09-30 发布，意见截止 2024-11-15",
+   "revision_date": "2024-09-30",
+   "effective_date": null,
+   "applicable_period": "未确定（征求意见稿，生效日期空白）",
+   "entity_types": "全部",
+   "status": "Exposure Draft",
+   "source": "https://www.cicpa.org.cn/xxfb/tzgg/202409/t20240930_65062.html",
+   "verified": true,
+   "terms": [
+    "组成部分实际执行的重要性（取代“组成部分重要性”）",
+    "汇总风险",
+    "不再使用“重要组成部分”"
+   ],
+   "rules": [],
+   "note": "仅作参考，系统不得将其作为现行要求"
+  },
+  {
+   "id": "CAS-BASIC",
+   "name": "企业会计准则——基本准则",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "财政部令第76号（2014 修改）",
+   "revision_date": "2014-07-23",
+   "effective_date": "2014-07-23",
+   "applicable_period": "现行",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "https://kjs.mof.gov.cn/",
+   "verified": false,
+   "rules": []
+  },
+  {
+   "id": "CAS-AG-COA",
+   "name": "企业会计准则应用指南——附录 会计科目和主要账务处理",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "财会〔2006〕18号",
+   "revision_date": "2006-10-30",
+   "effective_date": "2007-01-01",
+   "applicable_period": "现行（后续准则新增科目无统一编码）",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "https://kjs.mof.gov.cn/",
+   "verified": false,
+   "rules": [
+    "MAP-01"
+   ]
+  },
+  {
+   "id": "CAS-1",
+   "name": "企业会计准则第1号——存货",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "财会〔2006〕3号",
+   "revision_date": "2006-02-15",
+   "effective_date": "2007-01-01",
+   "applicable_period": "现行",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "https://www.casc.org.cn/2006/0215/203844.shtml",
+   "verified": true,
+   "rules": [
+    "MAP-02"
+   ]
+  },
+  {
+   "id": "CAS-2",
+   "name": "企业会计准则第2号——长期股权投资",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "财会〔2014〕14号",
+   "revision_date": "2014-03-13",
+   "effective_date": "2014-07-01",
+   "applicable_period": "现行",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "https://www.mof.gov.cn/",
+   "verified": true,
+   "rules": []
+  },
+  {
+   "id": "CAS-4",
+   "name": "企业会计准则第4号——固定资产",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "财会〔2006〕3号",
+   "revision_date": "2006-02-15",
+   "effective_date": "2007-01-01",
+   "applicable_period": "现行",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "https://www.mof.gov.cn/",
+   "verified": true,
+   "rules": [
+    "MAP-02"
+   ]
+  },
+  {
+   "id": "CAS-6",
+   "name": "企业会计准则第6号——无形资产",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "2006 年版（未发现修订）",
+   "revision_date": "2006-02-15",
+   "effective_date": "2007-01-01",
+   "applicable_period": "现行",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "https://kjs.mof.gov.cn/",
+   "verified": false,
+   "rules": [
+    "MAP-02"
+   ]
+  },
+  {
+   "id": "CAS-8",
+   "name": "企业会计准则第8号——资产减值",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "财会〔2006〕3号",
+   "revision_date": "2006-02-15",
+   "effective_date": "2007-01-01",
+   "applicable_period": "现行",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "https://www.mof.gov.cn/",
+   "verified": true,
+   "rules": [
+    "MAP-02"
+   ]
+  },
+  {
+   "id": "CAS-9",
+   "name": "企业会计准则第9号——职工薪酬",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "财会〔2014〕8号",
+   "revision_date": "2014-01-27",
+   "effective_date": "2014-07-01",
+   "applicable_period": "现行",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "https://www.mof.gov.cn/",
+   "verified": true,
+   "rules": []
+  },
+  {
+   "id": "CAS-14",
+   "name": "企业会计准则第14号——收入",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "财会〔2017〕22号",
+   "revision_date": "2017-07-05",
+   "effective_date": "2018-01-01",
+   "applicable_period": "境内外同时上市及境外上市企业 2018；其他境内上市企业 2020；非上市企业 2021",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "http://m.mof.gov.cn/zcfb/201707/t20170719_2653110.htm",
+   "verified": true,
+   "rules": [
+    "MAP-03"
+   ]
+  },
+  {
+   "id": "CAS-16",
+   "name": "企业会计准则第16号——政府补助",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "财会〔2017〕15号",
+   "revision_date": "2017-05-10",
+   "effective_date": "2017-06-12",
+   "applicable_period": "现行",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "https://www.mof.gov.cn/",
+   "verified": true,
+   "rules": []
+  },
+  {
+   "id": "CAS-18",
+   "name": "企业会计准则第18号——所得税",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "2006 年版（未发现修订）",
+   "revision_date": "2006-02-15",
+   "effective_date": "2007-01-01",
+   "applicable_period": "现行",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "https://kjs.mof.gov.cn/",
+   "verified": false,
+   "rules": []
+  },
+  {
+   "id": "CAS-19",
+   "name": "企业会计准则第19号——外币折算",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "财会〔2006〕3号",
+   "revision_date": "2006-02-15",
+   "effective_date": "2007-01-01",
+   "applicable_period": "现行",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "https://www.mof.gov.cn/",
+   "verified": true,
+   "rules": [
+    "GRP-03"
+   ]
+  },
+  {
+   "id": "CAS-21",
+   "name": "企业会计准则第21号——租赁",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "财会〔2018〕35号",
+   "revision_date": "2018-12-07",
+   "effective_date": "2019-01-01",
+   "applicable_period": "境外上市等企业 2019；其他企业 2021",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "https://www.mof.gov.cn/zcsjtsgb/gfxwj/201812/t20181207_3583635.htm",
+   "verified": true,
+   "rules": [
+    "MAP-03"
+   ]
+  },
+  {
+   "id": "CAS-22",
+   "name": "企业会计准则第22号——金融工具确认和计量",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "财会〔2017〕7号",
+   "revision_date": "2017-03-31",
+   "effective_date": "2018-01-01",
+   "applicable_period": "分阶段 2018 / 2019 / 2021",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "https://kjs.mof.gov.cn/",
+   "verified": true,
+   "rules": [
+    "MAP-03"
+   ]
+  },
+  {
+   "id": "CAS-28",
+   "name": "企业会计准则第28号——会计政策、会计估计变更和差错更正",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "2006 年版",
+   "revision_date": "2006-02-15",
+   "effective_date": "2007-01-01",
+   "applicable_period": "现行",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "https://kjs.mof.gov.cn/",
+   "verified": false,
+   "rules": []
+  },
+  {
+   "id": "CAS-30-2014",
+   "name": "企业会计准则第30号——财务报表列报（2014 年修订）",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "财会〔2014〕7号",
+   "revision_date": "2014-01-26",
+   "effective_date": "2014-07-01",
+   "applicable_period": "尚未执行 2026 年修订版的企业继续适用",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "https://kjs.mof.gov.cn/",
+   "verified": false,
+   "rules": [
+    "MAP-02",
+    "MAP-03"
+   ]
+  },
+  {
+   "id": "CAS-30-2026",
+   "name": "企业会计准则第30号——财务报表列报（2026 年修订）",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "财会〔2026〕11号（2026-07-24 签发，2026-08-05 发布）",
+   "revision_date": "2026-07-24",
+   "effective_date": "2027-01-01",
+   "effective_by_entity": {
+    "境内外同时上市企业": "2027-01-01",
+    "境外上市企业（采用国际财务报告准则或企业会计准则）": "2027-01-01",
+    "A股上市公司": "2029-01-01",
+    "其他执行企业会计准则的企业": "2030-01-01"
+   },
+   "applicable_period": "按企业类型分阶段：2027 / 2029 / 2030，允许提前执行；新报表格式截至核对日尚未发布",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Issued but Not Yet Effective",
+   "source": "https://kjs.mof.gov.cn/zhengcefabu/202608/t20260805_3994927.htm",
+   "verified": true,
+   "rules": [],
+   "note": "系统暂不支持新版利润表分类（经营/投资/筹资及经营利润等小计），待财政部发布新报表格式后另建 format_version"
+  },
+  {
+   "id": "CAS-FMT-2019",
+   "name": "一般企业财务报表格式（财会〔2019〕6号，附件2：已执行新金融工具、新收入和新租赁准则的企业）",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "财会〔2019〕6号（2019-04-30）；数据资源子项目见财会〔2023〕11号",
+   "revision_date": "2019-04-30",
+   "effective_date": null,
+   "applicable_period": "2019 年度中期财务报表及以后期间；执行 2026 年修订版第30号准则前继续适用",
+   "entity_types": "一般企业（非金融）",
+   "status": "Effective",
+   "source": "https://www.mof.gov.cn/gkml/caizhengwengao/wg201901/wg201905/201909/t20190912_3385305.htm",
+   "verified": true,
+   "rules": [
+    "MAP-02",
+    "MAP-03"
+   ]
+  },
+  {
+   "id": "CAS-31",
+   "name": "企业会计准则第31号——现金流量表",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "财会〔2006〕3号",
+   "revision_date": "2006-02-15",
+   "effective_date": "2007-01-01",
+   "applicable_period": "现行",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "https://www.mof.gov.cn/",
+   "verified": true,
+   "rules": []
+  },
+  {
+   "id": "CAS-33",
+   "name": "企业会计准则第33号——合并财务报表",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "财会〔2014〕10号",
+   "revision_date": "2014-02-17",
+   "effective_date": "2014-07-01",
+   "applicable_period": "现行",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "https://kjs.mof.gov.cn/zhengcefabu/201402/t20140220_1045206.htm",
+   "verified": true,
+   "rules": [
+    "GRP-01",
+    "GRP-02",
+    "GRP-03"
+   ]
+  },
+  {
+   "id": "CAS-36",
+   "name": "企业会计准则第36号——关联方披露",
+   "kind": "CAS",
+   "jurisdiction": "CN",
+   "revision": "2006 年版（未发现修订）",
+   "revision_date": "2006-02-15",
+   "effective_date": "2007-01-01",
+   "applicable_period": "现行",
+   "entity_types": "执行企业会计准则的企业",
+   "status": "Effective",
+   "source": "https://kjs.mof.gov.cn/",
+   "verified": false,
+   "rules": []
+  }
+ ],
+ "rules": [
+  {
+   "id": "WF-01",
+   "name": "逻辑工作流程（非线性）",
+   "module": "全部",
+   "kind": "系统设计",
+   "basis": "系统设计",
+   "description": "各模块可随新信息反复更新，不强制顺序完成",
+   "tests": []
+  },
+  {
+   "id": "WF-02",
+   "name": "操作记录及复核记录",
+   "module": "全部",
+   "kind": "系统设计",
+   "basis": "准则要求的系统支持",
+   "description": "review_logs 记录状态变化、执行人、时间与理由",
+   "tests": [
+    "tests/test_alert_review.py",
+    "tests/test_intake.py::test_mapping_confirmation_is_logged"
+   ]
+  },
+  {
+   "id": "ENG-01",
+   "name": "审计项目初始化",
+   "module": "1 客户资料接收",
+   "kind": "记录",
+   "basis": "准则要求的系统支持",
+   "description": "录入客户、期间、币种、企业类型、审计类型、首次/连续审计、承接与独立性状态；不生成任何结论",
+   "tests": [
+    "tests/test_intake.py::test_engagement_setup_saves_profile"
+   ]
+  },
+  {
+   "id": "INT-01",
+   "name": "客户原始资料接收",
+   "module": "1 客户资料接收",
+   "kind": "数据处理",
+   "basis": "实务做法",
+   "description": "保存原始文件及哈希；资料不完整时允许开始工作并标识缺失资料",
+   "tests": [
+    "tests/test_ingest.py",
+    "tests/test_intake.py::test_missing_data_is_listed"
+   ]
+  },
+  {
+   "id": "TB-CHK",
+   "name": "科目余额表勾稽检查 TB-01 至 TB-14",
+   "module": "2 数据校验及科目映射",
+   "kind": "技术检查",
+   "basis": "实务做法",
+   "description": "借贷平衡、余额勾稽、上下级、期初与上期期末、单位、币种、期间、实体；通过仅表示勾稽一致，不代表数据真实完整",
+   "tests": [
+    "tests/test_tb_checks.py"
+   ]
+  },
+  {
+   "id": "TB-05",
+   "name": "上期期末与本期期初一致",
+   "module": "2 数据校验及科目映射",
+   "kind": "技术检查",
+   "basis": "实务做法",
+   "description": "与首次审计期初余额相关的数据核对，不替代第1331号准则要求的审计程序",
+   "tests": [
+    "tests/test_tb_checks.py::test_prior_year_closing_vs_opening"
+   ]
+  },
+  {
+   "id": "MAP-01",
+   "name": "会计科目映射建议",
+   "module": "2 数据校验及科目映射",
+   "kind": "智能建议 + 人工确认",
+   "basis": "系统设计",
+   "description": "编码、名称、同义词、标准化名称、模糊匹配、历史及跨公司映射；系统只建议，确认由审计人员完成",
+   "tests": [
+    "tests/test_coa_mapping.py"
+   ]
+  },
+  {
+   "id": "MAP-02",
+   "name": "报表项目映射",
+   "module": "2 数据校验及科目映射",
+   "kind": "确定性计算",
+   "basis": "会计准则列报要求的系统支持",
+   "description": "客户科目 → 参考科目 → 报表项目；按一级科目汇总、子科目单独列示、抵减科目、未结转损益并入未分配利润",
+   "tests": [
+    "tests/test_fs_mapping.py"
+   ]
+  },
+  {
+   "id": "MAP-03",
+   "name": "重分类及待确认事项",
+   "module": "2 数据校验及科目映射",
+   "kind": "确定性计算 + 人工确认",
+   "basis": "实务做法",
+   "description": "往来科目明细反向余额重分类；缺少明细时标记待确认；长期借款等一年内到期部分标记待确认",
+   "tests": [
+    "tests/test_fs_mapping.py::test_opposite_balances_are_reclassified_from_detail"
+   ]
+  },
+  {
+   "id": "VER-01",
+   "name": "数据版本",
+   "module": "2 数据校验及科目映射",
+   "kind": "可追溯性",
+   "basis": "系统设计",
+   "description": "每次导入形成新版本，旧版本保留；行级保存原始文件、工作表、行号",
+   "tests": [
+    "tests/test_intake.py::test_new_version_keeps_old_and_reports_impact"
+   ]
+  },
+  {
+   "id": "VER-02",
+   "name": "数据更新影响分析",
+   "module": "2 数据校验及科目映射 / 0 项目概览",
+   "kind": "确定性计算",
+   "basis": "系统设计",
+   "description": "新旧版本差异（新增/删除/改名/金额变化），以及对重要性基准和范围确定的影响",
+   "tests": [
+    "tests/test_tb_versions.py",
+    "tests/test_intake.py::test_new_version_keeps_old_and_reports_impact"
+   ]
+  },
+  {
+   "id": "GRP-01",
+   "name": "法律实体、合并范围、审计组成部分、业务板块分开记录",
+   "module": "1 客户资料接收 / 3 集团财务数据",
+   "kind": "数据模型",
+   "basis": "准则要求的系统支持",
+   "description": "不按持股比例自动决定合并范围；组成部分由审计人员确定",
+   "tests": [
+    "tests/test_group_structure.py"
+   ]
+  },
+  {
+   "id": "GRP-02",
+   "name": "集团财务数据汇总（抵销前）",
+   "module": "3 集团财务数据",
+   "kind": "确定性计算",
+   "basis": "系统设计",
+   "description": "按法律实体/组成部分/业务板块汇总；明确标识为抵销前汇总，不称为合并报表",
+   "tests": [
+    "tests/test_group_structure.py::test_aggregation_is_labelled_pre_elimination"
+   ]
+  },
+  {
+   "id": "GRP-03",
+   "name": "外币报表未折算提示",
+   "module": "3 集团财务数据",
+   "kind": "数据检查",
+   "basis": "实务做法",
+   "description": "记账本位币非人民币且未提供折算数据时，汇总结果标识为不完整",
+   "tests": [
+    "tests/test_group_structure.py::test_foreign_currency_entity_is_flagged"
+   ]
+  },
+  {
+   "id": "MAT-01",
+   "name": "重要性计算",
+   "module": "5 重要性水平",
+   "kind": "确定性计算",
+   "basis": "示例参数（事务所政策）",
+   "description": "基准 × 百分比 × 调整系数；百分比为用户参数（示例值，非准则规定）",
+   "tests": [
+    "tests/test_materiality.py"
+   ]
+  },
+  {
+   "id": "MAT-02",
+   "name": "候选基准",
+   "module": "5 重要性水平",
+   "kind": "确定性计算",
+   "basis": "实务做法",
+   "description": "由报表项目映射结果计算利润总额、营业收入、资产总额、净资产、营业成本及期间费用，并记录来源",
+   "tests": [
+    "tests/test_intake.py::test_scoping_bridge_and_benchmarks"
+   ]
+  },
+  {
+   "id": "MAT-03",
+   "name": "重要性版本",
+   "module": "5 重要性水平",
+   "kind": "可追溯性",
+   "basis": "准则要求的系统支持",
+   "description": "保留历史版本、修改原因及激活记录",
+   "tests": [
+    "tests/test_materiality_compare.py"
+   ]
+  },
+  {
+   "id": "SCOPE-01",
+   "name": "组成部分范围建议（现有引擎，待按第1401号重构）",
+   "module": "7 集团审计范围",
+   "kind": "建议",
+   "basis": "示例参数（事务所政策）",
+   "description": "现有阈值 15%/5% 为示例参数，不是第1401号的规定；P1 将改为重要组成部分（财务重大性/特别风险）两个维度",
+   "tests": [
+    "tests/test_component_scoping.py"
+   ]
+  },
+  {
+   "id": "SCOPE-02",
+   "name": "科目测试范围建议",
+   "module": "7 集团审计范围",
+   "kind": "建议",
+   "basis": "示例参数（事务所政策）",
+   "description": "按实际执行的重要性、明显微小错报临界值及审计人员录入的风险等级给出建议",
+   "tests": [
+    "tests/test_account_scoping.py"
+   ]
+  },
+  {
+   "id": "SAMP-01",
+   "name": "目标选样 + 非统计抽样",
+   "module": "10 审计抽样及异常分析",
+   "kind": "确定性计算",
+   "basis": "实务做法",
+   "description": "可重复（固定随机种子）；P1 将区分选取特定项目与审计抽样",
+   "tests": [
+    "tests/test_sampling.py"
+   ]
+  },
+  {
+   "id": "SAMP-02",
+   "name": "货币单元抽样",
+   "module": "10 审计抽样及异常分析",
+   "kind": "确定性计算",
+   "basis": "实务做法",
+   "description": "样本量、系统选样、推断错报上限",
+   "tests": [
+    "tests/test_mus.py"
+   ]
+  },
+  {
+   "id": "RF-01",
+   "name": "异常交易规则",
+   "module": "10 审计抽样及异常分析",
+   "kind": "提示",
+   "basis": "实务做法",
+   "description": "异常提示不等于确认舞弊或错报，需审计人员处理",
+   "tests": [
+    "tests/test_red_flags.py"
+   ]
+  },
+  {
+   "id": "ML-01",
+   "name": "异常排序模型（Isolation Forest）",
+   "module": "10 审计抽样及异常分析",
+   "kind": "提示",
+   "basis": "系统设计",
+   "description": "可解释、固定随机种子，作为提示而非结论",
+   "tests": [
+    "tests/test_anomaly.py"
+   ]
+  },
+  {
+   "id": "EVR-01",
+   "name": "证据复用（按认定）",
+   "module": "11 审计证据及复用",
+   "kind": "建议",
+   "basis": "实务做法",
+   "description": "按认定覆盖判断可复用程度；P2 扩展为证据-交易-认定-程序模型",
+   "tests": [
+    "tests/test_evidence_reuse.py"
+   ]
+  },
+  {
+   "id": "MIS-01",
+   "name": "审计调整及错报累计",
+   "module": "7 / 0",
+   "kind": "记录 + 计算",
+   "basis": "准则要求的系统支持",
+   "description": "审计调整单独保存，不覆盖客户原始余额；P1 扩展为完整错报管理",
+   "tests": [
+    "tests/test_rescope.py"
+   ]
+  },
+  {
+   "id": "WP-01",
+   "name": "底稿导出",
+   "module": "13 审计底稿及导出",
+   "kind": "导出",
+   "basis": "准则要求的系统支持",
+   "description": "Excel 底稿含签字栏；不自动生成审计结论",
+   "tests": [
+    "tests/test_workpaper.py"
+   ]
+  }
+ ],
+ "basis_note": "basis 说明规则的依据类型：准则要求的系统支持 = 系统帮助记录或执行准则要求的工作，但不替代审计人员判断；会计准则列报要求的系统支持 = 依据财务报表格式文件；实务做法 = 常见审计实务，非准则直接规定；示例参数（事务所政策）= 数值由事务所或项目组设定；系统设计 = 产品设计选择。"
+}

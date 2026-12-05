@@ -1,4 +1,4 @@
-# AuditScope - Feature List (V1 / V2 / V3)
+# AuditScope - Feature List (V1 / V2 / V3 / V4)
 
 Delivered as three product iterations rather than one big system.
 
@@ -70,6 +70,58 @@ Plotly/Power BI . Docker . Render/Railway/AWS`
 
 > Recommendation: get the V1 Streamlit version solid first, then upgrade
 > incrementally - don't jump to the production architecture up front.
+
+---
+
+## Version 4 - PRC group audit (CSA / CAS), in phases
+Goal: start from the client's own trial balances, as a PRC CPA team receives
+them, instead of CSVs prepared in the database's shape. Review, mapping to the
+standards and the full done / not-done list: [`CN_REFACTOR_REVIEW.md`](CN_REFACTOR_REVIEW.md).
+
+### P0 - core financial data processing (V4.0, done)
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | Engagement created without any CSV; profile (entity type, listing, first / recurring, acceptance, independence) | 1 | done |
+| 2 | Original files kept with SHA-256; duplicate uploads reported; missing-document list | 1 | done |
+| 3 | xlsx / xls / csv (GBK), multi-row Chinese headers, merged cells, hidden rows, formulas | 1 | done |
+| 4 | 20 fields recognised with confidence; manual field mapping | 1 | done |
+| 5 | Units (元 - 亿元), debit/credit directions (two columns, direction column, signed column) | 1 | done |
+| 6 | Multi-level accounts without double counting | 1-2 | done |
+| 7 | Standardised trial balance traceable to file / sheet / row | 1-2 | done |
+| 8 | Checks TB-01..TB-14 with five statuses; follow-ups | 2 | done |
+| 9 | Mapping to the CAS chart of accounts: suggestions only, auditor confirms | 2 | done |
+| 10 | Statement-line mapping (财会〔2019〕6号), reclassification of opposite balances, R&D presentation | 2 | done |
+| 11 | Group structure; no 50% rule; legal entities separate from audit components | 1 | done |
+| 12 | Pre-elimination aggregate by entity / component / segment; FX not translated flagged | 3 | done |
+| 13 | Data versions, version diff, impact on materiality / scope / samples | 2 | done |
+| 14 | Materiality benchmark from the trial balances, with its source | 5 | done |
+| 15 | Scoping inputs written from the trial balances | 3 -> 7 | done |
+| 16 | Standards registry (CN profile) with rule basis and tests | 14 | done |
+| 17 | 华辰科技集团 demo: 12 client files, 22 planted issues, each with an expected result and a test | 1 | done |
+| 18 | 14-module CSA workflow navigation; zh / en, default zh | all | done |
+| 19 | Working paper: data versions, TB checks, mappings, aggregate sheets | 13 | done |
+
+### P1 - core group audit work (not started)
+
+| # | Feature |
+|---|---|
+| 1 | Module 4 preliminary analytical review |
+| 2 | Module 6 risk of material misstatement assessment |
+| 3 | Module 7 rebuilt on CSA 1401 significant components (financial significance / significant risk); 15% / 5% kept only as example parameters |
+| 4 | Module 8 PBC request list by cycle |
+| 5 | Module 9 journal (序时账) import and completeness against the trial balance (X-02) |
+| 6 | Cross-document checks X-01, X-03..X-05 (statements, account schedules, intercompany, FX) |
+| 7 | Sampling: specific items vs audit sampling (CSA 1314) |
+| 8 | Module 12 misstatement management (corrected / uncorrected, CSA 1251) |
+| 9 | Foreign-currency translation of entity statements |
+| 10 | Chinese text for the bodies of the V3 pages (5, 7, 9-11, 13) and the sign-in page |
+
+### P2 - advanced (not started)
+Cross-account and cross-file matching; evidence-transaction-assertion-procedure
+model; consolidation eliminations; advanced misstatement evaluation; full
+working-paper set; preparer / reviewer workflow; finer permissions; the 2026
+CAS 30 statement formats once the Ministry of Finance issues them.
 
 ---
 

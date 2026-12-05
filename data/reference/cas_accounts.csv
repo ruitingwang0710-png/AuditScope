@@ -1,0 +1,104 @@
+code,name,category,normal_side,fs_line,contra,needs_detail,synonyms,source,note
+1001,库存现金,资产,借,货币资金,0,0,现金;Cash on hand;Petty cash;Cash,应用指南附录,
+1002,银行存款,资产,借,货币资金,0,0,Cash at bank;Bank deposits;Bank balances;Bank;银行,应用指南附录,
+1012,其他货币资金,资产,借,货币资金,0,0,Other monetary funds;Other cash and cash equivalents;保证金存款,应用指南附录,
+1101,交易性金融资产,资产,借,交易性金融资产,0,0,Trading financial assets;Financial assets held for trading;短期投资,应用指南附录,
+1121,应收票据,资产,借,应收票据,0,1,Notes receivable;Bills receivable,应用指南附录,按业务模式可能列示为应收款项融资，需结合票据明细确认
+1122,应收账款,资产,借,应收账款,0,1,Accounts receivable;Trade receivables;AR,应用指南附录,明细中的贷方余额可能需重分类至合同负债或预收款项
+1123,预付账款,资产,借,预付款项,0,1,预付款项;Prepayments;Advances to suppliers,应用指南附录,明细中的贷方余额可能需重分类至应付账款
+1131,应收股利,资产,借,其他应收款,0,0,Dividends receivable,应用指南附录,
+1132,应收利息,资产,借,其他应收款,0,0,Interest receivable,应用指南附录,
+1221,其他应收款,资产,借,其他应收款,0,1,Other receivables,应用指南附录,明细中的贷方余额可能需重分类至其他应付款
+1231,坏账准备,资产,贷,应收账款,1,1,Allowance for doubtful accounts;Bad debt provision;Provision for bad debts;Allowance for credit losses,应用指南附录,需按对应的应收项目拆分
+1401,材料采购,资产,借,存货,0,0,Materials procurement,应用指南附录,
+1402,在途物资,资产,借,存货,0,0,Goods in transit;Materials in transit,应用指南附录,
+1403,原材料,资产,借,存货,0,0,Raw materials,应用指南附录,
+1404,材料成本差异,资产,借,存货,0,0,Material cost variance,应用指南附录,
+1405,库存商品,资产,借,存货,0,0,产成品;Finished goods;Merchandise inventory;Inventory;Inventories,应用指南附录,
+1406,发出商品,资产,借,存货,0,0,Goods shipped;Goods delivered not invoiced,应用指南附录,
+1407,商品进销差价,资产,贷,存货,1,0,Merchandise price difference,应用指南附录,
+1408,委托加工物资,资产,借,存货,0,0,Materials for consigned processing,应用指南附录,
+1411,周转材料,资产,借,存货,0,0,低值易耗品;包装物;Revolving materials;Low-value consumables,应用指南附录,
+1471,存货跌价准备,资产,贷,存货,1,0,Inventory provision;Provision for inventory;Inventory impairment;Inventory write-down,应用指南附录,
+1501,持有至到期投资,资产,借,债权投资,0,1,Held-to-maturity investments,应用指南附录,原金融工具准则科目，需按现行金融工具准则重新分类
+1503,可供出售金融资产,资产,借,其他权益工具投资,0,1,Available-for-sale financial assets,应用指南附录,原金融工具准则科目，需按现行金融工具准则重新分类
+1511,长期股权投资,资产,借,长期股权投资,0,0,Long-term equity investments;Investments in subsidiaries;Investment in subsidiaries,应用指南附录,
+1512,长期股权投资减值准备,资产,贷,长期股权投资,1,0,Impairment of long-term equity investments,应用指南附录,
+1521,投资性房地产,资产,借,投资性房地产,0,0,Investment property;Investment properties,应用指南附录,
+1531,长期应收款,资产,借,长期应收款,0,1,Long-term receivables,应用指南附录,一年内到期部分需重分类至一年内到期的非流动资产
+1532,未实现融资收益,资产,贷,长期应收款,1,0,Unrealised financing income,应用指南附录,
+1601,固定资产,资产,借,固定资产,0,0,Fixed assets;PP&E;Property plant and equipment;Property and equipment,应用指南附录,
+1602,累计折旧,资产,贷,固定资产,1,0,Accumulated depreciation,应用指南附录,
+1603,固定资产减值准备,资产,贷,固定资产,1,0,Impairment of fixed assets,应用指南附录,
+1604,在建工程,资产,借,在建工程,0,0,Construction in progress;CIP,应用指南附录,
+1605,工程物资,资产,借,在建工程,0,0,Construction materials,应用指南附录,
+1606,固定资产清理,资产,借,固定资产,0,0,Disposal of fixed assets,应用指南附录,
+1701,无形资产,资产,借,无形资产,0,0,Intangible assets;Software;Land use rights,应用指南附录,
+1702,累计摊销,资产,贷,无形资产,1,0,Accumulated amortisation;Accumulated amortization,应用指南附录,
+1703,无形资产减值准备,资产,贷,无形资产,1,0,Impairment of intangible assets,应用指南附录,
+1711,商誉,资产,借,商誉,0,0,Goodwill,应用指南附录,
+1801,长期待摊费用,资产,借,长期待摊费用,0,0,Long-term prepaid expenses;Long-term deferred expenses,应用指南附录,
+1811,递延所得税资产,资产,借,递延所得税资产,0,0,Deferred tax assets;DTA,应用指南附录,
+1901,待处理财产损溢,资产,借,其他流动资产,0,1,Unsettled property gains and losses,应用指南附录,期末通常应处理完毕，余额需确认
+2001,短期借款,负债,贷,短期借款,0,0,Short-term borrowings;Short-term loans;Bank loans,应用指南附录,
+2101,交易性金融负债,负债,贷,交易性金融负债,0,0,Trading financial liabilities,应用指南附录,
+2201,应付票据,负债,贷,应付票据,0,0,Notes payable;Bills payable,应用指南附录,
+2202,应付账款,负债,贷,应付账款,0,1,Accounts payable;Trade payables;AP,应用指南附录,明细中的借方余额可能需重分类至预付款项
+2203,预收账款,负债,贷,预收款项,0,1,预收款项;Advances from customers;Receipts in advance,应用指南附录,执行现行收入准则后可能属于合同负债
+2211,应付职工薪酬,负债,贷,应付职工薪酬,0,0,应付工资;应付福利费;Employee benefits payable;Salaries payable;Accrued payroll;Payroll payable,应用指南附录,
+2221,应交税费,负债,贷,应交税费,0,1,应交税金;Taxes payable;Tax payable;Taxes and surcharges payable,应用指南附录,借方余额（如留抵进项税额）可能需重分类至其他流动资产
+2231,应付利息,负债,贷,其他应付款,0,0,Interest payable,应用指南附录,
+2232,应付股利,负债,贷,其他应付款,0,0,Dividends payable,应用指南附录,
+2241,其他应付款,负债,贷,其他应付款,0,1,Other payables;Accrued liabilities;Accruals;Accrued expenses,应用指南附录,明细中的借方余额可能需重分类至其他应收款
+2401,递延收益,负债,贷,递延收益,0,0,Deferred income,应用指南附录,
+2501,长期借款,负债,贷,长期借款,0,1,Long-term borrowings;Long-term loans,应用指南附录,一年内到期部分需重分类至一年内到期的非流动负债
+2502,应付债券,负债,贷,应付债券,0,1,Bonds payable,应用指南附录,一年内到期部分需重分类至一年内到期的非流动负债
+2701,长期应付款,负债,贷,长期应付款,0,1,Long-term payables,应用指南附录,一年内到期部分需重分类至一年内到期的非流动负债
+2702,未确认融资费用,负债,借,长期应付款,1,0,Unrecognised financing charges,应用指南附录,
+2711,专项应付款,负债,贷,长期应付款,0,0,Special payables,应用指南附录,
+2801,预计负债,负债,贷,预计负债,0,0,Provisions;Estimated liabilities,应用指南附录,
+2901,递延所得税负债,负债,贷,递延所得税负债,0,0,Deferred tax liabilities;DTL,应用指南附录,
+4001,实收资本,所有者权益,贷,实收资本（或股本）,0,0,股本;Paid-in capital;Share capital;Registered capital,应用指南附录,
+4002,资本公积,所有者权益,贷,资本公积,0,0,Capital reserve;Capital surplus;Additional paid-in capital,应用指南附录,
+4101,盈余公积,所有者权益,贷,盈余公积,0,0,Surplus reserve;Statutory surplus reserve,应用指南附录,
+4103,本年利润,所有者权益,贷,未分配利润,0,0,Current year profit;Profit for the year,应用指南附录,
+4104,利润分配,所有者权益,贷,未分配利润,0,0,未分配利润;Profit distribution;Retained earnings;Undistributed profits,应用指南附录,
+4201,库存股,所有者权益,借,减：库存股,0,0,Treasury shares;Treasury stock,应用指南附录,
+5001,生产成本,成本,借,存货,0,0,基本生产成本;Production cost;Work in progress;WIP,应用指南附录,
+5101,制造费用,成本,借,存货,0,0,Manufacturing overhead;Production overhead,应用指南附录,期末通常已分配，余额需确认
+5201,劳务成本,成本,借,存货,0,1,Service costs,应用指南附录,执行现行收入准则后可能属于合同履约成本
+5301,研发支出,成本,借,开发支出,0,1,R&D expenditure;Development expenditure,应用指南附录,仅资本化支出列示为开发支出；费用化支出期末应转入当期损益
+6001,主营业务收入,损益,贷,营业收入,0,0,产品销售收入;商品销售收入;销售收入;营业收入;Revenue from main operations;Sales revenue;Revenue;Sales,应用指南附录,
+6051,其他业务收入,损益,贷,营业收入,0,0,Other operating revenue;Other business income;Other revenue,应用指南附录,
+6101,公允价值变动损益,损益,贷,公允价值变动收益,0,0,Gains or losses from changes in fair value;Fair value gains,应用指南附录,
+6111,投资收益,损益,贷,投资收益,0,0,Investment income;Investment gains,应用指南附录,
+6301,营业外收入,损益,贷,营业外收入,0,0,Non-operating income,应用指南附录,
+6401,主营业务成本,损益,借,营业成本,0,0,产品销售成本;商品销售成本;销售成本;营业成本;Cost of main operations;Cost of sales;COGS;Cost of revenue,应用指南附录,
+6402,其他业务成本,损益,借,营业成本,0,0,Other operating costs;Other business costs,应用指南附录,
+6403,税金及附加,损益,借,税金及附加,0,0,营业税金及附加;Taxes and surcharges;Business tax and surcharges,应用指南附录,
+6601,销售费用,损益,借,销售费用,0,0,营业费用;Selling expenses;Selling and distribution expenses;Distribution costs,应用指南附录,
+6602,管理费用,损益,借,管理费用,0,1,General and administrative expenses;Administrative expenses;G&A,应用指南附录,研发费用明细应列示于研发费用项目
+6603,财务费用,损益,借,财务费用,0,0,Finance costs;Financial expenses;Interest expense,应用指南附录,
+6701,资产减值损失,损益,借,资产减值损失,0,0,Asset impairment losses;Impairment losses,应用指南附录,
+6711,营业外支出,损益,借,营业外支出,0,0,Non-operating expenses,应用指南附录,
+6801,所得税费用,损益,借,所得税费用,0,0,Income tax expense;Income taxes;Tax expense,应用指南附录,
+6901,以前年度损益调整,损益,借,未分配利润,0,1,Prior year adjustments,应用指南附录,不列入当期利润表，期末转入利润分配
+,应收款项融资,资产,借,应收款项融资,0,0,Receivables financing,现行准则常用科目,无统一科目编码
+,合同资产,资产,借,合同资产,0,1,Contract assets,现行准则常用科目,按流动性分别列示
+,合同履约成本,资产,借,存货,0,1,Contract fulfilment costs;Contract fulfillment costs,现行准则常用科目,按流动性列示于存货或其他非流动资产
+,合同取得成本,资产,借,其他流动资产,0,1,Contract acquisition costs;Costs to obtain a contract,现行准则常用科目,按流动性列示
+,债权投资,资产,借,债权投资,0,1,Debt investments,现行准则常用科目,一年内到期部分需重分类
+,其他债权投资,资产,借,其他债权投资,0,1,Other debt investments,现行准则常用科目,一年内到期部分需重分类
+,其他权益工具投资,资产,借,其他权益工具投资,0,0,Investments in other equity instruments;Other equity instrument investments,现行准则常用科目,
+,使用权资产,资产,借,使用权资产,0,0,Right-of-use assets;ROU assets,现行准则常用科目,
+,使用权资产累计折旧,资产,贷,使用权资产,1,0,Accumulated depreciation of right-of-use assets,现行准则常用科目,
+,开发支出,资产,借,开发支出,0,0,Development costs;Capitalised development costs,现行准则常用科目,
+,合同负债,负债,贷,合同负债,0,0,Contract liabilities,现行准则常用科目,
+,租赁负债,负债,贷,租赁负债,0,1,Lease liabilities,现行准则常用科目,一年内到期部分需重分类至一年内到期的非流动负债
+,其他权益工具,所有者权益,贷,其他权益工具,0,0,Other equity instruments,现行准则常用科目,
+,其他综合收益,所有者权益,贷,其他综合收益,0,0,Other comprehensive income;OCI,现行准则常用科目,
+,专项储备,所有者权益,贷,专项储备,0,0,Special reserve;Safety production reserve,现行准则常用科目,
+,研发费用,损益,借,研发费用,0,0,Research and development expenses;R&D expenses;Research expenses,现行准则常用科目,
+,信用减值损失,损益,借,信用减值损失,0,0,Credit impairment losses;Expected credit losses;Credit losses,现行准则常用科目,
+,其他收益,损益,贷,其他收益,0,0,Other income;Government grants income,现行准则常用科目,
+,资产处置收益,损益,贷,资产处置收益,0,0,Gains on disposal of assets;Gains from asset disposals,现行准则常用科目,

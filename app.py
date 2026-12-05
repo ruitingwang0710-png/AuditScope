@@ -1,15 +1,18 @@
 """
-app.py - AuditScope Streamlit front end (V1 + V2 red flags)
-===========================================================
-Pages: (0) Dashboard
-       (1) Upload Data  (2) Materiality  (3) Scoping  (4) Sampling
-       (5) Evidence Reuse  (6) Red-Flag Alerts  (7) Fuzzy Matching
-       (8) Summary & Export
-       (9) Engagements & Users
+app.py - AuditScope Streamlit front end
+=======================================
+Modules follow the audit under the PRC standards (中国注册会计师审计准则):
+   0 项目概览 Dashboard            1 客户资料接收 Client Data Intake
+   2 数据校验及科目映射            3 集团财务数据 Group Financial Data
+   5 重要性水平 Materiality        7 集团审计范围 Group Scoping
+   9 明细数据接收 Detailed Data    10.1 审计抽样  10.2 异常交易提示
+  10.3 模糊匹配                    11 审计证据及复用
+  13 审计底稿及导出                14 系统管理 Administration
+Modules 4, 6, 8 and 12 are planned (P1/P2) and are not shown as pages.
+Pages 1-3 live in pages_cn.py; workflow steps in intake.py and pipeline.py.
 Sign-in and the engagement list live in registry.py (auditscope_registry.db);
-each engagement has its own SQLite database, and pages share state by reading
-from the selected engagement's database. Workflow steps live in pipeline.py.
-Run with:  streamlit run app.py      (deep link a page with ?page=N)
+each engagement has its own SQLite database.
+Run with:  streamlit run app.py      (deep link a page with ?page=ID, e.g. 10.1)
 """
 from __future__ import annotations
 
@@ -21,7 +24,9 @@ import pandas as pd
 import streamlit as st
 
 import db
+import pages_cn
 import pipeline
+from pages_cn import L
 from engines import (compute_materiality, add_hashes, ASSERTIONS,
                      required_assertions, reuse_summary, transaction_risk_scores,
                      alert_summary, DEFAULT_RULES, REVIEW_STATUSES, merge_reviews,
@@ -41,7 +46,7 @@ TPL = os.path.join(HERE, "data", "templates")
 
 st.set_page_config(page_title="AuditScope", page_icon=":material/fact_check:",
                    layout="wide")
-APP_VERSION = "3.11"
+APP_VERSION = "4.0"
 
 # ============================================================ Workspace + sign-in
 WS = workspace.load(HERE)
@@ -285,7 +290,7 @@ if not st.session_state.get("user"):
                     st.caption("No AuditScope workspace in this folder yet: you will "
                                "create its administrator next. To move this computer's "
                                "engagements there, sign in here and use "
-                               "'9 - Engagements & Users' instead.")
+                               "'14 系统管理' instead.")
                 if st.button("Use this workspace", disabled=not home or (
                         os.path.realpath(home) == os.path.realpath(WS.home)
                         and team == WS.team)):
@@ -293,7 +298,7 @@ if not st.session_state.get("user"):
                     workspace.save(home, team)
                     st.rerun()
         st.markdown("<div class='as-help'>Forgot your password? Ask an administrator to "
-                    "reset it on '9 - Engagements &amp; Users'.</div>",
+                    "reset it on '14 系统管理 Administration'.</div>",
                     unsafe_allow_html=True)
     _footer()
     st.stop()
@@ -315,7 +320,13 @@ st.sidebar.markdown(
     .replace('stroke="#ffffff"\n stroke-opacity=".25"', 'stroke="none"')
     + "<span style='font-size:1.45rem;font-weight:700;color:#0a2140'>AuditScope</span>"
     "</div>", unsafe_allow_html=True)
-st.sidebar.caption("Group Audit Sampling, Evidence Reuse & Red-Flag Analytics")
+if "lang" not in st.session_state:
+    st.session_state["lang"] = "zh"
+st.sidebar.segmented_control("语言 / Language", ["zh", "en"], key="lang",
+                             format_func={"zh": "中文", "en": "English"}.get,
+                             label_visibility="collapsed")
+st.sidebar.caption(L("集团审计辅助系统（中国注册会计师审计准则）",
+                     "Group audit support under the PRC auditing standards"))
 
 
 def _check_in(key: int, release: bool = True, quiet: bool = False) -> None:
@@ -354,7 +365,7 @@ def _sign_out() -> None:
 
 sc = st.sidebar.columns([3, 2])
 sc[0].markdown(f"**{ME}**  \n{USER['role']}")
-sc[1].button("Sign out", on_click=_sign_out)
+sc[1].button(L("退出", "Sign out"), on_click=_sign_out)
 
 ENGS = REG.list_engagements()
 if not ENGS:
@@ -364,7 +375,7 @@ _keys = [e["eng_key"] for e in ENGS]
 _names = {e["eng_key"]: e["name"] for e in ENGS}
 if st.session_state.get("eng_key") not in _keys:
     st.session_state["eng_key"] = _keys[0]
-ENG_KEY = st.sidebar.selectbox("Engagement", _keys, format_func=_names.get,
+ENG_KEY = st.sidebar.selectbox(L("审计项目", "Engagement"), _keys, format_func=_names.get,
                                key="eng_key")
 if st.session_state.get("_last_eng") != ENG_KEY:
     for k in ("rescope", "flash", "flash_link", "flash_scope", "flash_mat",
@@ -426,27 +437,42 @@ if WS.team:
     with st.sidebar:
         _team_status()
 
-PAGES = ["0 - Dashboard", "1 - Upload Data", "2 - Materiality", "3 - Scoping",
-         "4 - Sampling", "5 - Evidence Reuse", "6 - Red-Flag Alerts",
-         "7 - Fuzzy Matching", "8 - Summary & Export", "9 - Engagements & Users"]
-PAGE_BY_NO = {int(p.split(" - ")[0]): p for p in PAGES}
-if st.session_state.get("nav") not in PAGES:          # first run: honour ?page=N
-    try:
-        st.session_state["nav"] = PAGE_BY_NO.get(int(st.query_params.get("page", 0)),
-                                                 PAGES[0])
-    except ValueError:
-        st.session_state["nav"] = PAGES[0]
-page = st.sidebar.radio("Navigation", PAGES, key="nav")
+PAGE_NAMES = {   # id: (中文, English) - modules not built yet are not listed
+    "0": ("项目概览", "Dashboard"), "1": ("客户资料接收", "Client Data Intake"),
+    "2": ("数据校验及科目映射", "Data Validation & Mapping"),
+    "3": ("集团财务数据", "Group Financial Data"), "5": ("重要性水平", "Materiality"),
+    "7": ("集团审计范围", "Group Scoping"), "9": ("明细数据接收", "Detailed Data Intake"),
+    "10.1": ("审计抽样", "Sampling"), "10.2": ("异常交易提示", "Red-Flag Alerts"),
+    "10.3": ("模糊匹配", "Fuzzy Matching"), "11": ("审计证据及复用", "Evidence & Reuse"),
+    "13": ("审计底稿及导出", "Working Papers & Export"), "14": ("系统管理", "Administration")}
+PAGES = list(PAGE_NAMES)
+PLANNED = {"4": ("初步分析程序", "Preliminary analytics"),
+           "6": ("重大错报风险评估", "Risk assessment"),
+           "8": ("客户资料清单", "PBC requests"), "12": ("审计错报管理", "Misstatements")}
 
 
-def go_to(label: str) -> None:
-    """Button callback: switch the sidebar navigation to another page."""
-    st.session_state["nav"] = label
+def page_label(pid: str) -> str:
+    return f"{pid} {L(*PAGE_NAMES[pid])}"
 
 
+if st.session_state.get("nav") not in PAGES:          # first run: honour ?page=ID
+    st.session_state["nav"] = str(st.query_params.get("page", "0"))
+    if st.session_state["nav"] not in PAGES:
+        st.session_state["nav"] = "0"
+page = st.sidebar.radio(L("功能模块", "Modules"), PAGES, key="nav", format_func=page_label)
+
+
+def go_to(pid: str) -> None:
+    """Button callback: switch the sidebar navigation to another module."""
+    st.session_state["nav"] = pid
+
+
+st.sidebar.caption(L("规划中（尚未提供）：", "Planned, not built yet: ")
+                   + "、".join(f"{k} {L(*v)}" for k, v in PLANNED.items()))
 st.sidebar.divider()
-st.sidebar.caption("Educational prototype - simulated data - no client-confidential "
-                   "information or proprietary firm methodology")
+st.sidebar.caption(L("教学原型 · 模拟数据 · 不含客户保密信息或事务所专有方法",
+                     "Educational prototype - simulated data - no client-confidential "
+                     "information or proprietary firm methodology"))
 
 if st.session_state.get("flash_team"):
     kind, msg = st.session_state.pop("flash_team")
@@ -479,13 +505,15 @@ def _open_engagement(key: int) -> None:
     st.session_state["eng_key"] = key
 
 
-if page == "0 - Dashboard":
-    st.title("0 - Dashboard")
-    tab_eng, tab_all = st.tabs(["This engagement", "All engagements"])
+if page == "0":
+    st.title(page_label("0"))
+    tab_eng, tab_all = st.tabs([L("本项目", "This engagement"),
+                                L("全部项目", "All engagements")])
 
     with tab_eng:
         c = con()
         dash = pipeline.dashboard(c)
+        pages_cn.intake_panel(c)
         c.close()
         e, act, cnt, pos = (dash["engagement"], dash["materiality"], dash["counts"],
                             dash["position"])
@@ -495,8 +523,11 @@ if page == "0 - Dashboard":
                                              f"TE {act['te']:,.0f}, SAD {act['sad']:,.0f}"
                                              if act else ""))
         else:
-            st.info("This engagement has no data yet. Start on '1 - Upload Data' - one "
-                    "click there builds the full demo.")
+            st.info(L("该项目尚无数据。请从“1 客户资料接收”开始：录入项目信息、上传客户资料，"
+                      "或在“资料接收”中一键导入华辰科技集团演示数据。",
+                      "This engagement has no data yet. Start on '1 Client Data Intake': "
+                      "enter the engagement, upload client files, or import the 华辰 demo "
+                      "in one click under 'Files received'."))
         items = dash["open_items"]
         n_high = sum(i["priority"] == "High" for i in items)
         m = st.columns(5)
@@ -523,8 +554,7 @@ if page == "0 - Dashboard":
                 "progress": st.column_config.ProgressColumn(
                     "progress", min_value=0, max_value=100, format="%.0f%%"),
                 "detail": st.column_config.TextColumn("detail", width="large"),
-                "page": st.column_config.NumberColumn("page", width="small",
-                                                      format="%d")})
+                "page": st.column_config.TextColumn("module", width="small")})
 
         st.subheader(f"Open items ({len(items)})")
         if not items:
@@ -533,8 +563,8 @@ if page == "0 - Dashboard":
             row = st.columns([8, 1], vertical_alignment="center")
             row[0].markdown(f"{PRIORITY_BADGE[it['priority']]} **{it['area']}** - "
                             f"{it['item']}")
-            row[1].button(f"Page {it['page']}", key=f"open_item_{i}", on_click=go_to,
-                          args=(PAGE_BY_NO[it["page"]],), width="stretch")
+            row[1].button(page_label(str(it["page"])), key=f"open_item_{i}",
+                          on_click=go_to, args=(str(it["page"]),), width="stretch")
 
         st.subheader("Coverage")
         g1, g2 = st.columns(2, gap="large")
@@ -542,7 +572,7 @@ if page == "0 - Dashboard":
             st.markdown("**Group revenue by component and scope**")
             sc = pd.DataFrame(dash["scope_coverage"])
             if sc.empty or (sc["scope_decision"] == "Not scoped").all():
-                st.info("Run '3 - Scoping' to see scope coverage.")
+                st.info("Run '7 集团审计范围' to see scope coverage.")
             else:
                 order = {"Full Scope": 0, "Specific Scope": 1, "Analytical Review": 2}
                 dom = sorted(sc["scope_decision"].unique(),
@@ -571,7 +601,7 @@ if page == "0 - Dashboard":
             cov = pd.DataFrame(dash["account_coverage"])
             cov = cov[cov["samples"] > 0] if len(cov) else cov
             if cov.empty:
-                st.info("Run '4 - Sampling' to see testing progress.")
+                st.info("Run '10.1 审计抽样' to see testing progress.")
             else:
                 cats = ["Covered", "In progress", "Not started"]
                 long = cov.melt(id_vars=["label", "account_name", "coverage", "samples"],
@@ -606,7 +636,7 @@ if page == "0 - Dashboard":
             st.markdown("**Red-flag review by alert type**")
             am = pd.DataFrame(dash["alert_matrix"])
             if am.empty:
-                st.info("No red-flag alerts yet ('6 - Red-Flag Alerts').")
+                st.info("No red-flag alerts yet ('10.2 异常交易提示').")
             else:
                 piv = (am.pivot_table(index="alert_type", columns="review_status",
                                       values="count", aggfunc="sum", fill_value=0)
@@ -642,7 +672,7 @@ if page == "0 - Dashboard":
         with g4:
             st.markdown("**Misstatements against materiality**")
             if not act:
-                st.info("Set materiality on '2 - Materiality' first.")
+                st.info("Set materiality on '5 重要性水平' first.")
             else:
                 bars = pd.DataFrame([
                     {"measure": "Audit adjustments (net P&L)",
@@ -735,11 +765,33 @@ if page == "0 - Dashboard":
                 oc[1].button("Open on the dashboard", on_click=_open_engagement,
                              args=(pick,), disabled=pick == ENG_KEY, width="stretch")
 
-# ============================================================ Page 1: Upload
-elif page == "1 - Upload Data":
-    st.title("1 - Upload Group Data")
-    st.write("Upload the CSV files below (or try the built-in sample first). "
-             "Importing writes the data into a local SQLite database.")
+# ============================================================ Pages 1-3 (pages_cn.py)
+elif page in ("1", "2", "3"):
+    ctx = {"con": con, "me": ME, "can_review": CAN_REVIEW, "go_to": go_to}
+    {"1": pages_cn.page_intake, "2": pages_cn.page_validation,
+     "3": pages_cn.page_group}[page](ctx)
+
+
+# ============================================================ Page 9: Detailed data
+elif page == "9":
+    st.title(page_label("9"))
+    st.write(L("明细数据（序时账 / 交易明细）供审计抽样、异常交易提示和模糊匹配使用。客户的科目余额表、"
+               "集团架构等请在“1 客户资料接收”导入，不再需要上传 engagements.csv、"
+               "materiality_inputs.csv 或 evidence_tests.csv。",
+               "Transaction detail feeds sampling, red flags and fuzzy matching. Trial "
+               "balances and the group structure are received on page 1; the "
+               "engagements / materiality / evidence CSV templates are no longer needed."))
+    st.info(L("尚未完成（P1）：按客户原始序时账导入、映射到科目余额表的科目及报表项目，并与发生额勾稽（X-02）。"
+              "目前交易明细仍通过下方旧版模板导入，只适用于旧版模板数据。",
+              "Not built yet (P1): importing the client's own journal, mapping it to the "
+              "trial balance and reconciling it to movements (X-02). Transactions still "
+              "come through the legacy templates below."))
+    st.markdown(L("**旧版 CSV 模板导入（兼容）**", "**Legacy CSV template import**"))
+    st.warning(L("以下导入会重建整个项目数据库：已导入的科目余额表、映射、集团架构、重要性及抽样记录都会被"
+                 "替换。仅用于旧版模板数据或 ABC Holdings 示例。",
+                 "The import below rebuilds the whole engagement database: trial "
+                 "balances, mappings, group structure and all work are replaced. For "
+                 "legacy template data or the ABC Holdings sample only."))
 
     c1, c2 = st.columns(2)
     with c1:
@@ -760,7 +812,7 @@ elif page == "1 - Upload Data":
         s = pipeline.build_demo(DB_PATH)
         st.success(f"Demo ready: {s['transactions']} transactions, {s['alerts']} "
                    f"red-flag alerts, {s['samples']} samples across "
-                   f"{s['testable_accounts']} testable accounts. Open '0 - Dashboard' "
+                   f"{s['testable_accounts']} testable accounts. Open '0 项目概览' "
                    f"for the open items, or browse pages 2-8.")
 
     if st.button("Import / Re-import", type="primary", width="stretch"):
@@ -785,7 +837,7 @@ elif page == "1 - Upload Data":
                 "materiality": mat, "transactions": txn, "evidence": ev})
             st.success("Imported: " + " - ".join(f"{k.replace('_', ' ')} {v}"
                                                   for k, v in n.items()))
-            st.info("Next, open '2 - Materiality' to confirm PM/TE/SAD, then '3 - Scoping'.")
+            st.info("Next, open '5 重要性水平' to confirm PM/TE/SAD, then '7 集团审计范围'.")
 
     st.divider()
     c = con()
@@ -798,13 +850,15 @@ elif page == "1 - Upload Data":
     c.close()
 
 
-# ============================================================ Page 2: Materiality
-elif page == "2 - Materiality":
-    st.title("2 - Materiality (PM / TE / SAD)")
+# ============================================================ Page 5: Materiality
+elif page == "5":
+    st.title(page_label("5"))
+    st.caption(L("财务报表整体重要性、实际执行的重要性、明显微小错报临界值（第1221号）",
+                 "Overall materiality (PM), performance materiality (TE), clearly trivial (SAD)"))
     c = con()
     eid = first_engagement_id(c)
     if eid is None:
-        st.warning("Please import an engagement on '1 - Upload Data' first.")
+        st.warning("Please import an engagement on '1 客户资料接收' first.")
         st.stop()
 
     def _fmt(kind: str, v) -> str:
@@ -891,7 +945,8 @@ elif page == "2 - Materiality":
             fc = st.columns([4, 1], vertical_alignment="center")
             fc[0].warning("TE or scope changed: re-run sampling so the samples follow "
                           "the active version.")
-            fc[1].button("Go to 4 - Sampling", on_click=go_to, args=(PAGE_BY_NO[4],),
+            fc[1].button(L("前往 10.1 审计抽样", "Go to 10.1 Sampling"), on_click=go_to,
+                         args=("10.1",),
                          width="stretch")
 
     act = db.active_materiality(c, eid)
@@ -905,13 +960,20 @@ elif page == "2 - Materiality":
         m3.metric("SAD (clearly trivial)", f"{act['sad']:,.0f}")
         st.caption(f"Benchmark {act['benchmark_type']} {act['benchmark_amount']:,.0f} x "
                    f"{act['percentage']:.1%} x adjustment {act['adjustment_factor']} - "
-                   f"revision: {act['reason_for_revision']}")
+                   f"revision: {act['reason_for_revision']}"
+                   + (f" - {L('基准来源', 'source')}: {act['benchmark_source']}"
+                      if act.get("benchmark_source") else ""))
 
-    st.subheader("Add / revise a version")
+    pick = pages_cn.benchmark_box(c, eid)
+    st.subheader(L("新增 / 修订版本", "Add / revise a version"))
     base = act or {"benchmark_type": "PBT", "benchmark_amount": 4000000.0,
                    "percentage": 0.05, "adjustment_factor": 1.0, "te_percentage": 0.65,
                    "sad_percentage": 0.05}
-    benchmarks = ["PBT", "Revenue", "Assets", "Equity"]
+    if pick:
+        base = dict(base, benchmark_type=pick["benchmark_type"],
+                    benchmark_amount=pick["benchmark_amount"])
+        st.caption(L("已填入候选基准：", "Benchmark filled from: ") + pick["benchmark_source"])
+    benchmarks = ["PBT", "Revenue", "Assets", "Equity", "Expenses", "Other"]
     with st.form("mat"):
         if act:
             st.caption(f"Starts from the active version v{vno.get(act['version_id'])}; "
@@ -933,6 +995,10 @@ elif page == "2 - Materiality":
         sad_pct = cc2[2].number_input("SAD % (of PM)",
                                       value=float(base["sad_percentage"]) * 100,
                                       step=1.0) / 100
+        st.caption(L("百分比、实际执行的重要性比例、明显微小错报比例均为可修改的示例参数，由审计人员根据职业判断"
+                     "确定，不是审计准则规定的数值。",
+                     "Percentages are editable example parameters set by the auditor's "
+                     "judgement, not values prescribed by the standards."))
         reason = st.text_input("Reason for revision",
                                "" if act else "V1 Initial planning",
                                placeholder="e.g. Forecast PBT updated to management "
@@ -943,9 +1009,12 @@ elif page == "2 - Materiality":
         ok = fb[1].form_submit_button("Save as active version", type="primary",
                                       width="stretch")
     if preview or ok:
+        same = pick and btype == pick["benchmark_type"] and \
+            abs(amount - pick["benchmark_amount"]) < 0.5
         inputs = {"benchmark_type": btype, "benchmark_amount": amount, "percentage": pct,
                   "adjustment_factor": adj, "te_percentage": te_pct,
-                  "sad_percentage": sad_pct, "reason_for_revision": reason.strip()}
+                  "sad_percentage": sad_pct, "reason_for_revision": reason.strip(),
+                  "benchmark_source": pick["benchmark_source"] if same else "人工输入"}
         try:
             proposal = compute_materiality(inputs)
             if ok and act and not reason.strip():
@@ -970,7 +1039,7 @@ elif page == "2 - Materiality":
                        + (f"; scoping re-run - {len(res['changes'])} decision(s) changed."
                           if res["rescoped"] else "."),
                 "changes": res["changes"], "resample": res["resample_recommended"]}
-            for k in ("cmp_a", "cmp_b"):          # compare defaults follow the new active
+            for k in ("cmp_a", "cmp_b", "cn_bench"):  # defaults follow the new active
                 st.session_state.pop(k, None)
             st.rerun()
 
@@ -1080,17 +1149,23 @@ elif page == "2 - Materiality":
     c.close()
 
 
-# ============================================================ Page 3: Scoping
-elif page == "3 - Scoping":
-    st.title("3 - Scoping (Component & Account)")
+# ============================================================ Page 7: Group scoping
+elif page == "7":
+    st.title(page_label("7"))
+    st.info(L("现有组成部分范围建议按收入/利润占比 15% / 5% 划分完全范围、特定范围和分析性程序，这些阈值是"
+              "示例参数，不是第1401号准则的规定。重要组成部分的认定（财务重大性或可能存在特别风险）由集团项目组"
+              "在“1 客户资料接收 → 集团架构”中记录；按第1401号重构范围确定逻辑列入 P1。",
+              "The 15% / 5% thresholds are example parameters, not CSA 1401 requirements. "
+              "Significant components are recorded by the group team on page 1; "
+              "rebuilding scoping around CSA 1401 is planned for P1."))
     c = con()
     eid = first_engagement_id(c)
     if eid is None:
-        st.warning("Please import an engagement on '1 - Upload Data' first.")
+        st.warning("Please import an engagement on '1 客户资料接收' first.")
         st.stop()
     act = db.active_materiality(c, eid)
     if not act:
-        st.warning("Please compute and save an active version on '2 - Materiality' first.")
+        st.warning("Please compute and save an active version on '5 重要性水平' first.")
         st.stop()
 
     te, sad = act["te"], act["sad"]
@@ -1107,7 +1182,7 @@ elif page == "3 - Scoping":
                                "materiality_versions": vers.to_dict("records")})
     if stale:
         st.warning(f"{stale}. Run the scoping engines again, or change the active "
-                   f"version on '2 - Materiality'.")
+                   f"version on '5 重要性水平'.")
     if len(runs):
         with st.expander(f"Scoping run history ({len(runs)})"):
             hist = runs.copy()
@@ -1222,22 +1297,22 @@ elif page == "3 - Scoping":
         if r["changes"]:
             st.dataframe(pd.DataFrame(r["changes"]), width="stretch", hide_index=True)
         if r["resample_recommended"]:
-            st.warning("Materiality or scope changed - re-run '4 - Sampling' and "
+            st.warning("Materiality or scope changed - re-run '10.1 审计抽样' and "
                        "compare the runs in the sampling history.")
     c.close()
 
 
 # ============================================================ Page 4: Sampling
-elif page == "4 - Sampling":
-    st.title("4 - Sampling (Target + NSS / MUS)")
+elif page == "10.1":
+    st.title(page_label("10.1"))
     c = con()
     eid = first_engagement_id(c)
     if eid is None:
-        st.warning("Please import an engagement on '1 - Upload Data' first.")
+        st.warning("Please import an engagement on '1 客户资料接收' first.")
         st.stop()
     act = db.active_materiality(c, eid)
     if not act:
-        st.warning("Please set an active materiality version on '2 - Materiality' first.")
+        st.warning("Please set an active materiality version on '5 重要性水平' first.")
         st.stop()
     txns = db.read_table(c, "transactions")
     if txns.empty:
@@ -1246,7 +1321,7 @@ elif page == "4 - Sampling":
         st.stop()
     accts = db.read_table(c, "accounts")
     if accts["testing_required"].isna().all():
-        st.warning("Run '3 - Scoping' first so we know which accounts to sample.")
+        st.warning("Run '7 集团审计范围' first so we know which accounts to sample.")
         st.stop()
 
     te = act["te"]
@@ -1274,7 +1349,7 @@ elif page == "4 - Sampling":
                   else f"MUS on the remainder: n = BV x RF / (TE - EM x EF) at "
                        f"{mus_conf}% confidence, systematic selection every J = BV/n."))
     if not rf_scores:
-        st.info("No red-flag alerts yet - run '6 - Red-Flag Alerts' first to pull "
+        st.info("No red-flag alerts yet - run '10.2 异常交易提示' first to pull "
                 "high-risk transactions into the target sample.")
     else:
         n_hi = sum(v["score"] >= rf_thr for v in rf_scores.values())
@@ -1384,9 +1459,9 @@ elif page == "4 - Sampling":
     c.close()
 
 
-# ============================================================ Page 5: Evidence Reuse
-elif page == "5 - Evidence Reuse":
-    st.title("5 - Evidence Reuse (assertion coverage)")
+# ============================================================ Page 11: Evidence
+elif page == "11":
+    st.title(page_label("11"))
     st.caption("A transaction already tested under another account is not simply "
                "skipped: the assertions already covered are compared with the "
                "assertions this account requires -> Reusable / Partially reusable / "
@@ -1394,7 +1469,7 @@ elif page == "5 - Evidence Reuse":
     c = con()
     samples = db.read_table(c, "samples")
     if samples.empty:
-        st.warning("Generate samples on '4 - Sampling' first.")
+        st.warning("Generate samples on '10.1 审计抽样' first.")
         st.stop()
     atypes = account_type_map(c)
     reqs = current_requirements(c)
@@ -1505,17 +1580,17 @@ elif page == "5 - Evidence Reuse":
 
 
 # ============================================================ Page 6: Red-Flag Alerts
-elif page == "6 - Red-Flag Alerts":
-    st.title("6 - Red-Flag Alerts")
+elif page == "10.2":
+    st.title(page_label("10.2"))
     st.caption("Rule-based analytics over audit-trail references and transaction "
                "patterns, plus an optional ML model that ranks how unusual each "
                "transaction is. Transactions with a high red-flag score are pulled "
-               "into the target sample on '4 - Sampling'.")
+               "into the target sample on '10.1 审计抽样'.")
     c = con()
     eid = first_engagement_id(c)
     txns = db.read_table(c, "transactions")
     if eid is None or txns.empty:
-        st.warning("Import an engagement with transactions on '1 - Upload Data' first.")
+        st.warning("Import an engagement with transactions on '1 客户资料接收' first.")
         st.stop()
 
     with st.expander("Rule thresholds", expanded=False):
@@ -1553,7 +1628,7 @@ elif page == "6 - Red-Flag Alerts":
                                    ml={"top_share": top_share} if use_ml else None)
         n_ml = sum(a["alert_type"] == "ML_ANOMALY" for a in db.read_alerts(c, eid))
         st.success(f"{n} alerts generated ({n_ml} from the ML model). Re-run "
-                   f"'4 - Sampling' to pull high-score transactions into the target "
+                   f"'10.1 审计抽样' to pull high-score transactions into the target "
                    f"sample.")
 
     alerts = db.read_alerts(c, eid)
@@ -1605,7 +1680,7 @@ elif page == "6 - Red-Flag Alerts":
     # ---------------------------------------------------------- review workflow
     st.subheader("Review an alert")
     st.caption("Cleared alerts stop forcing transactions into the target sample "
-               "(re-run '4 - Sampling'); Escalated ones keep doing so. Clearing or "
+               "(re-run '10.1 审计抽样'); Escalated ones keep doing so. Clearing or "
                "escalating needs a rationale and a reviewer; every change is logged.")
     labels = {a["alert_key"]: f"[{a['review_status']}] {a['severity']} "
                                f"{a['alert_type']} - {a['description'][:90]}"
@@ -1653,7 +1728,7 @@ elif page == "6 - Red-Flag Alerts":
     if len(link):
         link = link.sort_values("red_flag_score", ascending=False)
     st.caption("Cleared alerts are excluded. in_target_sample reflects the last "
-               "'4 - Sampling' run; a transaction outside every testable account "
+               "'10.1 审计抽样' run; a transaction outside every testable account "
                "cannot enter a sample even with a high score.")
     if len(link):
         st.dataframe(link, width="stretch", hide_index=True)
@@ -1704,8 +1779,8 @@ elif page == "6 - Red-Flag Alerts":
 
 
 # ============================================================ Page 7: Fuzzy Matching
-elif page == "7 - Fuzzy Matching":
-    st.title("7 - Fuzzy Matching")
+elif page == "10.3":
+    st.title(page_label("10.3"))
     st.caption("Exact hashes miss the same transaction when one posting is keyed "
                "differently (INV-1902 vs INV1902, a day apart). Candidates share the "
                "entity and counterparty, have amounts within tolerance and dates in "
@@ -1715,7 +1790,7 @@ elif page == "7 - Fuzzy Matching":
     eid = first_engagement_id(c)
     txns = db.read_table(c, "transactions")
     if eid is None or txns.empty:
-        st.warning("Import an engagement with transactions on '1 - Upload Data' first.")
+        st.warning("Import an engagement with transactions on '1 客户资料接收' first.")
         st.stop()
     if st.session_state.get("flash_link"):
         st.success(st.session_state.pop("flash_link"))
@@ -1766,7 +1841,7 @@ elif page == "7 - Fuzzy Matching":
                 pipeline.run_reuse_assessment(c)
                 st.session_state["flash_link"] = (
                     f"Link {decision.lower()}; evidence reuse re-assessed. Re-run "
-                    f"'4 - Sampling' to refresh NSS exclusions.")
+                    f"'10.1 审计抽样' to refresh NSS exclusions.")
                 st.rerun()
             except ValueError as e:
                 st.error(str(e))
@@ -1778,13 +1853,13 @@ elif page == "7 - Fuzzy Matching":
 
 
 # ============================================================ Page 8: Summary & Export
-elif page == "8 - Summary & Export":
+elif page == "13":
     from workpaper import build_workpaper, engagement_summary
-    st.title("8 - Summary & Export")
+    st.title(page_label("13"))
     c = con()
     eid = first_engagement_id(c)
     if eid is None:
-        st.warning("Import an engagement on '1 - Upload Data' first.")
+        st.warning("Import an engagement on '1 客户资料接收' first.")
         st.stop()
     s = engagement_summary(c, eid)
     act = db.active_materiality(c, eid)
@@ -1805,11 +1880,17 @@ elif page == "8 - Summary & Export":
     r2[3].metric("Alerts cleared / escalated",
                  f"{s['alerts_cleared']} / {s['alerts_escalated']}")
 
-    st.subheader("Excel working paper")
-    st.write("Cover (engagement, materiality, key figures, sign-off), materiality "
-             "versions, component and account scope, samples with WP references, "
-             "evidence, red flags with review status, fuzzy-match transaction links, "
-             "and the review log.")
+    st.subheader(L("Excel 审计底稿", "Excel working paper"))
+    st.write(L("封面（项目、重要性、关键数据、签字栏）、状态及待办事项、科目余额表数据版本、"
+               "科目余额表校验结果、科目映射、集团汇总（抵销前）、重要性版本、组成部分及账户范围、"
+               "样本（含底稿索引）、证据、异常提示及处理状态、交易关联、审计调整、抽样记录和复核日志。"
+               "底稿不自动生成审计结论。",
+               "Cover (engagement, materiality, key figures, sign-off), status and open "
+               "items, trial-balance data versions, TB checks, account mappings, the "
+               "pre-elimination group aggregate, materiality versions, component and "
+               "account scope, samples with WP references, evidence, red flags with review "
+               "status, transaction links, audit adjustments, sampling runs and the "
+               "review log. No audit conclusion is generated."))
     eng = db.read_table(c, "engagements")
     fname = (f"AuditScope_WP_{eng.iloc[0]['group_name'].replace(' ', '_')}_"
              f"FY{eng.iloc[0]['financial_year']}.xlsx")
@@ -1820,13 +1901,17 @@ elif page == "8 - Summary & Export":
     c.close()
 
 
-# ============================================================ Page 9: Engagements & Users
-elif page == "9 - Engagements & Users":
-    st.title("9 - Engagements & Users")
+# ============================================================ Page 14: Administration
+elif page == "14":
+    st.title(page_label("14"))
     if st.session_state.get("flash_admin"):
         st.success(st.session_state.pop("flash_admin"))
-    tab_eng, tab_users, tab_ws, tab_log = st.tabs(["Engagements", "Users", "Workspace",
-                                                    "Access log"])
+    tab_eng, tab_users, tab_ws, tab_std, tab_log = st.tabs(
+        [L("审计项目", "Engagements"), L("用户", "Users"), L("工作区", "Workspace"),
+         L("准则库", "Standards registry"), L("访问日志", "Access log")])
+
+    with tab_std:
+        pages_cn.standards_registry()
 
     with tab_eng:
         st.caption("Each engagement keeps its data in its own SQLite file, so "
@@ -1843,7 +1928,7 @@ elif page == "9 - Engagements & Users":
                     k = REG.create_engagement(nm, USER["username"])
                     st.session_state["flash_admin"] = (
                         f"Created engagement {k}. Select it in the sidebar, then "
-                        f"import data on '1 - Upload Data'.")
+                        f"import data on '1 客户资料接收'.")
                     st.rerun()
                 except ValueError as e:
                     st.error(str(e))

@@ -284,6 +284,76 @@ or the lock was lost. Everyone else sees a read-only snapshot. Stale locks
 reason. `workspace.py` finds the OneDrive folders on the computer and remembers
 the chosen workspace per computer.
 
+## 5a. Architecture (V4.0 - PRC group audit, P0)
+
+V4.0 changes where the data comes from, not the existing engines. Auditors
+no longer prepare CSVs in the database's shape: they receive each company's
+trial balance as exported from its finance system (用友, 金蝶, NC, SAP, CSV),
+and the system standardises, checks and maps it, then writes the inputs the
+V3 materiality and scoping engines already use. The full review is in
+`docs/CN_REFACTOR_REVIEW.md`; the rules are in `docs/AUDIT_RULES_CN.md`.
+
+```
+UI                 app.py (sidebar: 14 CSA-workflow modules, zh/en, default zh)
+                   pages_cn.py (modules 1-3, benchmark picker, standards registry)
+                       |
+Service            intake.py: engagement profile, files, parse -> standardise ->
+                   confirm (data version), checks, mappings, statements,
+                   group aggregate, version impact, prepare_scoping
+                   pipeline.py (V3 workflow, unchanged)
+                       |
+File ingestion     ingest/reader.py      xlsx / xls / csv -> raw grid (GBK, hidden
+                                         rows/cols, merged cells, formulas)
+                   ingest/header.py      header rows, 20 fields + confidence, title
+                                         metadata (entity, period, unit, currency)
+                   ingest/amounts.py     amounts, units, debit/credit directions
+                   ingest/trial_balance.py  grid -> standard rows + parse issues
+                       |
+Engines (pure)     account_tree   hierarchy, first-level totals, roll-up check
+                   tb_checks      TB-01..TB-14, five statuses
+                   coa_mapping    client account -> reference CAS account
+                   fs_mapping     reference account -> statement line, reclasses
+                   group_structure entities, consolidation prompts, components,
+                                  pre-elimination aggregate
+                   tb_versions    differences between two versions
+                   + the 15 V3 engines (materiality, scoping, sampling, ...)
+                       |
+Standards          standards.py + data/standards/cn_standards.json
+                   (default Jurisdiction Profile: CN; rule -> standard -> test)
+Reference data     data/reference/cas_accounts.csv, fs_lines.csv
+Persistence        db.py (SQLite; additive migrations)
+Export             workpaper.py (adds data versions, checks, mappings, aggregate)
+```
+
+Separation, as the brief asks:
+
+- **Parsing knows nothing about auditing standards.** `ingest/` only turns
+  cells into numbers and fields; it is reusable for journals and schedules.
+- **Engines are pure functions** with no Streamlit or SQLite import; they are
+  unit-tested directly (`tests/test_tb_checks.py`, `test_coa_mapping.py` …).
+- **Standards live in one registry.** Rules carry a `basis` (准则要求的系统支持 /
+  会计准则列报要求的系统支持 / 实务做法 / 示例参数（事务所政策） / 系统设计) and the
+  tests that prove them; `tests/test_standards.py` fails if a percentage is
+  labelled as a standard requirement or an exposure draft is cited as current.
+- **The system suggests; the auditor decides.** Mappings, components,
+  consolidation scope and benchmarks are never confirmed automatically; every
+  decision is written to `review_logs` with who, when and why.
+- **Nothing is overwritten.** Each import is a new data version; V3 CSV data is
+  replaced only on an explicit tick.
+- **No external services.** All processing is local; no LLM or third-party API
+  sees client data. Mapping uses deterministic, explainable scoring.
+
+Choices made without asking (ordinary technical questions):
+
+| Choice | Reason |
+|---|---|
+| Keep Streamlit + SQLite | works, tested, no performance or security reason to change |
+| `xlrd` added for `.xls` | many PRC finance systems still export Excel 97-2003 |
+| Store original files as BLOBs in the engagement database | one file per engagement keeps the OneDrive check-out model intact |
+| Module ids `10.1`, `10.2`, `10.3` as strings | the brief's numbering; old `?page=N` links fall back to the dashboard |
+| Planned modules (4, 6, 8, 12) listed, not built | the brief forbids fake pages |
+| Statement format `GE2019` as a `format_version` | the 2026 CAS 30 formats are not issued yet; a new version can sit beside it |
+
 ## 6. V1 MVP implementation boundary
 
 **In:** Modules 1-7 + Module 9 lite dashboard; exact-match hash; SQLite

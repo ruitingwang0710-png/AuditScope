@@ -2,5 +2,6 @@
 pandas>=2.0
 streamlit>=1.50
 openpyxl>=3.1
+xlrd>=2.0          # legacy .xls trial balances
 pytest>=7.0
 scikit-learn>=1.5

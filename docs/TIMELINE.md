@@ -1,4 +1,4 @@
-# AuditScope - 6-Week Iteration Timeline
+# AuditScope - Iteration Timeline
 
 Cadence: design clearly first, then ship a demoable result each week.
 
@@ -188,6 +188,20 @@ Deliverables:
       check-out status (Save / Check in), auto check-in on switching
       engagement or signing out; "Workspace" tab on page 9
 - [x] 11 more tests (139 in total) plus a two-computer end-to-end check
+
+### V4.0 - PRC group audit, P0: client data intake (done)
+- [x] Review of V3.11 against the PRC CSA / CAS workflow and standards
+      (`docs/CN_REFACTOR_REVIEW.md`), with a Standards-to-Feature Mapping
+- [x] `ingest/` parsing layer and six new engines (account tree, TB checks,
+      CAS account mapping, statement mapping, group structure, versions)
+- [x] `intake.py` service; 10 new tables and 22 added columns, additive
+      migration tested on a V3.11 database
+- [x] Modules 1-3 rebuilt in Chinese; 14-module sidebar; zh / en switch
+- [x] Materiality benchmarks and scoping inputs taken from the trial balances
+- [x] Standards registry (CN profile) with rule basis and linked tests
+- [x] 华辰科技集团 demo (12 files, 22 planted issues with expected results)
+- [x] 107 more tests (246 in total); every module opened in zh and en with
+      Streamlit AppTest; checked in the browser
 
 ---
 

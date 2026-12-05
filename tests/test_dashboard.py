@@ -31,8 +31,8 @@ def test_empty_engagement_points_to_import():
     assert all(s["status"] == NOT_STARTED for s in dash["stages"])
     assert dash["progress"] == 0
     assert dash["open_items"] == [{"priority": HIGH, "area": "Import data",
-                                   "item": "Next step: Import the engagement data "
-                                           "(or build the demo)", "page": 1}]
+                                   "item": "Next step: Receive the client's trial balances "
+                                           "(or build the demo)", "page": "1"}]
     assert snapshot(dash)["current_stage"] == "Import data"
 
 
@@ -138,7 +138,7 @@ def test_demo_dashboard(tmp_path):
     n_high = sum(a["severity"] == "High" for a in db.read_alerts(c, eid))
     assert dash["counts"]["alerts"] == n_alerts
     assert dash["open_items"][0] == {
-        "priority": HIGH, "area": "Red flags", "page": 6,
+        "priority": HIGH, "area": "Red flags", "page": "10.2",
         "item": f"{n_high} high-severity alerts still open or under review"}
     prios = [i["priority"] for i in dash["open_items"]]
     assert prios == sorted(prios, key=[HIGH, MEDIUM, LOW].index)

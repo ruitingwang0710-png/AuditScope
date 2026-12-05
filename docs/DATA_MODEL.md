@@ -1,6 +1,6 @@
 # AuditScope - Data Model (ERD)
 
-**Database:** SQLite (V1) -> PostgreSQL (V3)
+**Database:** SQLite, one file per engagement plus a registry (V4.0: client data intake tables added; see the V4.0 section)
 All amounts are stored as decimals; every table carries `created_at`.
 `transaction_hash` is the **business key** that threads through sampling, evidence
 and alerts.
@@ -397,6 +397,154 @@ re-scoped), `scoping_runs.materiality_version_id` (scope decided under a
 version that is no longer active), `sampling_runs.materiality_version_id` / `run_at` (stale-sample
 check against the active version, `alerts.created_at` and scope entries in
 `review_logs`) and `review_logs` (activity feed).
+
+---
+
+## Client data intake (V4.0, P0)
+
+V4.0 adds the tables behind modules 1-3: original files, legal entities and
+audit components, standardised trial balances with data versions, check
+results, and account mappings. All are created by `db.init_db` with
+`CREATE TABLE IF NOT EXISTS`, so an existing database gains them on open.
+
+```mermaid
+erDiagram
+    ENGAGEMENTS ||--o{ SOURCE_FILES : receives
+    SOURCE_FILES ||--|| SOURCE_BLOBS : "original bytes"
+    ENGAGEMENTS ||--o{ LEGAL_ENTITIES : "group structure"
+    ENGAGEMENTS ||--o{ AUDIT_COMPONENTS : "auditor decides"
+    AUDIT_COMPONENTS ||--o{ COMPONENT_ENTITIES : contains
+    LEGAL_ENTITIES ||--o{ COMPONENT_ENTITIES : "belongs to"
+    LEGAL_ENTITIES ||--o{ TB_DATASETS : "one per import (version)"
+    SOURCE_FILES ||--o{ TB_DATASETS : "parsed into"
+    TB_DATASETS ||--o{ TB_LINES : "standardised rows"
+    TB_DATASETS ||--o{ VALIDATION_RESULTS : "checked by"
+    VALIDATION_RESULTS ||--o| VALIDATION_FOLLOWUPS : "item_key"
+    LEGAL_ENTITIES ||--o{ ACCOUNT_MAPPINGS : "client code -> reference"
+    AUDIT_COMPONENTS ||--o| COMPONENTS : "prepare_scoping (source='tb')"
+```
+
+### Sign convention
+`net = debit - credit` everywhere (`opening_net_balance`, `closing_net_balance`).
+Amounts are stored in yuan after the unit chosen at import (元/千元/万元/百万元/亿元)
+is applied; `tb_datasets.amount_unit` records that unit and `unit_in_file`
+what the file said. Statement-line amounts are derived (`net x line sign`),
+never stored.
+
+### source_files / source_blobs - client documents as received
+
+| Field | Type | Notes |
+|---|---|---|
+| file_id | INTEGER PK | |
+| original_name, file_type, size_bytes | TEXT / INTEGER | as uploaded |
+| file_hash | TEXT | SHA-256; an identical upload is reported, not stored twice |
+| doc_type | TEXT | 科目余额表 / 集团架构及子公司清单 / 财务报表 / 科目组成及明细 … (`intake.DOC_TYPES`) |
+| doc_stage, entity_id, period_start/end, currency, amount_unit | TEXT | what the file is, as far as known |
+| uploaded_by / uploaded_at | TEXT | |
+| status, note, validation_status, parsing_config, mapping_config, data_version | TEXT | intake bookkeeping |
+| source_blobs.content | BLOB | the original bytes (`file_id` PK) |
+
+### legal_entities - group structure (client information + auditor's view)
+
+| Field | Type | Notes |
+|---|---|---|
+| entity_id | INTEGER PK | |
+| entity_name, short_name, uscc, registered_place | TEXT | `uscc` = 统一社会信用代码 (18 characters, format checked) |
+| parent_name, direct_pct, indirect_pct, voting_pct | TEXT / REAL | ownership chain |
+| is_parent | INTEGER | 1 for the reporting parent |
+| functional_currency, segment, region, finance_system, coa_segments | TEXT | `coa_segments` e.g. `4-2-2` |
+| client_in_scope | TEXT | what the client's list says (是 / 否) |
+| auditor_scope_view, control_basis, scope_basis | TEXT | the auditor's view (纳入 / 不纳入 / 待评价) and why; it overrides the client's list |
+| scope_change, scope_change_date, scope_change_reason | TEXT | acquisitions / disposals in the period |
+| source, updated_by, updated_at | TEXT | |
+
+### audit_components / component_entities - components decided by the auditor
+
+| Field | Type | Notes |
+|---|---|---|
+| component_id | INTEGER PK | |
+| component_name, basis | TEXT | basis: 法律实体 / 多个法律实体 / 业务板块/职能 / 地区 / 其他 |
+| significance, significance_reason | TEXT | the auditor's assessment in current CSA 1401 terms: 重要组成部分 (financial significance, or likely significant risk) / 非重要组成部分 / 待评价 |
+| status | TEXT | 建议 (system suggestion) / 已确认 |
+| decided_by / decided_at, note | TEXT | |
+| component_entities (component_id, entity_id) | PK | many entities per component |
+
+### tb_datasets - one row per confirmed import (a data version)
+
+| Field | Type | Notes |
+|---|---|---|
+| dataset_id | INTEGER PK | |
+| entity_id, source_file_id, source_sheet | | where it came from |
+| tb_kind | TEXT | 本期 / 上期 |
+| tb_stage | TEXT | 初步 / 审定前 / 客户调整后 / 最终 |
+| version_no, is_current | INTEGER | per (entity, kind): 1, 2, 3 …; old versions are kept |
+| period_start/end, currency, amount_unit, unit_in_file, entity_in_file | TEXT | confirmed values and what the file said |
+| is_complete_ledger | TEXT | 是 / 否 / 不确定 - decides Failed vs Warning vs N/A for TB-01..03 |
+| sign_convention, coa_segments | TEXT | single signed column; coding scheme |
+| field_sources | TEXT (JSON) | per field: client column / calculated / missing |
+| parse_issues | TEXT (JSON) | rows or cells that could not be read |
+| confirmed_by / confirmed_at, note | TEXT | |
+
+### tb_lines - the standardised trial balance
+
+| Field | Type | Notes |
+|---|---|---|
+| line_id | INTEGER PK | |
+| dataset_id, engagement_id, entity_id | INTEGER | index `ix_tb_lines_ds` on dataset_id |
+| source_file_id, source_sheet, source_row | | traceable to the original cell row |
+| account_code, account_name, auxiliary_dimension | TEXT | auxiliary = 客户 / 供应商 / 部门 … |
+| parent_account_code, account_level, is_leaf_account, root_code | | from `engines/account_tree` |
+| root_inferred, hierarchy_source, client_level | | how the parent was found; the client's level column kept for comparison |
+| opening/closing _debit/_credit _balance, period_debit/credit, ytd_debit/credit | REAL | in yuan |
+| opening_net_balance, closing_net_balance | REAL | debit - credit |
+| comparative_balance, currency, amount_unit, account_nature | | |
+| financial_statement_line, mapping_status, data_version | TEXT / INTEGER | snapshot at import |
+
+### validation_results / validation_followups
+
+| Field | Notes |
+|---|---|
+| check_id, check_name | TB-01 … TB-14 (`engines/tb_checks.CHECKS`) |
+| status | Passed / Failed / Warning / Not Applicable / Insufficient Data |
+| account_code, field, method, expected, actual, difference, source_ref, cause | what was compared and the result |
+| standard_refs | effective standards the rule relates to (from the standards registry) |
+| item_key | stable key of an issue, so follow-ups survive re-running the checks |
+| followups: mgmt_explanation, auditor_response, follow_up_status, updated_by/at | PK (engagement_id, item_key) |
+
+### account_mappings - client account -> reference account -> statement line
+
+| Field | Notes |
+|---|---|
+| (engagement_id, entity_id, client_code) | PK |
+| client_name | |
+| std_id, std_code, std_name | reference account (`data/reference/cas_accounts.csv`) |
+| fs_line | optional override of the reference account's statement line |
+| method, score | history / code+name / peer / name / synonym / normalised / code only / fuzzy / manual |
+| status | Suggested / Confirmed / Unmapped (Inherited is derived on read, not stored) |
+| mapping_version, reason, decided_by, decided_at | every decision also goes to `review_logs` |
+
+### Columns added to existing tables (V4.0)
+
+| Table | Columns | Why |
+|---|---|---|
+| engagements | client_name, project_name, period_start, period_end, presentation_currency, entity_type, listing_status, engagement_type, accounting_framework, auditing_framework, first_or_recurring, audit_scope_type, partner, team_members, status, acceptance_status, independence_status, engagement_letter_ref, jurisdiction | engagement profile entered by the auditor (no CSV needed) |
+| components, accounts | source | `tb` = written by `intake.prepare_scoping` from trial balances; NULL = V3 CSV import. CSV rows are only replaced when the user ticks the replace box |
+| materiality_versions | benchmark_source | which entities and data versions the benchmark came from |
+
+### Migration
+`db.init_db` creates missing tables and adds missing columns
+(`_MIGRATIONS`); nothing is dropped or rewritten. Tested on a V3.11 database
+dump (`tests/fixtures/auditscope_v3_11.sql`,
+`test_intake.py::test_v3_11_database_migrates_without_losing_data`): every
+V3.11 row is still there and the old pages keep working.
+
+### Reference data (files, not tables)
+
+| File | Contents |
+|---|---|
+| `data/reference/cas_accounts.csv` | 103 first-level accounts: code, name, category, normal side, statement line, contra flag, needs-detail flag, synonyms (Chinese and English), source |
+| `data/reference/fs_lines.csv` | 77 statement lines of 财会〔2019〕6号 (format_version `GE2019`): statement, section, line, English name, order, sign, category |
+| `data/standards/cn_standards.json` | standards registry and rules (see `docs/CN_REFACTOR_REVIEW.md`) |
 
 ---
 

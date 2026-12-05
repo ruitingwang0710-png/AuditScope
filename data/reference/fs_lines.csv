@@ -1,0 +1,78 @@
+format_version,statement,section,line,line_en,order,sign,category
+GE2019,BS,流动资产,货币资金,Cash and bank balances,101,1,Asset
+GE2019,BS,流动资产,交易性金融资产,Financial assets held for trading,102,1,Asset
+GE2019,BS,流动资产,衍生金融资产,Derivative financial assets,103,1,Asset
+GE2019,BS,流动资产,应收票据,Notes receivable,104,1,Asset
+GE2019,BS,流动资产,应收账款,Accounts receivable,105,1,Asset
+GE2019,BS,流动资产,应收款项融资,Receivables financing,106,1,Asset
+GE2019,BS,流动资产,预付款项,Prepayments,107,1,Asset
+GE2019,BS,流动资产,其他应收款,Other receivables,108,1,Asset
+GE2019,BS,流动资产,存货,Inventories,109,1,Asset
+GE2019,BS,流动资产,合同资产,Contract assets,110,1,Asset
+GE2019,BS,流动资产,持有待售资产,Assets held for sale,111,1,Asset
+GE2019,BS,流动资产,一年内到期的非流动资产,Non-current assets due within one year,112,1,Asset
+GE2019,BS,流动资产,其他流动资产,Other current assets,113,1,Asset
+GE2019,BS,非流动资产,债权投资,Debt investments,201,1,Asset
+GE2019,BS,非流动资产,其他债权投资,Other debt investments,202,1,Asset
+GE2019,BS,非流动资产,长期应收款,Long-term receivables,203,1,Asset
+GE2019,BS,非流动资产,长期股权投资,Long-term equity investments,204,1,Asset
+GE2019,BS,非流动资产,其他权益工具投资,Investments in other equity instruments,205,1,Asset
+GE2019,BS,非流动资产,其他非流动金融资产,Other non-current financial assets,206,1,Asset
+GE2019,BS,非流动资产,投资性房地产,Investment properties,207,1,Asset
+GE2019,BS,非流动资产,固定资产,Fixed assets,208,1,Asset
+GE2019,BS,非流动资产,在建工程,Construction in progress,209,1,Asset
+GE2019,BS,非流动资产,生产性生物资产,Productive biological assets,210,1,Asset
+GE2019,BS,非流动资产,油气资产,Oil and gas assets,211,1,Asset
+GE2019,BS,非流动资产,使用权资产,Right-of-use assets,212,1,Asset
+GE2019,BS,非流动资产,无形资产,Intangible assets,213,1,Asset
+GE2019,BS,非流动资产,开发支出,Development expenditure,214,1,Asset
+GE2019,BS,非流动资产,商誉,Goodwill,215,1,Asset
+GE2019,BS,非流动资产,长期待摊费用,Long-term prepaid expenses,216,1,Asset
+GE2019,BS,非流动资产,递延所得税资产,Deferred tax assets,217,1,Asset
+GE2019,BS,非流动资产,其他非流动资产,Other non-current assets,218,1,Asset
+GE2019,BS,流动负债,短期借款,Short-term borrowings,301,-1,Liability
+GE2019,BS,流动负债,交易性金融负债,Financial liabilities held for trading,302,-1,Liability
+GE2019,BS,流动负债,衍生金融负债,Derivative financial liabilities,303,-1,Liability
+GE2019,BS,流动负债,应付票据,Notes payable,304,-1,Liability
+GE2019,BS,流动负债,应付账款,Accounts payable,305,-1,Liability
+GE2019,BS,流动负债,预收款项,Advances from customers,306,-1,Liability
+GE2019,BS,流动负债,合同负债,Contract liabilities,307,-1,Liability
+GE2019,BS,流动负债,应付职工薪酬,Employee benefits payable,308,-1,Liability
+GE2019,BS,流动负债,应交税费,Taxes payable,309,-1,Liability
+GE2019,BS,流动负债,其他应付款,Other payables,310,-1,Liability
+GE2019,BS,流动负债,持有待售负债,Liabilities held for sale,311,-1,Liability
+GE2019,BS,流动负债,一年内到期的非流动负债,Non-current liabilities due within one year,312,-1,Liability
+GE2019,BS,流动负债,其他流动负债,Other current liabilities,313,-1,Liability
+GE2019,BS,非流动负债,长期借款,Long-term borrowings,401,-1,Liability
+GE2019,BS,非流动负债,应付债券,Bonds payable,402,-1,Liability
+GE2019,BS,非流动负债,租赁负债,Lease liabilities,403,-1,Liability
+GE2019,BS,非流动负债,长期应付款,Long-term payables,404,-1,Liability
+GE2019,BS,非流动负债,预计负债,Provisions,405,-1,Liability
+GE2019,BS,非流动负债,递延收益,Deferred income,406,-1,Liability
+GE2019,BS,非流动负债,递延所得税负债,Deferred tax liabilities,407,-1,Liability
+GE2019,BS,非流动负债,其他非流动负债,Other non-current liabilities,408,-1,Liability
+GE2019,BS,所有者权益,实收资本（或股本）,Paid-in capital (or share capital),501,-1,Equity
+GE2019,BS,所有者权益,其他权益工具,Other equity instruments,502,-1,Equity
+GE2019,BS,所有者权益,资本公积,Capital reserve,503,-1,Equity
+GE2019,BS,所有者权益,减：库存股,Less: treasury shares,504,1,Equity
+GE2019,BS,所有者权益,其他综合收益,Other comprehensive income,505,-1,Equity
+GE2019,BS,所有者权益,专项储备,Special reserve,506,-1,Equity
+GE2019,BS,所有者权益,盈余公积,Surplus reserve,507,-1,Equity
+GE2019,BS,所有者权益,未分配利润,Undistributed profits,508,-1,Equity
+GE2019,IS,营业收入,营业收入,Operating revenue,601,-1,Revenue
+GE2019,IS,营业成本及费用,营业成本,Operating costs,602,1,Expense
+GE2019,IS,营业成本及费用,税金及附加,Taxes and surcharges,603,1,Expense
+GE2019,IS,营业成本及费用,销售费用,Selling expenses,604,1,Expense
+GE2019,IS,营业成本及费用,管理费用,Administrative expenses,605,1,Expense
+GE2019,IS,营业成本及费用,研发费用,Research and development expenses,606,1,Expense
+GE2019,IS,营业成本及费用,财务费用,Finance costs,607,1,Expense
+GE2019,IS,其他收益及损失,其他收益,Other income,608,-1,Revenue
+GE2019,IS,其他收益及损失,投资收益,Investment income,609,-1,Revenue
+GE2019,IS,其他收益及损失,净敞口套期收益,Net exposure hedging gains,610,-1,Revenue
+GE2019,IS,其他收益及损失,公允价值变动收益,Gains from changes in fair value,611,-1,Revenue
+GE2019,IS,其他收益及损失,信用减值损失,Credit impairment losses,612,-1,Expense
+GE2019,IS,其他收益及损失,资产减值损失,Asset impairment losses,613,-1,Expense
+GE2019,IS,其他收益及损失,资产处置收益,Gains on disposal of assets,614,-1,Revenue
+GE2019,IS,营业外收支,营业外收入,Non-operating income,701,-1,Revenue
+GE2019,IS,营业外收支,营业外支出,Non-operating expenses,702,1,Expense
+GE2019,IS,所得税,所得税费用,Income tax expense,801,1,Expense

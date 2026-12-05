@@ -210,6 +210,33 @@ def _cover(wb, con, eid: int, s: dict, generated_by: str | None = None,
     ws.column_dimensions["B"].width = 45
 
 
+def _intake_sheets(wb, con, eid: int) -> None:
+    """Trial-balance versions, checks, mappings and the pre-elimination sum (pages 1-3)."""
+    import intake
+    ds = intake.datasets(con, eid)
+    if not len(ds):
+        return
+    _sheet(wb, "数据版本", ds.drop(columns=["entity_id"]),
+           "每次导入形成一个数据版本；is_current = 1 为当前使用的版本，旧版本保留。")
+    vt = intake.validation_table(con, eid, current_only=False)
+    _sheet(wb, "科目余额表校验", vt.drop(columns=["result_id", "item_key"]),
+           "Passed 仅表示数据勾稽一致，不代表数据真实、完整或不存在错报。")
+    maps = []
+    for e in intake.entities(con, eid):
+        m = intake.mapping_table(con, eid, e["entity_id"])
+        if len(m):
+            maps.append(m.assign(entity=e["entity_name"]))
+    if maps:
+        mdf = pd.concat(maps, ignore_index=True)
+        _sheet(wb, "科目映射", mdf[["entity"] + [c for c in mdf.columns if c != "entity"]],
+               "status：Suggested = 系统建议（未确认）；Confirmed = 审计人员已确认。")
+    agg = intake.group_aggregate(con, eid)
+    if agg["rows"]:
+        _sheet(wb, "集团汇总（抵销前）", pd.DataFrame(agg["rows"]),
+               agg["basis"] + "；" + "；".join(f"{f['entity']}：{f['message']}"
+                                              for f in agg["flags"]))
+
+
 def build_workpaper(con, eid: int, generated_by: str | None = None) -> bytes:
     """Return the working paper as .xlsx bytes."""
     s = engagement_summary(con, eid)
@@ -217,14 +244,15 @@ def build_workpaper(con, eid: int, generated_by: str | None = None) -> bytes:
     wb = Workbook()
     _cover(wb, con, eid, s, generated_by, dash)
     _status(wb, dash)
+    _intake_sheets(wb, con, eid)
 
     mat = db.read_materiality_versions(con, eid)
     vno = dict(zip(mat["version_id"], mat["version_no"]))
-    _sheet(wb, "Materiality", mat[["version_no", "version_id", "is_active",
-                                   "benchmark_type", "benchmark_amount", "percentage",
-                                   "adjustment_factor", "te_percentage", "sad_percentage",
-                                   "pm", "te", "sad", "reason_for_revision", "created_by",
-                                   "created_at"]],
+    _sheet(wb, "Materiality", mat[[c for c in (
+        "version_no", "version_id", "is_active", "benchmark_type", "benchmark_amount",
+        "benchmark_source", "percentage", "adjustment_factor", "te_percentage",
+        "sad_percentage", "pm", "te", "sad", "reason_for_revision", "created_by",
+        "created_at") if c in mat.columns]],
            "is_active = 1 marks the version used for scoping and sampling. "
            "Changes of active version are on the Review log.")
 

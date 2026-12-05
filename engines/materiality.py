@@ -11,7 +11,9 @@ from __future__ import annotations
 
 from typing import Any
 
-VALID_BENCHMARKS = {"PBT", "Revenue", "Assets", "Equity"}
+# Benchmark types the user can choose. Percentages are user parameters, not
+# rates prescribed by CSA 1221 (which leaves the benchmark and % to judgement).
+VALID_BENCHMARKS = {"PBT", "Revenue", "Assets", "Equity", "Expenses", "Other"}
 
 
 def compute_materiality(inputs: dict[str, Any]) -> dict[str, Any]:
@@ -54,4 +56,5 @@ def compute_materiality(inputs: dict[str, Any]) -> dict[str, Any]:
         "te": round(te, 2),
         "sad": round(sad, 2),
         "reason_for_revision": inputs.get("reason_for_revision", ""),
+        "benchmark_source": inputs.get("benchmark_source"),
     }

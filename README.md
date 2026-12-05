@@ -1,12 +1,26 @@
 # AuditScope
 
-**Group Audit Sampling, Evidence Reuse & Red-Flag Analytics System**
+**Group audit support for PRC CPAs - from the client's own trial balances to scope, samples and working papers**
 
 `Python` · `Pandas` · `scikit-learn` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
+> **中文说明** - AuditScope V4.0 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
+> 金蝶、NC、SAP 等财务软件导出的科目余额表（多行中文表头、万元、借贷方向、多级科目），完成标准化、
+> 14 项勾稽检查、中国会计科目映射、财务报表项目映射、集团架构（法律实体与审计组成部分分离）、
+> 抵销前汇总和数据版本管理，并接入重要性、集团审计范围、抽样、异常分析与证据复用。界面默认中文。
+> 使用指南：[`docs/USER_GUIDE_CN.md`](docs/USER_GUIDE_CN.md) · 业务规则：
+> [`docs/AUDIT_RULES_CN.md`](docs/AUDIT_RULES_CN.md) · 审查结果与准则对应：
+> [`docs/CN_REFACTOR_REVIEW.md`](docs/CN_REFACTOR_REVIEW.md)
+
 AuditScope turns the planning-to-testing part of a group audit into a traceable,
-explainable workflow. Upload a group's components, trial balances and
-transaction detail, and it:
+explainable workflow. **V4.0** starts where a PRC audit team actually starts:
+an engagement is created before any data arrives, and each company's trial
+balance is received as its finance system exported it (multi-row Chinese
+headers, 万元, debit/credit direction columns, multi-level accounts, GBK CSVs).
+The system standardises it, runs 14 checks, suggests mappings to the PRC
+chart of accounts and statement lines for the auditor to confirm, keeps every
+import as a data version, separates legal entities from audit components, and
+feeds the existing materiality and scoping engines. On top of that it:
 
 1. computes **materiality** (PM / TE / SAD) as versioned revisions: compare any
    two versions, see what a revision does to **scope and sample size** before
@@ -55,15 +69,19 @@ streamlit run app.py
 
 On first run the app asks where to keep the data - **this computer** or a
 **OneDrive team folder** - and to create an administrator account (there is
-no default password). Then, on page 1, click **"Build the full demo in one
-click"**, go back to **0 - Dashboard** and follow the open items, or browse
-pages 2-9. Users, roles and engagements live in
+no default password). The interface opens in Chinese; switch with
+**语言 / Language** at the top of the sidebar. Create an engagement in
+**14 系统管理**, then in **1 客户资料接收 → 资料接收** either download the
+华辰科技集团 demo files and upload them one by one, or click **一键导入演示数据**
+(it runs the same intake code as an upload and lists the 22 planted issues
+with their expected results). The V3 demo (ABC Holdings, CSV templates) is
+still on **9 明细数据接收**. Users, roles and engagements live in
 `auditscope_registry.db`; each engagement has its own database under
 `engagements/`. The choice is remembered in `~/.auditscope/config.json`
 (change it with "Change workspace" on the sign-in page); `AUDITSCOPE_HOME`
 overrides it. A database from an earlier version (`auditscope.db`) is
 picked up automatically as your first engagement.
-Or build the demo database from the command line:
+Or build the V3 demo database from the command line:
 
 ```bash
 python pipeline.py
@@ -75,10 +93,10 @@ Export the Excel working paper from the command line:
 python pipeline.py --export auditscope_wp.xlsx
 ```
 
-The app opens on the dashboard; open any page directly with `?page=N`
-(0-9), e.g. `http://localhost:8501/?page=6`.
+The app opens on the dashboard; open any module directly with `?page=ID`,
+e.g. `http://localhost:8501/?page=2` or `?page=10.2`.
 
-Run the tests (139):
+Run the tests (246):
 
 ```bash
 python -m pytest -q
@@ -86,20 +104,26 @@ python -m pytest -q
 
 ---
 
-## What each page does
+## What each module does
 
-| Page | What you see |
+The sidebar follows the PRC group-audit workflow. Modules 4, 6, 8 and 12 are
+planned (P1) and only listed, not shown as empty pages.
+
+| Module | What you see |
 |---|---|
-| **0 - Dashboard** | Overall progress; each workflow stage as Done / In progress / Not started / Needs attention; **open items** ranked High / Medium / Low with a button to the page that resolves each; scope and testing coverage, red-flag review by type and misstatements vs SAD / TE / PM; recent activity; **all engagements** at a glance |
-| **1 - Upload Data** | Upload 6 CSVs (or use the sample group "ABC Holdings FY2026") into a local SQLite database |
-| **2 - Materiality** | PM = benchmark x % x adjustment; TE and SAD as % of PM; every revision kept as a version, one active; **preview a revision's impact** before saving; **compare any two versions** (inputs, PM drivers, account scope and samples); version history chart; switch the active version (Reviewer, reason logged) |
-| **3 - Scoping** | Component scope (Full / Specific / Analytical review) from contribution and risk; account scope (Target + NSS / Target / NSS / Specific / None) from TE, SAD, risk and account type; **audit adjustments and re-scope**; scoping-run history with the materiality version each run used |
-| **4 - Sampling** | Target items (>= TE, round amounts, period-end postings, **red-flag score >= threshold**) + seeded NSS **or MUS** from the remainder; MUS evaluation (UML vs TE); **sampling history** with run-to-run comparison |
-| **5 - Evidence Reuse** | Reusable / Partially reusable / Not reusable per sample, the assertions still to perform, a test-recording form, editable assertion requirements, and estimated time saved |
-| **6 - Red-Flag Alerts** | 8 rules with score, severity, description and recommended action; configurable thresholds; **ML anomaly ranking** with reasons and a rules-vs-model comparison; **review workflow** (Open / Under review / Cleared / Escalated, rationale required, logged); red flag -> target sample linkage |
-| **7 - Fuzzy Matching** | Candidate pairs of differently-keyed postings that are probably the same transaction, with score and reasons; confirm or reject; confirmed links feed evidence reuse |
-| **8 - Summary & Export** | Key figures and the **Excel working paper** download |
-| **9 - Engagements & Users** | Create, rename and archive engagements; add users, set roles, deactivate, reset passwords; access log |
+| **1 客户资料接收 Client Data Intake** (V4.0) | Engagement profile (no CSV needed; applicable standards for the entity type and period); files received with SHA-256 and a missing-document list; group structure (entities, ownership, the client's and the auditor's view of consolidation scope, no 50% rule) and audit components; trial-balance import: header and 20 fields recognised with confidence, manual field mapping, unit / direction / period / entity settings, preview, confirm as a new data version |
+| **2 数据校验及科目映射 Data Validation & Mapping** (V4.0) | TB-01..TB-14 matrix (Passed / Failed / Warning / Not Applicable / Insufficient Data) with expected, actual, difference and source row, and follow-ups; account mapping suggestions (history, code + name, peer company, synonym, fuzzy) confirmed by the auditor with a reason; balance sheet and income statement lines with reclassifications; version diff and impact |
+| **3 集团财务数据 Group Financial Data** (V4.0) | Pre-elimination aggregate by legal entity, component or segment, clearly not a consolidation; untranslated foreign-currency and missing entities flagged; writes the scoping inputs for module 7 |
+| **0 项目概览 Dashboard** | Overall progress; each workflow stage as Done / In progress / Not started / Needs attention; **open items** ranked High / Medium / Low with a button to the page that resolves each; scope and testing coverage, red-flag review by type and misstatements vs SAD / TE / PM; recent activity; **all engagements** at a glance |
+| **9 明细数据接收 Detailed Data Intake** | V3 CSV templates (transactions, evidence) or the V3 sample group "ABC Holdings FY2026"; importing the client's own journal is P1 |
+| **5 重要性水平 Materiality** | Candidate benchmarks from the mapped trial balances (group pre-elimination and each entity, with source); percentages labelled as example parameters, not CSA 1221 requirements; PM = benchmark x % x adjustment; TE and SAD as % of PM; every revision kept as a version, one active; **preview a revision's impact** before saving; **compare any two versions** (inputs, PM drivers, account scope and samples); version history chart; switch the active version (Reviewer, reason logged) |
+| **7 集团审计范围 Group Scoping** | Component scope (Full / Specific / Analytical review) from contribution and risk; account scope (Target + NSS / Target / NSS / Specific / None) from TE, SAD, risk and account type; **audit adjustments and re-scope**; scoping-run history with the materiality version each run used |
+| **10.1 审计抽样 Sampling** | Target items (>= TE, round amounts, period-end postings, **red-flag score >= threshold**) + seeded NSS **or MUS** from the remainder; MUS evaluation (UML vs TE); **sampling history** with run-to-run comparison |
+| **11 审计证据及复用 Evidence & Reuse** | Reusable / Partially reusable / Not reusable per sample, the assertions still to perform, a test-recording form, editable assertion requirements, and estimated time saved |
+| **10.2 异常交易提示 Red-Flag Alerts** | 8 rules with score, severity, description and recommended action; configurable thresholds; **ML anomaly ranking** with reasons and a rules-vs-model comparison; **review workflow** (Open / Under review / Cleared / Escalated, rationale required, logged); red flag -> target sample linkage |
+| **10.3 模糊匹配 Fuzzy Matching** | Candidate pairs of differently-keyed postings that are probably the same transaction, with score and reasons; confirm or reject; confirmed links feed evidence reuse |
+| **13 审计底稿及导出 Working Papers & Export** | Key figures and the **Excel working paper** download (V4.0 adds data versions, TB checks, mappings and the pre-elimination aggregate) |
+| **14 系统管理 Administration** | Create, rename and archive engagements; add users, set roles, deactivate, reset passwords; access log; **standards registry** (CSA / CAS versions, effective dates by entity type, status, source, and each rule's basis and tests) |
 
 ### Screenshots
 
@@ -172,7 +196,7 @@ Severity: High >= 70, Medium >= 40. A transaction's red-flag score is its
 highest alert + 5 per extra alert (max 100); at or above the threshold
 (default 70) it is forced into the target sample. The same economic
 transaction in two accounts is never reported as a duplicate. All thresholds
-are adjustable on page 6.
+are adjustable on module 10.2.
 
 ### ML anomaly detection (V3)
 Rules catch patterns someone thought of in advance; the model asks which
@@ -293,7 +317,7 @@ and last activity.
 ### Materiality versions (V3)
 Materiality is never edited in place: every revision is a new version, with
 who created it and why, and exactly one is active. For any two versions, or
-the active version and an unsaved proposal, page 2 shows:
+the active version and an unsaved proposal, module 5 shows:
 
 - **inputs and outputs side by side** with the change in amount and %;
 - **what drove the PM change** - PM = benchmark x % x adjustment, so the change
@@ -344,13 +368,13 @@ out**, as working papers are in desktop audit software:
 | Open | if nobody holds it, a lock file (`locks/eng_0001.json`: who, which computer, when, and the hash of the file they started from) goes into the team folder and the engagement is copied to a local cache; teammates get a **read-only copy** with a banner naming who is editing |
 | Save | the local copy goes back in one step (temp file + atomic rename), so OneDrive never syncs a half-written database |
 | Check in | save, then release the lock - automatic when you switch engagement or sign out |
-| Conflict | if the team file changed since check-out, or the lock is no longer yours, nothing is overwritten: your copy is kept as `eng_0001 (conflict ...).db` and listed on page 9 |
+| Conflict | if the team file changed since check-out, or the lock is no longer yours, nothing is overwritten: your copy is kept as `eng_0001 (conflict ...).db` and listed on module 14 |
 
 A check-out idle for 12 hours can be taken over; an administrator can
 release one (reason logged). The registry is shared too: every change to it
 is written to a copy that replaces the file in one step under a short lock.
 An existing local workspace moves to OneDrive with **Publish to OneDrive**
-on page 9; teammates then pick the shared folder under **Change workspace**
+on module 14; teammates then pick the shared folder under **Change workspace**
 on the sign-in page.
 
 ---
@@ -358,7 +382,15 @@ on the sign-in page.
 ## Architecture
 
 ```
-Streamlit UI (app.py)          sign-in + dashboard + 9 pages, deep-linkable (?page=N)
+Streamlit UI (app.py,          sign-in + 14 CSA-workflow modules, zh / en,
+  pages_cn.py)                 deep-linkable (?page=ID)
+        |
+Intake service (intake.py)     engagement profile, files, parse -> standardise ->
+                               data version, checks, mappings, statements,
+                               group aggregate, version impact, scoping inputs
+File ingestion (ingest/)       reader . header . amounts . trial_balance
+Standards registry             standards.py + data/standards/cn_standards.json
+                               (default Jurisdiction Profile: CN)
         |
 Registry (registry.py)         users, roles, engagements, access log
 Workspace (workspace.py,       this computer or a OneDrive team folder;
@@ -367,7 +399,9 @@ Workspace (workspace.py,       this computer or a OneDrive team folder;
 Service layer (pipeline.py)    import -> scoping -> red flags -> sampling -> reuse
         |
 Engines (engines/)             pure functions, no UI/DB, unit-tested
-  materiality . component_scoping . account_scoping . hashing
+  V4: account_tree . tb_checks . coa_mapping . fs_mapping
+      group_structure . tb_versions
+  V3: materiality . component_scoping . account_scoping . hashing
   sampling . evidence_reuse . red_flags . alert_review . fuzzy_match
   sampling_history . rescope . mus . anomaly (scikit-learn) . dashboard
   materiality_compare
@@ -379,15 +413,23 @@ SQLite                         auditscope_registry.db + one DB per engagement
                                (engagements/eng_NNNN.db), see docs/DATA_MODEL.md
 ```
 
-Design principles: engines separated from UI; thresholds centralised and
-configurable; every decision produces a reason field; sampling is seeded and
-reproducible.
+Design principles: engines separated from UI; parsing independent of audit
+standards; thresholds centralised and configurable and, where they are
+example parameters, labelled so; the system suggests and the auditor decides;
+every decision produces a reason field and a log entry; client data is never
+overwritten (new versions instead); sampling is seeded and reproducible; all
+processing is local. See [`docs/DESIGN_DOC.md`](docs/DESIGN_DOC.md) §5a.
 
 ## Project structure
 
 ```
 AuditScope/
-├── app.py                    # Streamlit front end (sign-in + dashboard + 9 pages)
+├── app.py                    # Streamlit front end (sign-in + 14 modules, zh / en)
+├── pages_cn.py               # modules 1-3, benchmark picker, standards registry (V4)
+├── intake.py                 # client data intake service (V4)
+├── standards.py              # standards registry loader (V4)
+├── demo_cn.py                # 华辰科技集团 demo client files + expected results (V4)
+├── ingest/                   # reader / header / amounts / trial_balance (V4)
 ├── registry.py               # users, roles, engagements, access log
 ├── workspace.py              # where the data lives; OneDrive detection, publish
 ├── teamfolder.py             # check-out / check-in for a shared OneDrive folder
@@ -409,11 +451,23 @@ AuditScope/
 │   ├── rescope.py            #   audit adjustments -> materiality and scope
 │   ├── mus.py                #   monetary unit sampling: plan, select, evaluate
 │   ├── anomaly.py            #   ML anomaly detection (Isolation Forest)
-│   └── dashboard.py          #   stage status, open items, coverage, activity
-├── tests/                    # 139 unit + end-to-end tests
-├── data/templates/           # 7 sample CSVs (simulated group, planted anomalies)
+│   ├── dashboard.py          #   stage status, open items, coverage, activity
+│   ├── account_tree.py       #   V4: account hierarchy, roll-up
+│   ├── tb_checks.py          #   V4: TB-01..TB-14
+│   ├── coa_mapping.py        #   V4: client account -> CAS reference account
+│   ├── fs_mapping.py         #   V4: statement lines, reclassifications
+│   ├── group_structure.py    #   V4: entities, components, pre-elimination aggregate
+│   └── tb_versions.py        #   V4: version differences
+├── tests/                    # 246 unit + end-to-end tests (fixtures/: V3.11 DB dump)
+├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
+├── data/demo_cn/             # 12 generated 华辰科技集团 client files (V4)
+├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
+├── data/standards/           # cn_standards.json - standards registry and rules
 ├── docs/
-│   ├── DESIGN_DOC.md         # problem, 9 modules, formulas
+│   ├── CN_REFACTOR_REVIEW.md # V4 review, Standards-to-Feature Mapping, done / not done
+│   ├── AUDIT_RULES_CN.md     # audit business rules (Chinese)
+│   ├── USER_GUIDE_CN.md      # user guide (Chinese)
+│   ├── DESIGN_DOC.md         # problem, modules, formulas, V4 architecture
 │   ├── DATA_MODEL.md         # ERD + table definitions
 │   ├── FEATURE_LIST.md       # V1 / V2 / V3 tiers
 │   ├── TIMELINE.md           # 6-week delivery plan
@@ -424,6 +478,12 @@ AuditScope/
 
 ## Input files
 
+From V4.0 the normal input is the client's own files, received on module 1:
+trial balances (xlsx / xls / csv, any of the common PRC export layouts), the
+group structure list, financial statements and account schedules. The V3 CSV
+templates below remain for transaction detail (module 9), as an internal
+format and as development test data.
+
 | File | Required | Key columns |
 |---|---|---|
 | `engagements.csv` | yes | engagement_id, group_name, financial_year, currency |
@@ -432,7 +492,7 @@ AuditScope/
 | `materiality_inputs.csv` | no | benchmark_type, benchmark_amount, percentage, te_percentage, sad_percentage |
 | `transactions.csv` | for sampling | entity_id, account_code, date, invoice / contract / bank reference, counterparty, amount |
 | `evidence_tests.csv` | no | transaction_id or transaction_hash, tested_account, assertion, test_result |
-| `audit_adjustments.csv` | no (loaded on page 3) | entity_id, account_code, account_type, amount, description |
+| `audit_adjustments.csv` | no (loaded on module 7) | entity_id, account_code, account_type, amount, description |
 
 The sample data contains deliberately planted cases (a sale posted to both
 Revenue and AR, the same sale mis-keyed in AR, duplicate invoices and bank
@@ -441,11 +501,19 @@ revenue) so every feature has something to show.
 
 ## Roadmap
 
-V1 (MVP), V2 (red-flag analytics) and V3.1-V3.11 (alert review, working-paper
+V1 (MVP), V2 (red-flag analytics), V3.1-V3.11 (alert review, working-paper
 export, fuzzy matching, sampling history, re-scope after adjustments, MUS,
 sign-in and multi-engagement, ML anomaly detection, engagement dashboard,
 materiality version comparison, redesigned sign-in and OneDrive team folders)
-are delivered. Next ideas: AI-drafted audit memo, FastAPI + PostgreSQL, SSO.
+and **V4.0 / P0** (PRC client data intake, checks, CAS mapping, statement
+lines, group structure, data versions, standards registry) are delivered.
+
+**Not built yet (P1):** preliminary analytics (4), risk assessment (6),
+scoping rebuilt on CSA 1401 significant components (7), PBC requests (8),
+journal import and reconciliation (9), misstatement management (12),
+foreign-currency translation, cross-document checks, Chinese text in the
+bodies of the V3 pages. **P2:** cross-file matching, evidence model,
+eliminations, reviewer workflow, the 2026 CAS 30 formats.
 See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
 [`docs/TIMELINE.md`](docs/TIMELINE.md).
 
@@ -453,7 +521,7 @@ See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
 
 ## Disclaimer
 
-> This project is a personal educational prototype based on general audit concepts
-> and simulated data. It does not use confidential client data or proprietary firm
+> This project is a personal educational prototype based on public auditing and
+> accounting standards, general audit concepts and simulated data. It does not use confidential client data or proprietary firm
 > methodology. All thresholds, rules and examples are for technical demonstration
 > only and do not constitute an audit opinion or methodology guidance.

@@ -119,6 +119,83 @@ CREATE TABLE IF NOT EXISTS audit_adjustments (
     description TEXT, posted_by TEXT, posted_at TEXT DEFAULT (datetime('now')),
     applied_in_version INTEGER
 );
+CREATE TABLE IF NOT EXISTS source_files (
+    file_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
+    original_name TEXT, file_hash TEXT, file_type TEXT, doc_type TEXT,
+    doc_stage TEXT, entity_id INTEGER, period_start TEXT, period_end TEXT,
+    currency TEXT, amount_unit TEXT, uploaded_by TEXT,
+    uploaded_at TEXT DEFAULT (datetime('now')), data_version INTEGER,
+    parsing_config TEXT, mapping_config TEXT, validation_status TEXT,
+    status TEXT, note TEXT, size_bytes INTEGER
+);
+CREATE TABLE IF NOT EXISTS source_blobs (
+    file_id INTEGER PRIMARY KEY, content BLOB
+);
+CREATE TABLE IF NOT EXISTS legal_entities (
+    entity_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
+    entity_name TEXT, short_name TEXT, uscc TEXT, registered_place TEXT,
+    parent_name TEXT, direct_pct REAL, indirect_pct REAL, voting_pct REAL,
+    control_basis TEXT, principal_business TEXT, segment TEXT, region TEXT,
+    functional_currency TEXT, finance_system TEXT, coa_segments TEXT,
+    is_parent INTEGER DEFAULT 0, client_in_scope TEXT, auditor_scope_view TEXT,
+    scope_basis TEXT, scope_change TEXT, scope_change_date TEXT,
+    scope_change_reason TEXT, source TEXT, updated_by TEXT,
+    updated_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS audit_components (
+    component_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
+    component_name TEXT, basis TEXT, significance TEXT, significance_reason TEXT,
+    status TEXT, decided_by TEXT, decided_at TEXT, note TEXT
+);
+CREATE TABLE IF NOT EXISTS component_entities (
+    component_id INTEGER, entity_id INTEGER,
+    PRIMARY KEY (component_id, entity_id)
+);
+CREATE TABLE IF NOT EXISTS tb_datasets (
+    dataset_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
+    entity_id INTEGER, source_file_id INTEGER, source_sheet TEXT, tb_kind TEXT,
+    tb_stage TEXT, period_start TEXT, period_end TEXT, currency TEXT,
+    amount_unit TEXT, unit_in_file TEXT, entity_in_file TEXT, version_no INTEGER,
+    is_current INTEGER DEFAULT 1, is_complete_ledger TEXT, sign_convention TEXT,
+    coa_segments TEXT, field_sources TEXT, parse_issues TEXT, confirmed_by TEXT,
+    confirmed_at TEXT DEFAULT (datetime('now')), note TEXT
+);
+CREATE TABLE IF NOT EXISTS tb_lines (
+    line_id INTEGER PRIMARY KEY AUTOINCREMENT, dataset_id INTEGER,
+    engagement_id INTEGER, entity_id INTEGER, source_file_id INTEGER,
+    source_sheet TEXT, source_row INTEGER, reporting_period_start TEXT,
+    reporting_period_end TEXT, account_code TEXT, account_name TEXT,
+    parent_account_code TEXT, account_level INTEGER, client_level TEXT,
+    is_leaf_account INTEGER, root_code TEXT, root_inferred INTEGER,
+    hierarchy_source TEXT, account_nature TEXT,
+    opening_debit_balance REAL, opening_credit_balance REAL,
+    period_debit REAL, period_credit REAL, ytd_debit REAL, ytd_credit REAL,
+    closing_debit_balance REAL, closing_credit_balance REAL,
+    opening_net_balance REAL, closing_net_balance REAL, comparative_balance REAL,
+    currency TEXT, amount_unit TEXT, auxiliary_dimension TEXT,
+    financial_statement_line TEXT, mapping_status TEXT, data_version INTEGER
+);
+CREATE INDEX IF NOT EXISTS ix_tb_lines_ds ON tb_lines (dataset_id);
+CREATE TABLE IF NOT EXISTS validation_results (
+    result_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
+    dataset_id INTEGER, entity_id INTEGER, check_id TEXT, check_name TEXT,
+    status TEXT, account_code TEXT, field TEXT, method TEXT, expected REAL,
+    actual REAL, difference REAL, source_ref TEXT, cause TEXT,
+    standard_refs TEXT, item_key TEXT, run_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS validation_followups (
+    engagement_id INTEGER, item_key TEXT, mgmt_explanation TEXT,
+    auditor_response TEXT, follow_up_status TEXT, updated_by TEXT,
+    updated_at TEXT DEFAULT (datetime('now')),
+    PRIMARY KEY (engagement_id, item_key)
+);
+CREATE TABLE IF NOT EXISTS account_mappings (
+    engagement_id INTEGER, entity_id INTEGER, client_code TEXT, client_name TEXT,
+    std_id TEXT, std_code TEXT, std_name TEXT, fs_line TEXT, method TEXT,
+    score REAL, status TEXT, mapping_version INTEGER DEFAULT 1, reason TEXT,
+    decided_by TEXT, decided_at TEXT,
+    PRIMARY KEY (engagement_id, entity_id, client_code)
+);
 CREATE TABLE IF NOT EXISTS review_logs (
     log_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
     object_type TEXT, object_key TEXT, from_status TEXT, to_status TEXT,
@@ -139,7 +216,17 @@ _MIGRATIONS = {
                 ("assertions_to_perform", "TEXT"), ("book_amount", "REAL"),
                 ("audited_amount", "REAL")],
     "alerts": [("entity_id", "INTEGER"), ("alert_key", "TEXT")],
-    "materiality_versions": [("created_by", "TEXT")],
+    "materiality_versions": [("created_by", "TEXT"), ("benchmark_source", "TEXT")],
+    # V4 (P0): engagement profile entered by the auditor, not uploaded
+    "engagements": [(c, "TEXT") for c in (
+        "client_name", "project_name", "period_start", "period_end",
+        "presentation_currency", "entity_type", "listing_status", "engagement_type",
+        "accounting_framework", "auditing_framework", "first_or_recurring",
+        "audit_scope_type", "partner", "team_members", "status", "acceptance_status",
+        "independence_status", "engagement_letter_ref", "jurisdiction")],
+    # rows generated from trial balances carry source = 'tb'
+    "components": [("source", "TEXT")],
+    "accounts": [("source", "TEXT")],
 }
 
 
@@ -217,12 +304,12 @@ def save_materiality_version(con, engagement_id: int, m: dict,
         """INSERT INTO materiality_versions
            (engagement_id, benchmark_type, benchmark_amount, percentage,
             adjustment_factor, te_percentage, sad_percentage, pm, te, sad,
-            reason_for_revision, is_active, created_by)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            reason_for_revision, is_active, created_by, benchmark_source)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (engagement_id, m["benchmark_type"], m["benchmark_amount"], m["percentage"],
          m["adjustment_factor"], m["te_percentage"], m["sad_percentage"],
          m["pm"], m["te"], m["sad"], m.get("reason_for_revision", ""),
-         1 if make_active else 0, m.get("created_by")))
+         1 if make_active else 0, m.get("created_by"), m.get("benchmark_source")))
     con.commit()
     return cur.lastrowid
 

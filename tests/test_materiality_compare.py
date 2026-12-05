@@ -177,7 +177,7 @@ def test_save_without_rescope_flags_the_scope(tmp_path):
     dash = pipeline.dashboard(c, eid)
     assert _stage(dash, "Scoping")["status"] == ATTENTION
     item = next(i for i in dash["open_items"] if i["area"] == "Scoping")
-    assert item == {"priority": MEDIUM, "area": "Scoping", "page": 3,
+    assert item == {"priority": MEDIUM, "area": "Scoping", "page": "7",
                     "item": "Scope ran under materiality v2; v3 is now active "
                             "- re-run scoping"}
     feed = [e for e in dash["activity"] if e["what"].startswith("Materiality v3")]
