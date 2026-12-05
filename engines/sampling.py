@@ -67,6 +67,16 @@ def _target_reason(amount, te, date_str, round_floor,
     return "; ".join(reasons) if reasons else None
 
 
+# CSA 1314 keeps "selecting specific items" apart from audit sampling: items
+# picked because they are large, key or flagged are tested in full as
+# specific items and are NOT a sample from which the population is projected.
+SELECTION_KIND = {"Target": "选取特定项目（非审计抽样）", "NSS": "非统计抽样",
+                  "MUS": "统计抽样（货币单元抽样）", "ALL": "检查全部项目"}
+SELECTION_KIND_EN = {"Target": "Specific items (not sampling)",
+                     "NSS": "Non-statistical sampling",
+                     "MUS": "Statistical sampling (MUS)", "ALL": "100% examination"}
+
+
 def select_samples(transactions: list[dict[str, Any]], te: float,
                    already_tested_hashes: set[str] | None = None,
                    config: dict | None = None,

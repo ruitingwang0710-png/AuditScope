@@ -32,7 +32,8 @@ def test_empty_engagement_points_to_import():
     assert dash["progress"] == 0
     assert dash["open_items"] == [{"priority": HIGH, "area": "Import data",
                                    "item": "Next step: Receive the client's trial balances "
-                                           "(or build the demo)", "page": "1"}]
+                                           "(or build the demo)", "page": "1",
+                                   "item_zh": "下一步：接收客户科目余额表（或生成演示数据）"}]
     assert snapshot(dash)["current_stage"] == "Import data"
 
 
@@ -139,7 +140,8 @@ def test_demo_dashboard(tmp_path):
     assert dash["counts"]["alerts"] == n_alerts
     assert dash["open_items"][0] == {
         "priority": HIGH, "area": "Red flags", "page": "10.2",
-        "item": f"{n_high} high-severity alerts still open or under review"}
+        "item": f"{n_high} high-severity alerts still open or under review",
+        "item_zh": f"{n_high} 条高风险提示仍未处理或在复核中"}
     prios = [i["priority"] for i in dash["open_items"]]
     assert prios == sorted(prios, key=[HIGH, MEDIUM, LOW].index)
 
@@ -150,6 +152,21 @@ def test_demo_dashboard(tmp_path):
     assert sum(r["share"] for r in dash["scope_coverage"]) == pytest.approx(1)
     assert sum(r["count"] for r in dash["alert_matrix"]) == n_alerts
     assert dash["activity"][0]["what"].startswith("Sampling run #1")
+
+
+def test_dashboard_text_in_both_languages(tmp_path):
+    """V4.1: every stage detail and open item carries Chinese beside the English."""
+    import re
+    c, eid = _demo(tmp_path)
+    dash = pipeline.dashboard(c, eid)
+    han = re.compile(r"[\u4e00-\u9fff]")
+    assert dash["stages"] and dash["open_items"]
+    for s in dash["stages"]:
+        assert han.search(s["detail_zh"]) and not han.search(s["detail"]), s
+    for i in dash["open_items"]:
+        assert han.search(i["item_zh"]) and not han.search(i["item"]), i
+    sampling = _stage(dash, "Sampling")["detail_zh"]
+    assert "个样本" in sampling and "特定项目" in sampling
 
 
 def test_review_progress_moves_the_stage(tmp_path):

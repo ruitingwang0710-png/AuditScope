@@ -31,8 +31,10 @@ All names, codes and amounts are invented.
 from __future__ import annotations
 
 import csv
+import datetime as dt
 import io
 import os
+import random
 from collections import defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -237,15 +239,184 @@ def sales_ledger() -> Ledger:
                        "1602": -1_120_000, "220201": -3_600_000, "220202": -2_204_600,
                        "2203": -980_000, "2211": -415_300, "2221": -362_100,
                        "4001": -20_000_000}, balance_to="4104")
-    L.post([("1122", "6001", 41_268_300), ("100201", "1122", 39_905_100),
-            ("1405", "220201", 25_000_000), ("1405", "220202", 6_420_500),
-            ("220201", "100201", 24_100_000), ("220202", "100202", 5_986_400),
-            ("6401", "1405", 30_854_200), ("6601", "2211", 3_456_700),
-            ("6602", "2211", 1_287_600), ("2211", "100201", 4_690_100),
-            ("6601", "1602", 380_000), ("6603", "100202", 45_300),
-            ("6801", "2221", 1_311_200), ("2221", "100201", 1_256_900),
-            ("100202", "2203", 312_000)])
+    L.post(SALES_POSTINGS)
     return L
+
+
+# The sales company's year: every posting is also in its journal (销售子公司序时账).
+# P1 planted items: it paid the parent 24,300,000 (the parent recorded 24,100,000 - the
+# last 200,000 left on 31 Dec and reached the parent in January: X-04), and on 28 Dec
+# it booked revenue of 300,000 against a supplier payable (JE-08).
+SALES_POSTINGS = [
+    ("1122", "6001", 41_268_300), ("100201", "1122", 39_905_100),
+    ("1405", "220201", 25_000_000), ("1405", "220202", 6_420_500),
+    ("220201", "100201", 24_300_000), ("220202", "100202", 5_986_400),
+    ("6401", "1405", 30_854_200), ("6601", "2211", 3_456_700),
+    ("6602", "2211", 1_287_600), ("2211", "100201", 4_690_100),
+    ("6601", "1602", 380_000), ("6603", "100202", 45_300),
+    ("6801", "2221", 1_311_200), ("2221", "100201", 1_256_900),
+    ("100202", "2203", 312_000), ("220202", "6001", 300_000)]
+
+
+SALES_CUSTOMERS = ["杭州明拓自动化有限公司", "南京恒岳设备有限公司", "成都蓝川科技有限公司",
+                   "武汉中瑞智能装备有限公司", "广州启航机电有限公司"]
+SALES_SUPPLIERS = ["嘉兴锐丰包装材料有限公司", "常州远达配件有限公司", "温州恒信物流有限公司"]
+SALES_NAMES_J = {"100201": "银行存款-中国银行", "100202": "银行存款-建设银行", "1122": "应收账款",
+                 "1405": "库存商品", "1602": "累计折旧", "220201": "应付账款-华辰科技集团有限公司",
+                 "220202": "应付账款-其他供应商", "2203": "预收账款", "2211": "应付职工薪酬",
+                 "2221": "应交税费", "6001": "主营业务收入", "6401": "主营业务成本",
+                 "6601": "销售费用", "6602": "管理费用", "6603": "财务费用", "6801": "所得税费用"}
+JOURNAL_MISSING = 186_000          # one October sales voucher left out of the export (X-02)
+CUTOFF_SALE = 2_800_000            # 27 Dec (a Sunday) sale reversed on 8 Jan 2027
+CUTOFF_COST = 2_080_000            # its cost of sales (in the December cost transfer)
+
+
+def _split_amount(total: int, n: int, rng: random.Random, unit: int = 100) -> list[int]:
+    """n positive parts of total in multiples of `unit` (deterministic for a seeded rng)."""
+    w = [rng.uniform(0.6, 1.4) for _ in range(n)]
+    parts = [int(total * x / sum(w) / unit) * unit for x in w]
+    parts[-1] = total - sum(parts[:-1])
+    return parts
+
+
+def sales_journal() -> tuple[list[dict], list[dict], list[dict]]:
+    """
+    (2026 vouchers exported, 2027-01 vouchers, vouchers left out of the export).
+    Every SALES_POSTINGS amount is split into vouchers; planted items are carved
+    out of the same totals, so the full journal agrees with the trial balance.
+    """
+    rng = random.Random(2026)
+    vs: list[dict] = []
+
+    def v(date, desc, lines, preparer="王芳", reviewer="陈静", attach=1, export=True,
+          keep_date=False):
+        if not keep_date:                     # routine entries are posted on working days
+            wd = dt.date.fromisoformat(date).weekday()
+            if wd >= 5:
+                date = (dt.date.fromisoformat(date) - dt.timedelta(days=wd - 4)).isoformat()
+        vs.append({"date": date, "desc": desc, "lines": lines, "preparer": preparer,
+                   "reviewer": reviewer, "attach": attach, "export": export})
+
+    def d(m, day):
+        return f"2026-{m:02d}-{min(day, 28):02d}"
+
+    # 1 sales (36 slots: 34 regular + the missing October one; the December cut-off sale)
+    regular = _split_amount(41_268_300 - CUTOFF_SALE - JOURNAL_MISSING, 34, rng)
+    k = 0
+    for m in range(1, 13):
+        for j, day in enumerate((6, 15, 24)):
+            cust = SALES_CUSTOMERS[(m + j) % len(SALES_CUSTOMERS)]
+            if m == 10 and j == 2:
+                v(d(m, day), f"销售设备 {cust}", [("1122", JOURNAL_MISSING, 0, cust),
+                                                 ("6001", 0, JOURNAL_MISSING, cust)],
+                  export=False)
+                continue
+            if m == 12 and j == 2:
+                continue
+            a = regular[k]
+            k += 1
+            v(d(m, day), f"销售设备 {cust}", [("1122", a, 0, cust), ("6001", 0, a, cust)],
+              attach=2)
+    v("2026-12-27", "销售设备 南京恒岳设备有限公司（12月发货）",
+      [("1122", CUTOFF_SALE, 0, SALES_CUSTOMERS[1]), ("6001", 0, CUTOFF_SALE, SALES_CUSTOMERS[1])],
+      attach=1, keep_date=True)
+    # 2 collections
+    for i, a in enumerate(_split_amount(39_905_100, 24, rng)):
+        cust = SALES_CUSTOMERS[i % len(SALES_CUSTOMERS)]
+        v(d(i // 2 + 1, 10 if i % 2 == 0 else 26), f"收到货款 {cust}",
+          [("100201", a, 0, None), ("1122", 0, a, cust)])
+    # 3 purchases from the parent; July voucher has no reviewer (JE-06)
+    for m, a in zip([x for x in range(1, 13) if x != 7], _split_amount(21_800_000, 11, rng)):
+        v(d(m, 3), "向母公司采购商品", [("1405", a, 0, None), ("220201", 0, a, PARENT)], attach=2)
+    v("2026-07-03", "向母公司采购商品", [("1405", 3_200_000, 0, None),
+                                     ("220201", 0, 3_200_000, PARENT)], reviewer=None, attach=2)
+    # 4 other purchases; the 12 Aug one entered twice (JE-13)
+    for i, a in enumerate(_split_amount(6_420_500 - 2 * 128_600, 10, rng)):
+        sup = SALES_SUPPLIERS[i % 2]
+        v(d(i + 2, 12), f"采购包装及配件 {sup}", [("1405", a, 0, None), ("220202", 0, a, sup)])
+    for _ in range(2):
+        v("2026-08-12", f"采购包装及配件 {SALES_SUPPLIERS[0]}",
+          [("1405", 128_600, 0, None), ("220202", 0, 128_600, SALES_SUPPLIERS[0])])
+    # 5 payments to the parent: 24,100,000 received by the parent + 200,000 on 31 Dec
+    for m, a in zip(range(1, 12), _split_amount(24_100_000, 11, rng)):
+        v(d(m, 20), "支付母公司货款", [("220201", a, 0, PARENT), ("100201", 0, a, None)])
+    v("2026-12-31", "支付母公司货款", [("220201", 200_000, 0, PARENT), ("100201", 0, 200_000, None)])
+    # 6 payments to suppliers: three of 45,000 on consecutive days (JE-10)
+    for i, a in enumerate(_split_amount(5_986_400 - 3 * 45_000, 9, rng)):
+        sup = SALES_SUPPLIERS[i % 2]
+        v(d(i + 2, 22), f"支付货款 {sup}", [("220202", a, 0, sup), ("100202", 0, a, None)])
+    for day in (23, 24, 25):
+        v(f"2026-11-{day}", f"支付货款 {SALES_SUPPLIERS[0]}",
+          [("220202", 45_000, 0, SALES_SUPPLIERS[0]), ("100202", 0, 45_000, None)])
+    # 7-12 monthly routine entries
+    monthly = [("6401", "1405", 30_854_200, "结转销售成本"),
+               ("6601", "2211", 3_456_700, "计提销售人员工资"),
+               ("6602", "2211", 1_287_600, "计提管理人员工资"),
+               ("2211", "100201", 4_690_100, "发放工资"),
+               ("6601", "1602", 380_000, "计提折旧"),
+               ("6603", "100202", 45_300, "银行手续费")]
+    for dr, cr, total, desc in monthly:
+        for m, a in zip(range(1, 13), _split_amount(total, 12, rng)):
+            v(d(m, 28), desc, [(dr, a, 0, None), (cr, 0, a, None)], attach=0 if "结转" in desc
+              else 1)
+    for (m, a) in zip((3, 6, 9, 12), _split_amount(1_311_200, 4, rng)):
+        v(f"2026-{m:02d}-{30 if m in (6, 9) else 31}", "计提企业所得税",
+          [("6801", a, 0, None), ("2221", 0, a, None)])
+    for (m, a) in zip((1, 4, 7, 10), _split_amount(1_256_900, 4, rng)):
+        v(d(m, 15), "缴纳企业所得税", [("2221", a, 0, None), ("100201", 0, a, None)])
+    for i, a in enumerate(_split_amount(312_000, 3, rng)):
+        cust = SALES_CUSTOMERS[2 + i]
+        v(d(4 * i + 3, 9), f"收到预收货款 {cust}", [("100202", a, 0, None), ("2203", 0, a, cust)])
+    # revenue booked against a supplier payable, prepared and approved by one person
+    v("2026-12-28", f"供应商货款抵减 {SALES_SUPPLIERS[2]}",
+      [("220202", 300_000, 0, SALES_SUPPLIERS[2]), ("6001", 0, 300_000, SALES_SUPPLIERS[2])],
+      preparer="刘洋", reviewer="刘洋", attach=0)
+
+    def number(vouchers):
+        vouchers.sort(key=lambda x: x["date"])
+        per: dict[str, int] = defaultdict(int)
+        for x in vouchers:
+            per[x["date"][:7]] += 1
+            x["no"] = per[x["date"][:7]]
+        return vouchers
+
+    number(vs)
+    sub = [{"date": "2027-01-08", "desc": "冲回南京恒岳设备有限公司12月发货收入（客户尚未验收）",
+            "lines": [("6001", CUTOFF_SALE, 0, SALES_CUSTOMERS[1]),
+                      ("1122", 0, CUTOFF_SALE, SALES_CUSTOMERS[1])],
+            "preparer": "王芳", "reviewer": "陈静", "attach": 1, "export": True},
+           {"date": "2027-01-12", "desc": f"销售设备 {SALES_CUSTOMERS[0]}",
+            "lines": [("1122", 1_236_500, 0, SALES_CUSTOMERS[0]),
+                      ("6001", 0, 1_236_500, SALES_CUSTOMERS[0])],
+            "preparer": "王芳", "reviewer": "陈静", "attach": 2, "export": True},
+           {"date": "2027-01-20", "desc": f"收到货款 {SALES_CUSTOMERS[3]}",
+            "lines": [("100201", 980_000, 0, None), ("1122", 0, 980_000, SALES_CUSTOMERS[3])],
+            "preparer": "王芳", "reviewer": "陈静", "attach": 1, "export": True}]
+    number(sub)
+    return ([x for x in vs if x["export"]], sub, [x for x in vs if not x["export"]])
+
+
+def _journal_sheet(vouchers: list[dict], entity: str, period: str):
+    """金蝶云星空 凭证查询 export: date and voucher printed on a voucher's first line only."""
+    def fill(ws):
+        ws.append(["凭证查询"])
+        ws.append([f"账簿：{entity}"])
+        ws.append([f"会计期间：{period}"])
+        ws.append(["日期", "会计期间", "凭证字号", "分录号", "摘要", "科目编码", "科目名称",
+                   "往来单位", "币别", "借方金额", "贷方金额", "制单", "审核", "过账", "附件数"])
+        for x in vouchers:
+            y, m = int(x["date"][:4]), int(x["date"][5:7])
+            for i, (code, dr, cr, cp) in enumerate(x["lines"]):
+                ws.append([x["date"] if i == 0 else None, f"{y}年{m}期",
+                           f"记-{x['no']}" if i == 0 else None, i + 1, x["desc"], code,
+                           SALES_NAMES_J[code], cp, "人民币", dr or None, cr or None,
+                           x["preparer"], x["reviewer"], x["reviewer"] or None,
+                           x["attach"] if i == 0 else None])
+        ws.append([None, None, None, None, "合计", None, None, None, None,
+                   sum(dr for x in vouchers for _, dr, _, _ in x["lines"]),
+                   sum(cr for x in vouchers for _, _, cr, _ in x["lines"])])
+        ws.append(["制表：王芳", None, None, None, None, "审核：陈静"])
+    return fill
 
 
 def rnd_ledger() -> Ledger:
@@ -450,7 +621,7 @@ def _fs_sheet(L: Ledger, title: str, prior: bool = False):
         ws.append([title])
         ws.append([f"编制单位：{PARENT}", None, "单位：元"])
         ws.append(["项目", "期末余额" if not prior else "2025年12月31日"])
-        rows = {r["code"]: r for r in L.rows()}
+        rows = {r["code"]: r for r in L.rows() if not r["aux"]}   # account rows, not detail
 
         def g(*codes, sign=1):
             return round(sign * sum(rows[c]["close"] for c in codes if c in rows), 2)
@@ -527,6 +698,7 @@ FILES = {
     "fs_prior": "2025年财务报表.xlsx",
     "fs_draft": "2026年初步财务报表.xlsx",
     "schedules": "部分科目组成.xlsx",
+    "journal": "销售子公司序时账.xlsx",
 }
 
 # file key -> (doc type, entity, tb kind, stage, sheet)
@@ -543,6 +715,7 @@ MANIFEST = {
     "fs_draft": ("财务报表", PARENT, None, "客户原始报表", None),
     "schedules": ("科目组成及明细", PARENT, None, None, None),
     "parent_v2": ("科目余额表", PARENT, "本期", "客户调整后", None),
+    "journal": ("序时账", SALES, None, None, None),
 }
 
 EXPECTED = [
@@ -565,9 +738,34 @@ EXPECTED = [
     ("明细供应商借方余额", "parent", "宁波华瑞借方余额 550,000 重分类至预付款项"),
     ("研发费用记在管理费用下", "rnd", "660201 研发费用 单独映射至“研发费用”，未单独映射时提示"),
     ("应交增值税借方余额", "parent", "重分类至其他流动资产"),
-    ("外币报表未折算", "hk", "集团汇总标识为不完整"),
+    ("外币报表（港币）", "hk", "未录入汇率时标识为尚未折算、集团汇总不完整；录入汇率后按折算金额汇总"),
     ("持股 49% 但纳入合并范围", "structure", "不按 50% 规则判断；记录控制依据"),
     ("更新版科目余额表", "parent_v2", "生成 v2，旧版保留；收入、利润总额变化并提示影响"),
+    # P1
+    ("序时账只在凭证第一行打印日期和凭证号", "journal", "按凭证延续日期及凭证号，每行保留原始行号"),
+    ("序时账导出遗漏一张凭证", "journal", "J-02 2026-10 凭证号不连续；J-06（X-02）应收账款借方、"
+                                     "主营业务收入贷方各差 186,000"),
+    ("期末大额收入期后冲回（收入跨期）", "journal", "JE-01/JE-03/JE-04：12月27日（周日）2,800,000；"
+                                             "JE-02：2027年1月8日冲回"),
+    ("收入的异常对方科目", "journal", "JE-08：借记应付账款、贷记主营业务收入 300,000；"
+                                 "JE-07 制单人与审核人相同"),
+    ("缺失审批记录", "journal", "JE-06：7月向母公司采购 3,200,000 的凭证无审核人"),
+    ("重复交易", "journal", "JE-13：8月12日两张内容完全相同的采购凭证"),
+    ("疑似拆分付款", "journal", "JE-10：11月23–25日向嘉兴锐丰付款三笔各 45,000"),
+    ("集团内部往来差异", "sales", "X-04 未通过：母公司应收华辰销售 4,500,000，华辰销售应付母公司 "
+                              "4,300,000，差额 200,000（12月31日在途款）"),
+    ("内部往来只有一方注明单位", "rnd", "X-04 警告：母公司其他应收款-研发科技 2,000,000，研发子公司"
+                                  "其他应付款未注明单位，需人工核对"),
+    ("科目组成与余额表不一致", "schedules", "X-03：北京星衡明细多 200,000；明细表按 v1 编制，"
+                                      "深圳拓维与 v2 相差 1,500,000"),
+    ("初步报表与更新版余额表不一致", "fs_draft", "X-01 未通过：初步报表按 v1 编制且未重分类明细"
+                                          "反向余额（应收账款、应付账款、货币资金）"),
+    ("外币报表折算", "hk", "按示例汇率折算后计入集团汇总；未提供期初未分配利润人民币金额，"
+                       "X-05 警告"),
+    ("与母公司的大额采购往来", "journal", "JE-11：按往来单位及科目汇总为一条提示（23 笔），"
+                                   "与 X-04 对照"),
+    ("已更正及未更正错报", "journal", "AJE-002 已更正；AJE-001 及 DIS-001 未更正，汇总评价并提示"
+                                  "性质上可能重大的事项"),
 ]
 
 
@@ -596,6 +794,9 @@ def build_files(out_dir: str = DEMO_DIR) -> dict[str, str]:
                                                       "资产负债表（摘要）", True))])
     data["fs_draft"] = _xlsx([("资产负债表", _fs_sheet(p, "资产负债表（摘要，初步）"))])
     data["schedules"] = _xlsx([("应收账款", _schedule_sheet(p))])
+    j26, j27, _missing = sales_journal()
+    data["journal"] = _xlsx([("2026年", _journal_sheet(j26, SALES, "2026年第1期 至 2026年第12期")),
+                             ("2027年1月", _journal_sheet(j27, SALES, "2027年第1期"))])
     out = {}
     for k, content in data.items():
         path = os.path.join(out_dir, FILES[k])
@@ -606,17 +807,24 @@ def build_files(out_dir: str = DEMO_DIR) -> dict[str, str]:
 
 
 # ----------------------------------------------------------------- import
+HK_RATES = {"closing": 0.9120, "average": 0.9165, "historical": 0.8650, "opening_rate": 0.9230,
+            "source": "演示用示例汇率（非中国人民银行公布数；实际业务请录入公布的人民币汇率中间价及取数日期）"}
+
+
 def import_demo(c, by: str, files: dict[str, str] | None = None,
-                with_update: bool = True) -> dict:
+                with_update: bool = True, with_p1: bool = True) -> dict:
     """
-    Run the P0 intake on the demo files with the system's own recognition:
+    Run the intake on the demo files with the system's own recognition:
     engagement, group structure, components, trial balances, prior year,
     high-score mapping suggestions confirmed in bulk (as a user would with
-    the bulk button), scoping inputs, materiality from the group PBT, and
-    finally the client's updated parent trial balance as version 2.
+    the bulk button), example FX rates for the Hong Kong company, scoping
+    inputs, materiality from the group PBT, and the client's updated parent
+    trial balance as version 2. with_p1 then imports the sales journal and
+    runs the P1 checks (see demo_p1).
     """
     import intake
     import pipeline
+    import planning
     from ingest import reader
 
     files = files or build_files()
@@ -692,6 +900,10 @@ def import_demo(c, by: str, files: dict[str, str] | None = None,
         ds = intake.current_dataset_id(c, eid, i)
         if ds:
             intake.run_validation(c, eid, ds)     # re-run now P&L accounts are mapped
+    r = HK_RATES
+    planning.save_fx(c, eid, ids[HK], closing=r["closing"], average=r["average"],
+                     historical=r["historical"], opening_rate=r["opening_rate"],
+                     opening_re_cny=None, source=r["source"], by=by)
     prep = intake.prepare_scoping(c, eid, by)
     group_pbt = next(x for x in intake.benchmark_candidates(c, eid)
                      if x["level"].startswith("集团") and x["benchmark_type"] == "PBT")
@@ -706,8 +918,63 @@ def import_demo(c, by: str, files: dict[str, str] | None = None,
     if with_update:
         tb("parent_v2", PARENT, stage="客户调整后")
         intake.suggest_mappings(c, eid, ids[PARENT])
-    return {"engagement_id": eid, "entities": len(ids), "confirmed": n_conf,
-            "scoping": prep}
+    out = {"engagement_id": eid, "entities": len(ids), "confirmed": n_conf, "scoping": prep}
+    if with_p1:
+        out["p1"] = demo_p1(c, eid, by, files, ids, store)
+    return out
+
+
+def demo_p1(c, eid: int, by: str, files: dict[str, str], ids: dict[str, int], store) -> dict:
+    """
+    P1 steps on the demo: the sales company's journal (period + January 2027),
+    cross-document checks, journal-entry testing, preliminary analytics, the two
+    CSA 1141 matters recorded for assessment, and three example misstatements
+    (one corrected, two not). Judgements stay with the user: risks are left
+    unassessed and no scope decision is made.
+    """
+    import fieldwork
+    import planning
+    from ingest import reader
+
+    fid, content = store("journal")
+    wb = reader.read_workbook(content, FILES["journal"])
+    jds = {}
+    for sheet, kind, period in (("2026年", "本期序时账", ("2026-01-01", "2026-12-31")),
+                                ("2027年1月", "期后序时账", ("2027-01-01", "2027-01-31"))):
+        sh = wb.sheet(sheet)
+        p = fieldwork.parse_journal(sh, FILES["journal"])
+        mapping = {f: v["col"] for f, v in p["fields"].items()}
+        res = fieldwork.standardise_journal(sh, p["header"], mapping, "元", period)
+        jds[kind] = fieldwork.confirm_journal(c, eid, ids[SALES], fid, sh.name, res, kind=kind,
+                                              period_start=period[0], period_end=period[1],
+                                              unit="元", by=by, mapping=mapping)
+    cross = planning.run_cross_checks(c, eid, by)
+    je = fieldwork.run_je_flags(c, eid, ids[SALES], by)
+    planning.run_analytics(c, eid, by)
+    planning.add_presumed_risks(c, eid, by)
+    mis = []
+    mis.append(fieldwork.save_misstatement(c, eid, {
+        "entity_id": ids[SALES], "type": "事实错报", "kind": "审计调整分录",
+        "description": "演示：12月27日向南京恒岳发货即确认收入，客户于2027年1月尚未验收，期后已冲回（收入截止）",
+        "found_by": "分录测试 JE-02 期后冲回、截止测试", "mgmt_response": "管理层认为金额不重大，未调整",
+        "status": "未更正"}, [{"account_code": "6001", "debit": CUTOFF_SALE},
+                            {"account_code": "1122", "credit": CUTOFF_SALE},
+                            {"account_code": "1405", "debit": CUTOFF_COST},
+                            {"account_code": "6401", "credit": CUTOFF_COST}], by))
+    mis.append(fieldwork.save_misstatement(c, eid, {
+        "entity_id": ids[SALES], "type": "事实错报", "kind": "审计调整分录",
+        "description": "演示：以供应商货款抵减确认收入 300,000，无相关销售交易",
+        "found_by": "分录测试 JE-08 收入的异常对方科目", "mgmt_response": "同意调整，已于审定前账套更正",
+        "status": "已更正"}, [{"account_code": "6001", "debit": 300_000},
+                            {"account_code": "220202", "credit": 300_000}], by))
+    mis.append(fieldwork.save_misstatement(c, eid, {
+        "entity_id": ids[PARENT], "type": "事实错报", "kind": "列报及披露错报",
+        "description": "演示：母公司财务报表附注未披露对华辰销售的关联方销售",
+        "amount": 25_000_000, "disclosure_effect": "关联方交易附注（第1323号）",
+        "qualitative": 1, "qualitative_reason": "关联方交易披露，金额以外的性质因素",
+        "status": "未更正", "found_by": "关联方识别程序"}, [], by))
+    return {"journals": jds, "cross_checks": len(cross), "je_flags": len(je["flags"]),
+            "misstatements": mis}
 
 
 if __name__ == "__main__":

@@ -201,6 +201,121 @@ CREATE TABLE IF NOT EXISTS review_logs (
     object_type TEXT, object_key TEXT, from_status TEXT, to_status TEXT,
     note TEXT, changed_by TEXT, changed_at TEXT DEFAULT (datetime('now'))
 );
+-- ---------------------------------------------------------------- V4 P1
+CREATE TABLE IF NOT EXISTS engagement_settings (
+    engagement_id INTEGER, key TEXT, value TEXT, updated_by TEXT, updated_at TEXT,
+    PRIMARY KEY (engagement_id, key)
+);
+CREATE TABLE IF NOT EXISTS fx_rates (
+    engagement_id INTEGER, entity_id INTEGER, currency TEXT, closing_rate REAL,
+    average_rate REAL, historical_rate REAL, opening_rate REAL, opening_re_cny REAL,
+    rate_source TEXT, updated_by TEXT, updated_at TEXT,
+    PRIMARY KEY (engagement_id, entity_id)
+);
+CREATE TABLE IF NOT EXISTS cross_check_results (
+    result_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER, scope TEXT,
+    ref_id INTEGER, entity_id INTEGER, check_id TEXT, check_name TEXT, status TEXT,
+    account_code TEXT, field TEXT, method TEXT, expected REAL, actual REAL,
+    difference REAL, source_ref TEXT, cause TEXT, item_key TEXT, run_by TEXT,
+    run_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS journal_datasets (
+    jds_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER, entity_id INTEGER,
+    source_file_id INTEGER, source_sheet TEXT, doc_kind TEXT, period_start TEXT,
+    period_end TEXT, amount_unit TEXT, version_no INTEGER, is_current INTEGER DEFAULT 1,
+    field_map TEXT, n_lines INTEGER, n_vouchers INTEGER, total_debit REAL,
+    total_credit REAL, n_out_of_period INTEGER, excluded_rows TEXT, parse_issues TEXT,
+    reconcile_basis TEXT, confirmed_by TEXT, confirmed_at TEXT, note TEXT
+);
+CREATE TABLE IF NOT EXISTS journal_lines (
+    jline_id INTEGER PRIMARY KEY AUTOINCREMENT, jds_id INTEGER, engagement_id INTEGER,
+    entity_id INTEGER, source_row INTEGER, voucher_date TEXT, period TEXT,
+    voucher_type TEXT, voucher_no INTEGER, voucher_key TEXT, line_no TEXT,
+    account_code TEXT, account_name TEXT, tb_account_code TEXT, fs_line TEXT,
+    description TEXT, debit REAL, credit REAL, net REAL, currency TEXT, fc_amount REAL,
+    rate REAL, counterparty TEXT, department TEXT, project TEXT, preparer TEXT,
+    reviewer TEXT, poster TEXT, attachments INTEGER, source_doc TEXT, in_period INTEGER
+);
+CREATE INDEX IF NOT EXISTS ix_journal_lines_ds ON journal_lines (jds_id);
+CREATE TABLE IF NOT EXISTS je_flags (
+    flag_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER, jds_id INTEGER,
+    entity_id INTEGER, flag_key TEXT, rule TEXT, rule_name TEXT, severity TEXT,
+    voucher_key TEXT, voucher_date TEXT, account_code TEXT, account_name TEXT,
+    counterparty TEXT, description TEXT, amount REAL, source_row INTEGER, message TEXT,
+    run_by TEXT, run_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS je_flag_reviews (
+    engagement_id INTEGER, flag_key TEXT, status TEXT, note TEXT,
+    further_procedure INTEGER DEFAULT 0, reviewed_by TEXT, reviewed_at TEXT,
+    PRIMARY KEY (engagement_id, flag_key)
+);
+CREATE TABLE IF NOT EXISTS populations (
+    population_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
+    entity_id INTEGER, component_id INTEGER, jds_id INTEGER, fs_line TEXT,
+    account_codes TEXT, objective TEXT, test_type TEXT, assertions TEXT,
+    sampling_unit TEXT, side TEXT, period_start TEXT, period_end TEXT, n_items INTEGER,
+    amount REAL, n_excluded INTEGER, excluded_amount REAL, exclusions TEXT,
+    tb_amount REAL, completeness_status TEXT, completeness_note TEXT,
+    is_current INTEGER DEFAULT 1, created_by TEXT, created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS analytics_followups (
+    engagement_id INTEGER, item_key TEXT, scope TEXT, item TEXT, stage TEXT,
+    mgmt_explanation TEXT, auditor_analysis TEXT, status TEXT, risk_id INTEGER,
+    further_procedure TEXT, updated_by TEXT, updated_at TEXT,
+    PRIMARY KEY (engagement_id, item_key)
+);
+CREATE TABLE IF NOT EXISTS entity_understanding (
+    engagement_id INTEGER, entity_id INTEGER, topic TEXT, content TEXT,
+    source TEXT, updated_by TEXT, updated_at TEXT,
+    PRIMARY KEY (engagement_id, entity_id, topic)
+);
+CREATE TABLE IF NOT EXISTS risks (
+    risk_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER, risk_no TEXT,
+    level TEXT, kind TEXT, title TEXT, description TEXT, entity_id INTEGER,
+    component_id INTEGER, fs_line TEXT, account_code TEXT, assertions TEXT,
+    inherent_risk TEXT, control_risk TEXT, is_significant INTEGER DEFAULT 0,
+    significance_reason TEXT, is_fraud INTEGER DEFAULT 0, rebutted INTEGER DEFAULT 0,
+    rebuttal_reason TEXT, source TEXT, prompt_key TEXT, response TEXT,
+    procedures TEXT, test_results TEXT, findings TEXT, status TEXT,
+    created_by TEXT, created_at TEXT, updated_by TEXT, updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS scoping_decisions (
+    decision_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
+    component_id INTEGER, version_no INTEGER, is_current INTEGER DEFAULT 1,
+    shares TEXT, financial_pointer TEXT, financial_significance INTEGER,
+    risk_significance INTEGER, significance TEXT, significant_risks TEXT,
+    other_factors TEXT, work_type TEXT, specific_scope TEXT,
+    component_materiality REAL, component_te REAL, reporting_threshold REAL,
+    rationale TEXT, change_reason TEXT, materiality_version_id INTEGER,
+    decided_by TEXT, decided_at TEXT
+);
+CREATE TABLE IF NOT EXISTS component_auditors (
+    component_id INTEGER, engagement_id INTEGER, firm TEXT, partner TEXT,
+    competence TEXT, independence TEXT, communications TEXT, work_assigned TEXT,
+    component_materiality REAL, reporting_threshold REAL, status TEXT,
+    involvement TEXT, findings TEXT, open_matters TEXT, updated_by TEXT,
+    updated_at TEXT, PRIMARY KEY (engagement_id, component_id)
+);
+CREATE TABLE IF NOT EXISTS pbc_requests (
+    engagement_id INTEGER, request_id TEXT, entity_id INTEGER, component_id INTEGER,
+    cycle TEXT, fs_line TEXT, risk_id INTEGER, procedure TEXT, item TEXT, purpose TEXT,
+    reason TEXT, requested_on TEXT, due_on TEXT, owner TEXT, file_ids TEXT,
+    status TEXT, follow_up TEXT, created_by TEXT, created_at TEXT, updated_by TEXT,
+    updated_at TEXT, PRIMARY KEY (engagement_id, request_id)
+);
+CREATE TABLE IF NOT EXISTS misstatements (
+    mis_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER, mis_no TEXT,
+    entity_id INTEGER, component_id INTEGER, type TEXT, kind TEXT, description TEXT,
+    amount REAL, tax_effect REAL, disclosure_effect TEXT, found_by TEXT,
+    evidence_ref TEXT, mgmt_response TEXT, status TEXT, qualitative INTEGER DEFAULT 0,
+    qualitative_reason TEXT, prior_year INTEGER DEFAULT 0, auditor_evaluation TEXT,
+    review_status TEXT, reviewed_by TEXT, risk_id INTEGER, source_key TEXT,
+    created_by TEXT, created_at TEXT, updated_by TEXT, updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS misstatement_lines (
+    mis_id INTEGER, line_no INTEGER, account_code TEXT, account_name TEXT,
+    fs_line TEXT, debit REAL, credit REAL, PRIMARY KEY (mis_id, line_no)
+);
 """
 
 
@@ -214,7 +329,9 @@ def connect(db_path: str = DEFAULT_DB) -> sqlite3.Connection:
 _MIGRATIONS = {
     "samples": [("reuse_reason", "TEXT"), ("assertions_reused", "TEXT"),
                 ("assertions_to_perform", "TEXT"), ("book_amount", "REAL"),
-                ("audited_amount", "REAL")],
+                ("audited_amount", "REAL"),
+                # V4 P1: which population a sample came from and how it was picked
+                ("population_id", "INTEGER"), ("selection_kind", "TEXT")],
     "alerts": [("entity_id", "INTEGER"), ("alert_key", "TEXT")],
     "materiality_versions": [("created_by", "TEXT"), ("benchmark_source", "TEXT")],
     # V4 (P0): engagement profile entered by the auditor, not uploaded
@@ -227,6 +344,9 @@ _MIGRATIONS = {
     # rows generated from trial balances carry source = 'tb'
     "components": [("source", "TEXT")],
     "accounts": [("source", "TEXT")],
+    # V4 P1: transactions built from an imported journal carry their origin
+    "transactions": [("source", "TEXT"), ("journal_line_id", "INTEGER"),
+                     ("population_id", "INTEGER"), ("description", "TEXT")],
 }
 
 
@@ -388,16 +508,18 @@ def set_transaction_hashes(con, id_hash_pairs) -> None:
 def save_samples(con, engagement_id: int, rows: list[dict]) -> int:
     """Replace all samples for an engagement with the supplied rows."""
     con.execute("DELETE FROM samples WHERE engagement_id=?", (engagement_id,))
+    from engines.sampling import SELECTION_KIND
     con.executemany(
         """INSERT INTO samples
            (engagement_id, entity_id, account_code, transaction_hash, sample_type,
             selection_reason, selected_by, selected_at, testing_status, reuse_status,
-            book_amount)
-           VALUES (?,?,?,?,?,?,?,datetime('now'),?,?,?)""",
+            book_amount, population_id, selection_kind)
+           VALUES (?,?,?,?,?,?,?,datetime('now'),?,?,?,?,?)""",
         [(engagement_id, r.get("entity_id"), r.get("account_code"),
           r["transaction_hash"], r["sample_type"], r["selection_reason"],
           r.get("selected_by", "system"), r["testing_status"], r["reuse_status"],
-          r.get("book_amount"))
+          r.get("book_amount"), r.get("population_id"),
+          SELECTION_KIND.get(r["sample_type"], r["sample_type"]))
          for r in rows])
     con.commit()
     return len(rows)

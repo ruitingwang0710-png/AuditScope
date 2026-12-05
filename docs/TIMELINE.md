@@ -203,6 +203,21 @@ Deliverables:
 - [x] 107 more tests (246 in total); every module opened in zh and en with
       Streamlit AppTest; checked in the browser
 
+### V4.1 - PRC group audit, P1: planning and fieldwork (done)
+- [x] Eight new engines (FX translation, cross-document checks, journal checks
+      and journal-entry rules, analytics, risk, CSA 1401 scoping, PBC,
+      misstatements) and `ingest/journal.py`
+- [x] `planning.py` and `fieldwork.py` services; 16 new tables and 6 added
+      columns, additive migration tested on a V4.0 database
+- [x] Modules 4, 6, 8 and 12; P1 sections on modules 2, 3, 7, 9, 10.1 and 10.2;
+      dashboard metrics and open items; 16 draft working-paper sheets
+- [x] V3 page bodies, setup and sign-in (language switch before sign-in) and
+      the dashboard's stages and open items in Chinese and English
+- [x] 华辰科技集团 demo: sales subsidiary journal (2026 and January 2027),
+      example FX rates, three misstatements; 36 planted issues in total
+- [x] 41 more tests (287 in total); every module opened in zh
+      and en with Streamlit AppTest; checked in the browser
+
 ---
 
 ## Milestones

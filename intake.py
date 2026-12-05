@@ -31,6 +31,7 @@ import pandas as pd
 import db
 import standards
 from engines import account_tree, coa_mapping, fs_mapping, group_structure, tb_checks
+from engines import fx as fx_engine
 from engines import tb_versions
 from ingest import header as hdr
 from ingest import reader, trial_balance
@@ -407,26 +408,55 @@ def save_followup(c, eid: int, item_key: str, mgmt: str | None, auditor: str | N
 
 
 def cross_document_checks(c, eid: int) -> list[dict]:
-    """Checks that need other client documents: listed with what is missing."""
+    """
+    One line per check across documents: the worst stored result (module 2
+    runs X-01/X-03..X-06, module 9 runs X-02 when a journal is confirmed), or
+    which document is missing / that the check has not been run.
+    """
     have = set(pd.read_sql("SELECT DISTINCT doc_type FROM source_files WHERE "
                            "engagement_id=?", c, params=(eid,))["doc_type"])
-    n_ent = c.execute("SELECT COUNT(*) FROM legal_entities WHERE engagement_id=?",
-                      (eid,)).fetchone()[0]
-    need = [("X-01", "科目组成与科目余额表勾稽", "科目组成及明细"),
+    ents = entities(c, eid)
+    if ents:
+        have.add("集团架构及子公司清单")
+    stored = pd.read_sql(
+        "SELECT r.check_id, r.status, r.cause FROM cross_check_results r WHERE "
+        "r.engagement_id=? AND (r.scope='cross' OR (r.scope='journal' AND r.ref_id IN "
+        "(SELECT jds_id FROM journal_datasets WHERE is_current=1 AND engagement_id=?)))",
+        c, params=(eid, eid))
+    stored["check_id"] = stored["check_id"].replace({"J-06": "X-02"})
+    order = [tb_checks.FAILED, tb_checks.WARNING, tb_checks.INSUFFICIENT, tb_checks.NA,
+             tb_checks.PASSED]
+    foreign = [e["entity_name"] for e in ents
+               if (e.get("functional_currency") or "CNY").upper() not in CNY]
+    need = [("X-01", "财务报表与科目余额表映射结果核对", "财务报表"),
             ("X-02", "序时账与科目余额表发生额勾稽", "序时账"),
-            ("X-03", "科目余额表与财务报表勾稽", "财务报表"),
-            ("X-04", "单体数据与合并报表底稿勾稽", "合并报表底稿"),
-            ("X-05", "集团内部往来及抵销数据勾稽", "合并调整及抵销分录")]
+            ("X-03", "科目组成明细与科目余额表核对", "科目组成及明细"),
+            ("X-04", "集团内部往来余额核对", "集团架构及子公司清单"),
+            ("X-05", "外币报表折算", None),
+            ("X-06", "科目余额表公司与集团架构一致", "集团架构及子公司清单")]
     out = []
     for cid, name, doc in need:
-        if doc in have:
-            status, cause = tb_checks.INSUFFICIENT, f"已收到“{doc}”，自动勾稽将在后续版本（P1）实现"
+        got = stored[stored["check_id"] == cid]
+        if cid == "X-05" and not foreign:
+            out.append({"check_id": cid, "check_name": name, "status": tb_checks.NA,
+                        "cause": "没有以外币为记账本位币的公司"})
+        elif len(got):
+            worst = min(got["status"], key=lambda s: order.index(s) if s in order else 9)
+            bad = got[got["status"] == worst]
+            cause = (bad["cause"].iloc[0] or "") + (f"（共 {len(bad)} 项）" if len(bad) > 1
+                                                    else "")
+            out.append({"check_id": cid, "check_name": name, "status": worst, "cause": cause})
+        elif doc and doc not in have:
+            out.append({"check_id": cid, "check_name": name, "status": tb_checks.INSUFFICIENT,
+                        "cause": f"缺少资料：{doc}"})
         else:
-            status, cause = tb_checks.INSUFFICIENT, f"缺少资料：{doc}"
-        out.append({"check_id": cid, "check_name": name, "status": status, "cause": cause})
-    if n_ent == 0:
-        out.append({"check_id": "X-06", "check_name": "科目余额表公司与集团架构一致",
-                    "status": tb_checks.INSUFFICIENT, "cause": "缺少资料：集团架构及子公司清单"})
+            out.append({"check_id": cid, "check_name": name, "status": tb_checks.INSUFFICIENT,
+                        "cause": "资料已收到，尚未运行勾稽" if cid != "X-02" else
+                        "序时账已收到，尚未在模块 9 确认导入"})
+    if any(d in have for d in ("合并报表底稿", "合并调整及抵销分录")):
+        out.append({"check_id": "X-07", "check_name": "合并底稿及抵销分录勾稽",
+                    "status": tb_checks.INSUFFICIENT,
+                    "cause": "合并底稿的解析与勾稽尚未实现（后续版本），请人工核对"})
     return out
 
 
@@ -844,15 +874,52 @@ def statements(c, eid: int, entity_id: int, dataset_id: int | None = None) -> di
     return out
 
 
+CNY = ("CNY", "RMB", "人民币")
+
+
+def fx_rate(c, eid: int, entity_id: int) -> dict | None:
+    df = pd.read_sql("SELECT * FROM fx_rates WHERE engagement_id=? AND entity_id=?", c,
+                     params=(eid, entity_id))
+    return _records(df)[0] if len(df) else None
+
+
+def statements_cny(c, eid: int, e: dict, dataset_id: int | None = None
+                   ) -> tuple[dict | None, str]:
+    """
+    Statements in RMB for group figures: RMB entities as they are; a foreign
+    operation translated with the rates the auditor entered (CAS 19).
+    Returns (statements or None, basis) where basis is 'CNY', 'translated' or
+    'untranslated' (no rates yet: the statements stay in the functional currency).
+    """
+    st = statements(c, eid, e["entity_id"], dataset_id)
+    if st is None:
+        return None, "none"
+    if (e.get("functional_currency") or "CNY").upper() in CNY:
+        return st, "CNY"
+    r = fx_rate(c, eid, e["entity_id"])
+    if not r or not (r.get("closing_rate") and r.get("average_rate")
+                     and r.get("historical_rate")):
+        return st, "untranslated"
+    out = fx_engine.translate(st, r["closing_rate"], r["average_rate"], r["historical_rate"],
+                              r.get("opening_rate"), r.get("opening_re_cny"))
+    out["dataset_id"] = st["dataset_id"]
+    out["rate_source"] = r.get("rate_source")
+    return out, "translated"
+
+
 def group_aggregate(c, eid: int, by: str = "entity") -> dict:
     """Pre-elimination sum of statement lines by entity, component or segment."""
     ents = entities(c, eid)
-    meta = {e["entity_name"]: e for e in ents}
-    per = {}
+    meta = {e["entity_name"]: dict(e) for e in ents}
+    per, translated = {}, []
     for e in ents:
-        st = statements(c, eid, e["entity_id"])
+        st, basis = statements_cny(c, eid, e)
         if st:
             per[e["entity_name"]] = st["lines"]
+            if basis == "translated":
+                meta[e["entity_name"]]["functional_currency"] = "CNY"
+                translated.append(f"{e['entity_name']}（{e.get('functional_currency')} → "
+                                  f"人民币，折算差额 {st['fx']['translation_difference']:,.2f}）")
     if by == "component":
         groups = {comp["component_name"]: comp["entities"] for comp in components(c, eid)}
     elif by == "segment":
@@ -861,7 +928,12 @@ def group_aggregate(c, eid: int, by: str = "entity") -> dict:
             groups.setdefault(e.get("segment") or "（未填板块）", []).append(e["entity_name"])
     else:
         groups = None
-    return group_structure.aggregate(per, meta, groups)
+    out = group_structure.aggregate(per, meta, groups)
+    out["translated"] = translated
+    if translated:
+        out["basis"] = ("抵销前汇总（未抵销内部往来及交易；外币报表已按审计人员录入的汇率折算："
+                        + "、".join(translated) + "）")
+    return out
 
 
 def benchmark_candidates(c, eid: int) -> list[dict]:
@@ -879,12 +951,14 @@ def benchmark_candidates(c, eid: int) -> list[dict]:
         label = f"{e['entity_name']} 科目余额表 v{ver[0]}（{ver[1]}）"
         for cand in fs_mapping.benchmark_candidates(st["totals"], label):
             out.append(dict(cand, level="单体", entity=e["entity_name"], currency=ccy))
+        st_cny, basis = statements_cny(c, eid, e, st["dataset_id"])
         if not group_structure.in_consolidation(e):
             skipped.append(f"{e['entity_name']}（不在合并范围）")
-        elif ccy in ("CNY", "RMB"):
-            for k, v in st["totals"].items():
+        elif basis in ("CNY", "translated"):
+            for k, v in st_cny["totals"].items():
                 agg_tot[k] = agg_tot.get(k, 0.0) + v
-            srcs.append(f"{e['entity_name']} v{ver[0]}")
+            srcs.append(f"{e['entity_name']} v{ver[0]}" + ("（已折算）" if basis == "translated"
+                                                           else ""))
         else:
             skipped.append(f"{e['entity_name']}（{ccy} 未折算）")
     if srcs:
@@ -930,16 +1004,16 @@ def prepare_scoping(c, eid: int, by: str, replace_legacy: bool = False) -> dict:
         lines_by: dict[str, dict] = {}
         for n in comp["entities"]:
             e = ents.get(n)
-            st = statements(c, eid, e["entity_id"]) if e else None
+            st, basis = statements_cny(c, eid, e) if e else (None, "none")
             if not st:
                 skipped.append(f"{n}（无科目余额表）")
                 continue
-            if (e.get("functional_currency") or "CNY").upper() not in ("CNY", "RMB"):
+            if basis == "untranslated":
                 skipped.append(f"{n}（{e['functional_currency']} 未折算）")
                 continue
             ver = c.execute("SELECT version_no FROM tb_datasets WHERE dataset_id=?",
                             (st["dataset_id"],)).fetchone()[0]
-            used.append(f"{n} v{ver}")
+            used.append(f"{n} v{ver}" + ("（已折算）" if basis == "translated" else ""))
             for k, v in st["totals"].items():
                 tot[k] = tot.get(k, 0.0) + v
             for ln in st["lines"]:

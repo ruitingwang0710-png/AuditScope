@@ -14,10 +14,9 @@ import zipfile
 import pandas as pd
 import streamlit as st
 
-import db
 import intake
 import standards
-from engines import coa_mapping, fs_mapping, tb_checks, tb_versions
+from engines import coa_mapping, tb_checks, tb_versions
 from ingest import header as hdr
 from ingest import reader, trial_balance
 
@@ -734,14 +733,14 @@ def _checks_tab(c, eid, ctx) -> None:
             if st.form_submit_button(L("保存", "Save")):
                 intake.save_followup(c, eid, k, mg or None, au or None, stt, ctx["me"])
                 st.rerun()
-    st.markdown(L("**跨资料勾稽**", "**Cross-document checks**"))
-    st.dataframe(pd.DataFrame(intake.cross_document_checks(c, eid)).assign(
-        status=lambda d: d["status"].map(status_label)), hide_index=True, width="stretch")
-    if st.button(L("重新运行全部校验", "Re-run all checks")):
+    if st.button(L("重新运行科目余额表校验", "Re-run trial balance checks")):
         ds = intake.datasets(c, eid)
         for d in ds[ds["is_current"] == 1]["dataset_id"]:
             intake.run_validation(c, eid, int(d))
         st.rerun()
+    st.divider()
+    import pages_p1                     # late import: pages_p1 imports this module
+    pages_p1.cross_checks_section(c, eid, ctx)
 
 
 def _ref_options() -> tuple[list[str], dict]:
@@ -990,10 +989,14 @@ def page_group(ctx: dict) -> None:
                  column_config=_num(pdf, [L("营业收入", "Revenue"), L("利润总额", "PBT"),
                                           L("资产总计", "Total assets")]))
 
+    import pages_p1                     # late import: pages_p1 imports this module
+    pages_p1.fx_section(c, eid, ctx)
+
     st.divider()
     st.markdown(L("**生成范围确定数据**", "**Prepare scoping data**"))
     st.write(L("按已确认的审计组成部分，把映射后的报表项目写入“5 重要性水平”和“7 集团审计范围”使用的"
-               "组成部分及报表项目数据。已录入的风险评级会保留。未确认的组成部分、外币未折算公司不包含在内。",
+               "组成部分及报表项目数据。已录入的风险评级会保留。未确认的组成部分、尚未录入汇率的外币公司"
+               "不包含在内；已录入汇率的外币公司按折算后人民币金额写入。",
                "Writes the mapped statement lines of confirmed components into the data "
                "used by pages 5 and 7. Risk ratings already entered are kept."))
     last = intake.last_prepared(c, eid)

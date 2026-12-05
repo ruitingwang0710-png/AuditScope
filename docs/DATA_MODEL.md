@@ -1,6 +1,6 @@
 # AuditScope - Data Model (ERD)
 
-**Database:** SQLite, one file per engagement plus a registry (V4.0: client data intake tables added; see the V4.0 section)
+**Database:** SQLite, one file per engagement plus a registry (V4.0: client data intake tables; V4.1: planning and fieldwork tables - see those sections)
 All amounts are stored as decimals; every table carries `created_at`.
 `transaction_hash` is the **business key** that threads through sampling, evidence
 and alerts.
@@ -537,6 +537,54 @@ never stored.
 dump (`tests/fixtures/auditscope_v3_11.sql`,
 `test_intake.py::test_v3_11_database_migrates_without_losing_data`): every
 V3.11 row is still there and the old pages keep working.
+
+### Planning and fieldwork (V4.1, P1)
+
+Sixteen tables added by P1. Like the intake tables they never change the
+client's data: checks, flags, decisions and misstatements are stored beside it,
+and a re-import creates a new version.
+
+```
+legal_entities 1──* fx_rates                     (rates + source per foreign entity)
+engagement 1──* cross_check_results              (X-01..X-07, J-01..J-07; scope cross / journal)
+legal_entities 1──* journal_datasets 1──* journal_lines ──> transactions (population rows)
+journal_datasets 1──* je_flags ──1 je_flag_reviews (by flag_key: survives a re-run)
+journal_datasets 1──* populations 1──* transactions 1──* samples (population_id)
+engagement 1──* risks *──1 audit_components / legal_entities
+audit_components 1──* scoping_decisions          (versioned, one is_current)
+audit_components 1──1 component_auditors
+engagement 1──* pbc_requests ──> risks, source_files (file_ids)
+engagement 1──* misstatements 1──* misstatement_lines ──> risks
+```
+
+| Table | Key | Columns (main) | Notes |
+|---|---|---|---|
+| engagement_settings | engagement_id + key | value (JSON), updated_by, updated_at | engagement parameters (analytics, scoping, JE thresholds - example parameters), last analytics run, IC pairs, dismissed prompts; every change logged |
+| fx_rates | engagement_id + entity_id | currency, closing_rate, average_rate, historical_rate, opening_rate, opening_re_cny, rate_source | CAS 19 rates entered by the auditor; `rate_source` required |
+| cross_check_results | result_id | scope (cross / journal), ref_id (journal dataset), entity_id, check_id, check_name, status, account_code, field, method, expected, actual, difference, source_ref, cause, item_key | replaced on each run; follow-ups live in `validation_followups` keyed by `item_key` ("check\|entity\|account\|field") so they survive re-runs |
+| journal_datasets | jds_id | entity_id, source_file_id, source_sheet, doc_kind (本期序时账 / 期后序时账), period_start/end, amount_unit, version_no, is_current, field_map, n_lines, n_vouchers, total_debit, total_credit, n_out_of_period, excluded_rows, parse_issues, reconcile_basis, confirmed_by/at | one row per confirmed journal import (a version) |
+| journal_lines | jline_id | jds_id, source_row, voucher_date, period, voucher_type, voucher_no, voucher_key ("YYYY-MM 记-N"), line_no, account_code/name, tb_account_code, fs_line, description, debit, credit, net, counterparty, department, project, preparer, reviewer, poster, attachments, in_period | each line keeps its file row; date and voucher no. carried down within a voucher |
+| je_flags | flag_id | jds_id, entity_id, flag_key, rule, rule_name, severity, voucher_key, voucher_date, account_code, counterparty, description, amount, source_row, message | journal-entry prompts, one per voucher and rule; replaced on re-run |
+| je_flag_reviews | engagement_id + flag_key | status, note, further_procedure, reviewed_by/at | the auditor's outcome; note required unless 待处理 |
+| populations | population_id | entity_id, component_id, jds_id, fs_line, account_codes, objective, test_type, assertions, sampling_unit, side, period, n_items, amount, n_excluded, excluded_amount, exclusions (JSON, each excluded item), tb_amount, completeness_status, completeness_note, is_current | defined before sampling and reconciled to the TB movement |
+| analytics_followups | engagement_id + item_key | scope, item, stage, mgmt_explanation, auditor_analysis, status, risk_id, further_procedure | one per analytics finding |
+| entity_understanding | engagement_id + entity_id + topic | content, source | entity_id 0 = the group as a whole; 8 topics (CSA 1211) |
+| risks | risk_id | risk_no (R-001), level, kind, title, description, entity_id, component_id, fs_line, account_code, assertions (JSON), inherent_risk, control_risk, is_significant, significance_reason, is_fraud, rebutted, rebuttal_reason, source, prompt_key, response, procedures, test_results, findings, status | the override risk cannot be closed; a rebutted revenue presumption needs a reason |
+| scoping_decisions | decision_id | component_id, version_no, is_current, shares (JSON), financial_pointer, financial_significance, risk_significance, significance, significant_risks, other_factors, work_type, specific_scope, component_materiality, component_te, reporting_threshold, rationale, change_reason, materiality_version_id, decided_by/at | CSA 1401 decision per component, versioned; `audit_components.significance` is updated from the current one |
+| component_auditors | engagement_id + component_id | firm, partner, competence, independence, communications, work_assigned, component_materiality, reporting_threshold, status, involvement, findings, open_matters | |
+| pbc_requests | engagement_id + request_id | request_id (PBC-001), entity_id, component_id, cycle, fs_line, risk_id, procedure, item, purpose, reason, requested_on, due_on, owner, file_ids (JSON), status, follow_up (appended log) | overdue is derived (due_on passed, not received) |
+| misstatements | mis_id | mis_no (AJE-001 / RJE-001 / DIS-001), entity_id, component_id, type, kind, description, amount (disclosure items), tax_effect, disclosure_effect, found_by, evidence_ref, mgmt_response, status, qualitative, qualitative_reason, prior_year, auditor_evaluation, review_status, reviewed_by, risk_id, source_key | effects are computed on read from the lines |
+| misstatement_lines | mis_id + line_no | account_code, account_name, fs_line, debit, credit | accounts from the current TB; the client TB is never changed |
+
+### Columns added to existing tables (V4.1)
+
+| Table | Columns | Why |
+|---|---|---|
+| samples | population_id, selection_kind | which population a sample came from; 选取特定项目（非审计抽样）/ 非统计抽样 / 统计抽样（货币单元抽样） |
+| transactions | source, journal_line_id, population_id, description | population rows written from the journal (`source = 'journal'`) next to V3 CSV rows |
+
+Migration from V4.0 is tested on `tests/fixtures/auditscope_v4_0.sql`
+(`test_p1_demo.py::test_v4_0_database_gets_p1_tables_and_columns`).
 
 ### Reference data (files, not tables)
 

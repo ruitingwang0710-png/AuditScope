@@ -102,24 +102,31 @@ standards and the full done / not-done list: [`CN_REFACTOR_REVIEW.md`](CN_REFACT
 | 18 | 14-module CSA workflow navigation; zh / en, default zh | all | done |
 | 19 | Working paper: data versions, TB checks, mappings, aggregate sheets | 13 | done |
 
-### P1 - core group audit work (not started)
+### P1 - core group audit work (V4.1, done)
 
-| # | Feature |
-|---|---|
-| 1 | Module 4 preliminary analytical review |
-| 2 | Module 6 risk of material misstatement assessment |
-| 3 | Module 7 rebuilt on CSA 1401 significant components (financial significance / significant risk); 15% / 5% kept only as example parameters |
-| 4 | Module 8 PBC request list by cycle |
-| 5 | Module 9 journal (序时账) import and completeness against the trial balance (X-02) |
-| 6 | Cross-document checks X-01, X-03..X-05 (statements, account schedules, intercompany, FX) |
-| 7 | Sampling: specific items vs audit sampling (CSA 1314) |
-| 8 | Module 12 misstatement management (corrected / uncorrected, CSA 1251) |
-| 9 | Foreign-currency translation of entity statements |
-| 10 | Chinese text for the bodies of the V3 pages (5, 7, 9-11, 13) and the sign-in page |
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | Preliminary analytical review: group and entity comparisons, ratios, structure, unusual relationships, what cannot be computed and why; follow-ups linked to risks | 4 | done |
+| 2 | Risk assessment: understanding of the entity (8 topics), prompts the auditor accepts or dismisses with a reason, risk register (two levels, assertions, inherent / control risk, significant and fraud risks), CSA 1141 presumptions; ratings fed to scoping and sampling | 6 | done |
+| 3 | CSA 1401 significant components: financial significance and significant risk judged separately with reasons, type of work, component materiality below group PM, versioned decisions, coverage as an indicator, component auditors; 15% pointer and 15% / 5% line suggestion kept as example parameters | 7 | done |
+| 4 | Client request list (PBC): suggestions with a reason, manual items, status and follow-up log, linked files, Chinese / bilingual Excel | 8 | done |
+| 5 | Journal import (序时账): field recognition, voucher carry-down, file rows kept, versions; J-01..J-07 and reconciliation to TB movements (X-02) | 9 | done |
+| 6 | Cross-document checks X-01, X-03..X-06 with follow-ups and an intercompany pair table; X-07 reported as insufficient data | 2 | done (X-07 not built) |
+| 7 | Populations defined and reconciled before sampling; exclusions recorded; specific items vs statistical / non-statistical sampling labelled (CSA 1314) | 10.1 | done |
+| 8 | Journal-entry testing JE-01..JE-13 by voucher; rules lacking fields shown as not run; reviewed outcomes kept across re-runs | 10.2 | done |
+| 9 | Misstatements (CSA 1251): AJE / RJE / DIS, effects, net vs gross, disclosure items evaluated separately, review by someone else, adjusted TB beside the client TB | 12 | done |
+| 10 | Foreign-currency translation (CAS 19) with rates and their source; translated entities included in aggregate, benchmarks and scope | 3 | done |
+| 11 | Dashboard planning and fieldwork metrics and open items | 0 | done |
+| 12 | Working paper: 16 draft sheets (analytics, risks, scope, component materiality, PBC, journals, populations, JE testing, AJE / RJE, SUM, adjusted TB, open items) | 13 | done |
+| 13 | Chinese text for the bodies of the V3 pages, setup and sign-in (language switch before sign-in), dashboard stages and open items; stored values unchanged | all | done (engine-generated V3 texts such as red-flag descriptions stay English: P2) |
 
 ### P2 - advanced (not started)
 Cross-account and cross-file matching; evidence-transaction-assertion-procedure
-model; consolidation eliminations; advanced misstatement evaluation; full
+model; consolidation eliminations and parsing the consolidation workpaper (X-07);
+prior-year income statement from last year's financial statements; aging and
+cash-flow analytics; group instruction letters; Chinese text for the
+messages the V3 engines generate (red-flag descriptions, scope reasons, activity
+feed); one record for the module 7 adjustments and module 12 misstatements; full
 working-paper set; preparer / reviewer workflow; finer permissions; the 2026
 CAS 30 statement formats once the Ministry of Finance issues them.
 

@@ -106,9 +106,23 @@ def test_signed_single_column_foreign_currency(demo):
     by = {x["account_code"]: x for x in intake.lines(c, ds)}
     assert by["400000"]["closing_net"] < 0 < by["113100"]["closing_net"]
     assert intake.dataset(c, ds)["currency"] == "HKD"
+    agg = intake.group_aggregate(c, eid)              # demo rates entered: translated
+    assert any(D.HK in t and "HKD → 人民币" in t for t in agg["translated"])
+    assert agg["basis"].startswith("抵销前汇总") and "已按审计人员录入的汇率折算" in agg["basis"]
+    assert not any(f["entity"] == D.HK for f in agg["flags"])
+
+
+def test_foreign_entity_without_rates_is_flagged_not_summed(tmp_path):
+    files = D.build_files(str(tmp_path / "files"))
+    path = str(tmp_path / "demo.db")
+    db.init_db(path)
+    c = db.connect(path)
+    eid = D.import_demo(c, "tester", files, with_p1=False)["engagement_id"]
+    hk = next(e["entity_id"] for e in intake.entities(c, eid) if e["entity_name"] == D.HK)
+    c.execute("DELETE FROM fx_rates WHERE engagement_id=? AND entity_id=?", (eid, hk))
     agg = intake.group_aggregate(c, eid)
     assert any(f["entity"] == D.HK and "尚未折算" in f["message"] for f in agg["flags"])
-    assert agg["basis"].startswith("抵销前汇总")
+    assert agg["translated"] == []
 
 
 def test_new_company_has_no_comparative_and_unbalanced_tb_fails(demo):
@@ -170,9 +184,10 @@ def test_updated_trial_balance_is_version_two_with_impact(demo):
 def test_scoping_and_materiality_use_trial_balance_data(demo):
     c, eid = demo["c"], demo["eid"]
     prep = demo["res"]["scoping"]
-    assert prep["components"] == 6 and any("HKD" in s for s in prep["skipped"])
+    assert prep["components"] == 6 and prep["skipped"] == []
+    assert any(D.HK in u and "已折算" in u for u in prep["used"])
     mat = db.active_materiality(c, eid)
     assert mat["benchmark_type"] == "PBT" and "抵销前汇总" in mat["benchmark_source"]
     rows = c.execute("SELECT COUNT(*) FROM components WHERE source='tb' AND "
                      "scope_decision IS NOT NULL").fetchone()[0]
-    assert rows == 5
+    assert rows == 6                                    # HK included after translation

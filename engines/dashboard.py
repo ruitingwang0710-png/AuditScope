@@ -49,6 +49,18 @@ NEXT_STEP = {
     "Red flags": "Run red-flag analytics",
     "Sampling": "Run sampling",
 }
+# Chinese text for the same steps and values (V4.1: the dashboard is bilingual;
+# each stage carries detail_zh and each open item item_zh beside the English)
+NEXT_STEP_ZH = {
+    "Import data": "接收客户科目余额表（或生成演示数据）",
+    "Materiality": "确定并启用重要性版本",
+    "Scoping": "运行组成部分及科目范围确定",
+    "Red flags": "运行异常交易分析",
+    "Sampling": "运行抽样",
+}
+SCOPE_ZH = {"Full Scope": "全面审计", "Specific Scope": "特定项目审计",
+            "Analytical Review": "集团层面分析程序"}
+SAMPLE_ZH = {"Target": "特定项目", "NSS": "非统计抽样", "MUS": "货币单元抽样"}
 
 
 def _blank(v: Any) -> bool:
@@ -192,7 +204,7 @@ def misstatement_position(facts: dict) -> dict[str, Any]:
             "share_of_pm": round(total / pm, 4) if pm else None}
 
 
-def scoping_staleness(facts: dict) -> str | None:
+def scoping_staleness(facts: dict, zh: bool = False) -> str | None:
     """Why the current scope no longer matches the active materiality, if so."""
     runs = sorted(facts.get("scoping_runs") or [], key=lambda r: int(r["run_id"]))
     act = facts.get("materiality")
@@ -205,12 +217,17 @@ def scoping_staleness(facts: dict) -> str | None:
     nums = version_numbers(facts.get("materiality_versions") or [])
     now = nums.get(int(act["version_id"]), "?")
     if _blank(used):
+        if zh:
+            return (f"审计范围按 TE {_f(last.get('te')):,.0f} 确定，而非现行 v{now} 的 "
+                    f"TE {_f(act['te']):,.0f}")
         return (f"Scope ran with TE {_f(last.get('te')):,.0f}, not the active "
                 f"v{now} TE {_f(act['te']):,.0f}")
+    if zh:
+        return f"审计范围基于重要性 v{nums.get(int(used), '?')}，现已启用 v{now}"
     return f"Scope ran under materiality v{nums.get(int(used), '?')}; v{now} is now active"
 
 
-def sampling_staleness(facts: dict) -> list[str]:
+def sampling_staleness(facts: dict, zh: bool = False) -> list[str]:
     """Reasons the current sample no longer reflects the engagement."""
     runs = sorted(facts.get("sampling_runs") or [], key=lambda r: int(r["run_id"]))
     if not runs or not facts.get("samples"):
@@ -220,14 +237,19 @@ def sampling_staleness(facts: dict) -> list[str]:
     nums = version_numbers(facts.get("materiality_versions") or [])
     used = last.get("materiality_version_id")
     if act and not _blank(used) and int(used) != int(act["version_id"]):
-        reasons.append(f"Sampling ran under materiality v{nums.get(int(used), '?')}; "
-                       f"v{nums.get(int(act['version_id']), '?')} is now active")
+        reasons.append(
+            f"抽样基于重要性 v{nums.get(int(used), '?')}，现已启用 "
+            f"v{nums.get(int(act['version_id']), '?')}" if zh else
+            f"Sampling ran under materiality v{nums.get(int(used), '?')}; "
+            f"v{nums.get(int(act['version_id']), '?')} is now active")
     run_at = str(last.get("run_at") or "")
     if facts.get("last_alert_at") and str(facts["last_alert_at"]) > run_at:
-        reasons.append("Red flags were re-run after the last sampling run")
+        reasons.append("上次抽样后重新运行了异常交易分析" if zh else
+                       "Red flags were re-run after the last sampling run")
     if any(r.get("object_type") == "scope" and str(r.get("changed_at") or "") > run_at
            for r in facts.get("review_log") or []):
-        reasons.append("Scope decisions changed after the last sampling run")
+        reasons.append("上次抽样后审计范围判断有变更" if zh else
+                       "Scope decisions changed after the last sampling run")
     return reasons
 
 
@@ -241,63 +263,76 @@ def workflow_stages(facts: dict) -> list[dict[str, Any]]:
     act = facts.get("materiality")
     stages: list[dict] = []
 
-    def add(stage, page, status, detail, pct):
+    def add(stage, page, status, detail, pct, zh):
         stages.append({"stage": stage, "page": page, "status": status,
-                       "detail": detail, "progress": round(float(pct), 4)})
+                       "detail": detail, "detail_zh": zh, "progress": round(float(pct), 4)})
 
     # 1 import
     if not comps:
-        add("Import data", "1", NOT_STARTED, "No engagement data imported", 0)
+        add("Import data", "1", NOT_STARTED, "No engagement data imported", 0,
+            "尚未导入项目数据")
     elif not txns:
         add("Import data", "1", IN_PROGRESS, f"{_plural(len(comps), 'component')}, "
-            f"{_plural(len(accts), 'account')}; no transactions yet", 0.5)
+            f"{_plural(len(accts), 'account')}; no transactions yet", 0.5,
+            f"{len(comps)} 个组成部分、{len(accts)} 个科目；尚无交易明细")
     else:
         add("Import data", "1", DONE, f"{_plural(len(comps), 'component')}, "
-            f"{_plural(len(accts), 'account')}, {_plural(len(txns), 'transaction')}", 1)
+            f"{_plural(len(accts), 'account')}, {_plural(len(txns), 'transaction')}", 1,
+            f"{len(comps)} 个组成部分、{len(accts)} 个科目、{len(txns)} 笔交易")
 
     # 2 materiality
     if act:
         n = version_numbers(facts.get("materiality_versions") or []).get(
             int(act["version_id"]), 1)
-        add("Materiality", "5", DONE, f"v{n} active: PM {_f(act['pm']):,.0f} / "
-            f"TE {_f(act['te']):,.0f} / SAD {_f(act['sad']):,.0f}", 1)
+        figs = (f"PM {_f(act['pm']):,.0f} / TE {_f(act['te']):,.0f} / "
+                f"SAD {_f(act['sad']):,.0f}")
+        add("Materiality", "5", DONE, f"v{n} active: {figs}", 1, f"现行版本 v{n}：{figs}")
     else:
-        add("Materiality", "5", NOT_STARTED, "No active materiality version", 0)
+        add("Materiality", "5", NOT_STARTED, "No active materiality version", 0,
+            "尚无现行重要性版本")
 
     # 3 scoping
     decided = [c for c in comps if not _blank(c.get("scope_decision"))]
     pending = [a for a in facts.get("adjustments") or []
                if _blank(a.get("applied_in_version"))]
     if not decided:
-        add("Scoping", "7", NOT_STARTED, "Scoping not run yet", 0)
+        add("Scoping", "7", NOT_STARTED, "Scoping not run yet", 0, "尚未确定审计范围")
     else:
         mix = Counter(c["scope_decision"] for c in decided)
         to_test = sum(_f(a.get("testing_required")) == 1 for a in accts)
         detail = (", ".join(f"{n} {d}" for d, n in mix.most_common())
                   + f"; {to_test} of {len(accts)} accounts to test")
+        detail_zh = ("、".join(f"{SCOPE_ZH.get(d, d)} {n} 个" for d, n in mix.most_common())
+                     + f"；{to_test} / {len(accts)} 个科目需测试")
         stale_scope = scoping_staleness(facts)
         if stale_scope:
-            add("Scoping", "7", ATTENTION, detail + "; " + stale_scope, 0.5)
+            add("Scoping", "7", ATTENTION, detail + "; " + stale_scope, 0.5,
+                detail_zh + "；" + scoping_staleness(facts, zh=True))
         elif pending:
             add("Scoping", "7", ATTENTION, detail + "; " + _plural(len(pending),
-                "adjustment line") + " not yet re-scoped", 0.75)
+                "adjustment line") + " not yet re-scoped", 0.75,
+                detail_zh + f"；{len(pending)} 行审计调整尚未重新确定范围")
         else:
-            add("Scoping", "7", DONE, detail, 1)
+            add("Scoping", "7", DONE, detail, 1, detail_zh)
 
     # 4 red flags
     ran = bool(alerts) or bool(facts.get("anomaly_scored"))
     if not ran:
-        add("Red flags", "10.2", NOT_STARTED, "Red-flag analytics not run", 0)
+        add("Red flags", "10.2", NOT_STARTED, "Red-flag analytics not run", 0,
+            "尚未运行异常交易分析")
     else:
         hi = sum(a.get("severity") == "High" for a in alerts)
         ml = sum(a.get("alert_type") == "ML_ANOMALY" for a in alerts)
         add("Red flags", "10.2", DONE, f"{_plural(len(alerts), 'alert')} ({hi} high)"
-            + (f", incl. {ml} ML anomalies" if ml else ""), 1)
+            + (f", incl. {ml} ML anomalies" if ml else ""), 1,
+            f"{len(alerts)} 条提示（高 {hi} 条）"
+            + (f"，其中机器学习异常 {ml} 条" if ml else ""))
 
     # 5 alert review
     if not alerts:
         add("Alert review", "10.2", DONE if ran else NOT_STARTED,
-            "No alerts to review" if ran else "Nothing to review yet", 1 if ran else 0)
+            "No alerts to review" if ran else "Nothing to review yet", 1 if ran else 0,
+            "没有需复核的提示" if ran else "尚无可复核的内容")
     else:
         st = Counter(a.get("review_status") or "Open" for a in alerts)
         closed = st["Cleared"] + st["Escalated"]
@@ -308,44 +343,54 @@ def workflow_stages(facts: dict) -> list[dict[str, Any]]:
         add("Alert review", "10.2", status,
             f"{closed} of {len(alerts)} closed ({st['Cleared']} cleared, "
             f"{st['Escalated']} escalated)" + (f"; {hi_open} high still open" if hi_open
-                                               else ""), closed / len(alerts))
+                                               else ""), closed / len(alerts),
+            f"已关闭 {closed} / {len(alerts)} 条（排除 {st['Cleared']}，升级 "
+            f"{st['Escalated']}）" + (f"；高风险仍未关闭 {hi_open} 条" if hi_open else ""))
 
     # 6 fuzzy matching
     fz = facts.get("fuzzy") or {}
     cand, undecided = int(fz.get("candidates") or 0), int(fz.get("undecided") or 0)
     if not txns:
-        add("Fuzzy matching", "10.3", NOT_STARTED, "No transactions to match", 0)
+        add("Fuzzy matching", "10.3", NOT_STARTED, "No transactions to match", 0,
+            "没有可匹配的交易")
     elif not cand:
-        add("Fuzzy matching", "10.3", DONE, "No candidate pairs at default settings", 1)
+        add("Fuzzy matching", "10.3", DONE, "No candidate pairs at default settings", 1,
+            "按默认设置没有候选配对")
     else:
         done = cand - undecided
         add("Fuzzy matching", "10.3",
             DONE if not undecided else IN_PROGRESS if done else NOT_STARTED,
             f"{done} of {_plural(cand, 'candidate pair')} decided "
-            f"({int(fz.get('confirmed') or 0)} confirmed)", done / cand)
+            f"({int(fz.get('confirmed') or 0)} confirmed)", done / cand,
+            f"已决定 {done} / {cand} 组候选配对（确认 {int(fz.get('confirmed') or 0)} 组）")
 
     # 7 sampling
     if not samples:
-        add("Sampling", "10.1", NOT_STARTED, "No samples yet", 0)
+        add("Sampling", "10.1", NOT_STARTED, "No samples yet", 0, "尚无样本")
     else:
         mix = Counter(s.get("sample_type") for s in samples)
         order = sorted(mix, key=lambda t: (SAMPLE_ORDER.get(t, 9), str(t)))
         detail = (f"{_plural(len(samples), 'sample')} ("
                   + ", ".join(f"{mix[t]} {t}" for t in order) + ")")
+        detail_zh = (f"{len(samples)} 个样本（"
+                     + "、".join(f"{SAMPLE_ZH.get(t, t)} {mix[t]}" for t in order) + "）")
         runs = sorted(facts.get("sampling_runs") or [], key=lambda r: int(r["run_id"]))
         if runs:
             last = runs[-1]
             detail += (f" - run #{last['run_id']} on {str(last.get('run_at'))[:10]}"
                        f" by {last.get('run_by') or 'system'}")
+            detail_zh += (f" - 第 {last['run_id']} 次运行，{str(last.get('run_at'))[:10]}，"
+                          f"{last.get('run_by') or '系统'}")
         stale = sampling_staleness(facts)
         if stale:
-            add("Sampling", "10.1", ATTENTION, detail + "; " + stale[0], 0.5)
+            add("Sampling", "10.1", ATTENTION, detail + "; " + stale[0], 0.5,
+                detail_zh + "；" + sampling_staleness(facts, zh=True)[0])
         else:
-            add("Sampling", "10.1", DONE, detail, 1)
+            add("Sampling", "10.1", DONE, detail, 1, detail_zh)
 
     # 8 testing
     if not samples:
-        add("Testing", "11", NOT_STARTED, "Nothing to test yet", 0)
+        add("Testing", "11", NOT_STARTED, "Nothing to test yet", 0, "尚无需测试的样本")
     else:
         cats = Counter(coverage_category(s) for s in samples)
         tested = sum(s.get("testing_status") == "Tested" for s in samples)
@@ -355,7 +400,9 @@ def workflow_stages(facts: dict) -> list[dict[str, Any]]:
         add("Testing", "11", status,
             f"{cats[COVERED]} of {n} samples covered ({tested} tested, "
             f"{cats[COVERED] - tested} by reusable evidence); "
-            f"{cats[IN_PROGRESS]} in progress", cats[COVERED] / n)
+            f"{cats[IN_PROGRESS]} in progress", cats[COVERED] / n,
+            f"已覆盖 {cats[COVERED]} / {n} 个样本（已测试 {tested}，由可复用证据覆盖 "
+            f"{cats[COVERED] - tested}）；进行中 {cats[IN_PROGRESS]}")
 
     # 9 MUS evaluation (only when MUS was used)
     mus = mus_results(facts.get("mus_plans") or [], samples)
@@ -365,12 +412,15 @@ def workflow_stages(facts: dict) -> list[dict[str, Any]]:
         pct = len(ev) / len(mus)
         if failed:
             add("MUS evaluation", "10.1", ATTENTION, f"{len(failed)} of {len(mus)} account(s) "
-                f"not accepted (UML above TE)", pct)
+                f"not accepted (UML above TE)", pct,
+                f"{len(failed)} / {len(mus)} 个科目不能接受（错报上限超过 TE）")
         elif len(ev) == len(mus):
-            add("MUS evaluation", "10.1", DONE, f"All {len(mus)} account(s) accepted", 1)
+            add("MUS evaluation", "10.1", DONE, f"All {len(mus)} account(s) accepted", 1,
+                f"{len(mus)} 个科目均可接受")
         else:
             add("MUS evaluation", "10.1", IN_PROGRESS if ev else NOT_STARTED,
-                f"{len(ev)} of {len(mus)} account(s) evaluated", pct)
+                f"{len(ev)} of {len(mus)} account(s) evaluated", pct,
+                f"已评价 {len(ev)} / {len(mus)} 个科目")
     return stages
 
 
@@ -385,69 +435,83 @@ def open_items(facts: dict, stages: list[dict] | None = None) -> list[dict[str, 
     samples = facts.get("samples") or []
     items: list[dict] = []
 
-    def add(priority, area, text, page):
-        items.append({"priority": priority, "area": area, "item": text, "page": page})
+    def add(priority, area, text, page, zh):
+        items.append({"priority": priority, "area": area, "item": text, "item_zh": zh,
+                      "page": page})
 
     nxt = next((s for s in stages if s["status"] == NOT_STARTED
                 and s["stage"] in NEXT_STEP), None)
     if nxt:
-        add(HIGH, nxt["stage"], "Next step: " + NEXT_STEP[nxt["stage"]], nxt["page"])
+        add(HIGH, nxt["stage"], "Next step: " + NEXT_STEP[nxt["stage"]], nxt["page"],
+            "下一步：" + NEXT_STEP_ZH[nxt["stage"]])
 
     open_alerts = [a for a in alerts if a.get("review_status") not in CLOSED_REVIEWS]
     hi = [a for a in open_alerts if a.get("severity") == "High"]
     if hi:
         add(HIGH, "Red flags", f"{_plural(len(hi), 'high-severity alert')} still open "
-            f"or under review", "10.2")
+            f"or under review", "10.2", f"{len(hi)} 条高风险提示仍未处理或在复核中")
     mus = mus_results(facts.get("mus_plans") or [], samples)
     for m in mus:
         if m["evaluated"] and not m["accepted"]:
             add(HIGH, "MUS evaluation", f"{m['entity_id']} / {m['account_code']}: upper "
                 f"limit {m['upper_misstatement_limit']:,.0f} exceeds TE {m['te']:,.0f} - "
-                f"extend testing or propose an adjustment", "10.1")
+                f"extend testing or propose an adjustment", "10.1",
+                f"{m['entity_id']} / {m['account_code']}：错报上限 "
+                f"{m['upper_misstatement_limit']:,.0f} 超过 TE {m['te']:,.0f}，"
+                f"应扩大测试范围或提出审计调整建议")
     pos = misstatement_position(facts)
     if pos["pm"] and pos["total"] >= pos["pm"]:
         add(HIGH, "Misstatements", f"Accumulated misstatements {pos['total']:,.0f} exceed "
-            f"PM {pos['pm']:,.0f} - reassess materiality and the audit plan", "5")
+            f"PM {pos['pm']:,.0f} - reassess materiality and the audit plan", "5",
+            f"累计错报 {pos['total']:,.0f} 超过 PM {pos['pm']:,.0f}，应重新评估重要性及审计计划")
     elif pos["te"] and pos["total"] >= pos["te"]:
         add(MEDIUM, "Misstatements", f"Accumulated misstatements {pos['total']:,.0f} "
             f"exceed TE {pos['te']:,.0f} and approach PM - consider revising the audit "
-            f"plan (CSA 1251)", "5")
+            f"plan (CSA 1251)", "5",
+            f"累计错报 {pos['total']:,.0f} 超过 TE {pos['te']:,.0f} 并接近 PM，"
+            f"考虑是否需要修改审计计划（第1251号）")
 
     pending = [a for a in facts.get("adjustments") or []
                if _blank(a.get("applied_in_version"))]
     stale_scope = scoping_staleness(facts)
     if stale_scope and any(s["stage"] == "Scoping" and s["status"] != NOT_STARTED
                            for s in stages):
-        add(MEDIUM, "Scoping", f"{stale_scope} - re-run scoping", "7")
+        add(MEDIUM, "Scoping", f"{stale_scope} - re-run scoping", "7",
+            f"{scoping_staleness(facts, zh=True)}，请重新确定审计范围")
     if pending and any(s["stage"] == "Scoping" and s["status"] != NOT_STARTED
                        for s in stages):
         add(MEDIUM, "Scoping", f"{_plural(len(pending), 'audit adjustment line')} not yet "
-            f"reflected in materiality and scope - run re-scope", "7")
-    for reason in sampling_staleness(facts):
-        add(MEDIUM, "Sampling", f"{reason} - re-run sampling", "10.1")
+            f"reflected in materiality and scope - run re-scope", "7",
+            f"{len(pending)} 行审计调整尚未反映到重要性及审计范围，请重新确定范围")
+    for reason, reason_zh in zip(sampling_staleness(facts),
+                                 sampling_staleness(facts, zh=True)):
+        add(MEDIUM, "Sampling", f"{reason} - re-run sampling", "10.1",
+            f"{reason_zh}，请重新抽样")
     esc = sum(a.get("review_status") == "Escalated" for a in alerts)
     if esc:
         add(MEDIUM, "Red flags", f"{_plural(esc, 'escalated alert')} need follow-up "
-            f"(adjustment or report to the engagement leader)", "10.2")
+            f"(adjustment or report to the engagement leader)", "10.2",
+            f"{esc} 条已升级的提示需跟进（审计调整或报告项目合伙人）")
     waiting = [m for m in mus if not m["evaluated"]]
     if waiting:
         add(MEDIUM, "MUS evaluation", f"{_plural(len(waiting), 'MUS account')} awaiting "
-            f"audited amounts", "10.1")
+            f"audited amounts", "10.1", f"{len(waiting)} 个货币单元抽样科目等待录入审定金额")
     undecided = int((facts.get("fuzzy") or {}).get("undecided") or 0)
     if undecided:
         add(MEDIUM, "Fuzzy matching", f"{_plural(undecided, 'candidate pair')} awaiting "
-            f"a reviewer decision", "10.3")
+            f"a reviewer decision", "10.3", f"{undecided} 组候选配对等待复核人决定")
     cats = Counter(coverage_category(s) for s in samples)
     if cats[NOT_STARTED]:
         add(MEDIUM, "Testing", f"{_plural(cats[NOT_STARTED], 'sample')} with no testing "
-            f"recorded", "11")
+            f"recorded", "11", f"{cats[NOT_STARTED]} 个样本尚未记录测试")
     if cats[IN_PROGRESS]:
         add(LOW, "Testing", f"{_plural(cats[IN_PROGRESS], 'sample')} partly tested "
-            f"(assertions still to perform)", "11")
+            f"(assertions still to perform)", "11",
+            f"{cats[IN_PROGRESS]} 个样本部分测试（仍有认定待执行）")
     other = len(open_alerts) - len(hi)
     if other:
         add(LOW, "Red flags", _plural(other, "medium/low-severity alert") + " still open",
-            "10.2")
+            "10.2", f"{other} 条中、低风险提示仍未处理")
     return sorted(items, key=lambda i: PRIORITY_ORDER[i["priority"]])
 
 

@@ -351,8 +351,65 @@ Choices made without asking (ordinary technical questions):
 | `xlrd` added for `.xls` | many PRC finance systems still export Excel 97-2003 |
 | Store original files as BLOBs in the engagement database | one file per engagement keeps the OneDrive check-out model intact |
 | Module ids `10.1`, `10.2`, `10.3` as strings | the brief's numbering; old `?page=N` links fall back to the dashboard |
-| Planned modules (4, 6, 8, 12) listed, not built | the brief forbids fake pages |
+| Planned modules (4, 6, 8, 12) listed, not built | the brief forbids fake pages (built in V4.1) |
 | Statement format `GE2019` as a `format_version` | the 2026 CAS 30 formats are not issued yet; a new version can sit beside it |
+
+## 5b. Architecture (V4.1 - planning and fieldwork, P1)
+
+P1 adds the audit work that sits between the data (P0) and the V3 testing
+engines. It follows the same layering: pure engines, two service modules over
+SQLite, and Streamlit pages that only lay out screens.
+
+```
+UI          pages_p1.py  modules 4, 6, 8, 12 and the P1 sections placed on top of
+                         2 (cross checks), 3 (FX), 7 (CSA 1401 scope), 9 (journal),
+                         10.1 (populations), 10.2 (journal-entry testing)
+                app.py   routing; dashboard adds fieldwork.p1_status
+Service     planning.py  settings, FX rates, cross-document checks, analytics,
+                         understanding / risks / CSA 1141, CSA 1401 decisions,
+                         component auditors, PBC requests
+            fieldwork.py journal import (parse -> standardise -> confirm version ->
+                         J checks + X-02), JE flags and reviews, populations ->
+                         transactions (read by the V3 sampling engine),
+                         misstatements, adjusted TB, dashboard status
+Engines     fx · cross_checks · journal_checks · analytics · risk ·
+            group_scoping · pbc · misstatements      (pure functions, no I/O)
+Ingest      ingest/journal.py  field recognition and standardisation of the
+                               client's journal export
+Output      workpaper._p1_sheets  16 draft sheets in the Excel working paper
+```
+
+How P1 connects to what was there:
+
+- **FX** is applied in `intake.statements_cny`, so group aggregate, materiality
+  benchmarks and the scoping bridge all use translated RMB figures once rates
+  are entered; untranslated entities are still left out and flagged.
+- **Risks** feed back into the V3 engines: assessed inherent risk is copied to
+  `components.risk_rating` / `accounts.risk_rating` (`source = 'tb'`), which the
+  line-level scoping and sampling already read.
+- **CSA 1401 decisions** are stored per component (`scoping_decisions`,
+  versioned) and copied to `audit_components.significance`; the V3 15% / 5%
+  line-level suggestion stays below them, labelled as example parameters.
+- **Populations** are defined from the current journal, reconciled to the TB
+  movement, then written to `transactions` (`source = 'journal'`,
+  `population_id`) and the line is marked for testing, so the existing Target /
+  NSS / MUS sampling runs unchanged; samples carry `population_id` and a
+  selection-kind label.
+- **Journal-entry rules** work on vouchers (the journal entry), not lines: one
+  flag per voucher and rule on its largest line; reviews are keyed by
+  rule + voucher + row so they survive a re-run.
+- **Misstatements** never touch `tb_lines`: the adjusted TB is computed on read.
+
+Choices made without asking (ordinary technical questions):
+
+| Choice | Reason |
+|---|---|
+| Two service modules instead of one per page | planning (before fieldwork) and fieldwork have different inputs; pages stay thin |
+| Settings as JSON rows in `engagement_settings` | parameters change shape over time; no migration per new parameter |
+| Cross-check follow-ups reuse `validation_followups` | one follow-up model for TB and cross-document checks |
+| JE-11 aggregated per group company and account | a subsidiary trading with its parent monthly would otherwise produce one prompt per voucher |
+| P1 sheets only for engagements with intake data | legacy V3 CSV engagements keep their original workbook |
+| Demo journal dates moved off weekends unless planted | so JE-03 shows the planted Sunday entry, not noise |
 
 ## 6. V1 MVP implementation boundary
 

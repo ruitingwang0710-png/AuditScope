@@ -24,7 +24,10 @@ import pandas as pd
 import streamlit as st
 
 import db
+import fieldwork
+import intake
 import pages_cn
+import pages_p1
 import pipeline
 from pages_cn import L
 from engines import (compute_materiality, add_hashes, ASSERTIONS,
@@ -34,6 +37,7 @@ from engines import (compute_materiality, add_hashes, ASSERTIONS,
                      DEFAULT_FUZZY, find_candidates, compare_runs,
                      evaluate_mus, RELIABILITY_FACTORS, DEFAULT_ANOMALY)
 from engines.dashboard import scoping_staleness
+from engines.sampling import SELECTION_KIND, SELECTION_KIND_EN
 from engines.red_flags import RULE_META
 import teamfolder
 import workspace
@@ -46,7 +50,109 @@ TPL = os.path.join(HERE, "data", "templates")
 
 st.set_page_config(page_title="AuditScope", page_icon=":material/fact_check:",
                    layout="wide")
-APP_VERSION = "4.0"
+APP_VERSION = "4.1"
+
+# ============================================================ Language + display labels
+LANGS = {"zh": "中文", "en": "English"}
+if st.session_state.get("lang") not in LANGS:          # Chinese unless English is picked
+    st.session_state["lang"] = "zh"
+
+# Stored values (statuses, scope decisions, sample types, roles ...) stay in English in
+# the databases; ZH is the label shown on screen when Chinese is selected.
+ZH = {
+    "Done": "已完成", "In progress": "进行中", "Not started": "未开始",
+    "Needs attention": "需关注", "Covered": "已覆盖",
+    "High": "高", "Medium": "中", "Low": "低",
+    "Import data": "导入数据", "Materiality": "重要性水平", "Scoping": "审计范围",
+    "Red flags": "异常交易提示", "Alert review": "异常提示复核",
+    "Fuzzy matching": "模糊匹配", "Sampling": "审计抽样", "Testing": "测试",
+    "MUS evaluation": "货币单元抽样评价", "Misstatements": "错报",
+    "Full Scope": "全面审计", "Specific Scope": "特定项目审计",
+    "Analytical Review": "集团层面分析程序", "Not scoped": "未确定范围",
+    "Open": "未处理", "Under review": "复核中", "Cleared": "已排除", "Escalated": "已升级",
+    "Closed": "已关闭",
+    "Target": "特定项目", "NSS": "非统计抽样", "MUS": "货币单元抽样",
+    "Reusable": "可复用", "Partially reusable": "部分可复用", "Not reusable": "不可复用",
+    "Not tested": "未测试", "Tested": "已测试",
+    "Candidate": "候选", "Confirmed": "已确认", "Rejected": "已拒绝",
+    "Pass": "通过", "Exception": "例外",
+    "Preparer": "编制人", "Reviewer": "复核人", "Admin": "管理员",
+    "Occurrence": "发生", "Existence": "存在", "Completeness": "完整性",
+    "Accuracy": "准确性", "Valuation": "计价和分摊", "Cutoff": "截止",
+    "Rights": "权利和义务",
+    "Revenue": "收入", "Expense": "费用", "Asset": "资产", "Liability": "负债",
+    "Component": "组成部分", "Account": "科目",
+    "Accept: UML within TE": "可以接受：错报上限未超过 TE",
+    "Not accepted: UML exceeds TE - extend testing or propose an adjustment":
+        "不能接受：错报上限超过 TE，应扩大测试范围或提出审计调整建议",
+    "This computer": "本机", "OneDrive team folder": "OneDrive 团队文件夹",
+}
+BENCHMARK_ZH = {"PBT": "利润总额", "Revenue": "营业收入", "Assets": "资产总额",
+                "Equity": "净资产", "Expenses": "费用总额", "Other": "其他"}
+ENG_STATUS_ZH = {"Active": "进行中", "Archived": "已归档"}
+USER_STATUS_ZH = {"(no change)": "（不变）", "Active": "启用", "Inactive": "停用"}
+MAT_FIELD_ZH = {"benchmark_type": "基准", "benchmark_amount": "基准金额",
+                "percentage": "百分比", "adjustment_factor": "调整系数",
+                "te_percentage": "TE 占 PM 比例", "sad_percentage": "SAD 占 PM 比例",
+                "pm": "PM（财务报表整体的重要性）", "te": "TE（实际执行的重要性）",
+                "sad": "SAD（明显微小错报临界值）"}
+DRIVER_ZH = {"Benchmark amount": "基准金额", "Percentage": "百分比",
+             "Adjustment factor": "调整系数"}
+COL_ZH = {   # raw column name -> Chinese header (English keeps the column name)
+    "engagement": "审计项目", "eng_key": "项目编号", "name": "名称", "status": "状态",
+    "created_by": "创建人", "created_at": "创建时间", "username": "用户名",
+    "display_name": "显示名称", "role": "角色", "active": "启用", "at": "时间（UTC）",
+    "event": "事件", "detail": "详情", "engagement_id": "项目编号",
+    "group_name": "集团名称", "financial_year": "会计年度", "currency": "币种",
+    "industry": "行业", "risk_level": "风险水平", "prepared_by": "编制人",
+    "reviewed_by": "复核人", "entity_id": "公司编号", "entity_name": "公司",
+    "account_id": "科目编号", "account_code": "科目编码", "account_name": "科目名称",
+    "account_type": "科目类型", "balance": "余额", "movement": "发生额",
+    "revenue": "收入", "pbt": "利润总额", "assets": "资产", "liabilities": "负债",
+    "prior_year_adjustment": "上年审计调整", "pbt_adjustment": "利润总额调整",
+    "adjustment_total": "调整合计", "risk_rating": "风险评级",
+    "contribution_pct": "贡献占比", "scope_decision": "范围判断", "scope_reason": "判断理由",
+    "testing_required": "需要测试", "testing_type": "测试方式", "testing_reason": "测试理由",
+    "adjustment_id": "调整编号", "amount": "金额", "description": "说明",
+    "posted_by": "录入人", "posted_at": "录入时间", "applied_in_version": "已用于版本",
+    "level": "层级", "item": "项目", "before": "变更前", "after": "变更后", "reason": "理由",
+    "run_id": "运行编号", "run_at": "运行时间", "run_by": "运行人",
+    "materiality": "重要性水平", "method": "方法", "params": "参数", "note": "备注",
+    "te": "TE", "sad": "SAD", "pm": "PM", "n_samples": "样本数",
+    "n_target": "特定项目数", "n_other": "抽样样本数", "population_id": "总体编号",
+    "transaction_hash": "交易哈希", "sample_id": "样本编号", "sample_type": "样本类型",
+    "selection_reason": "选取理由", "testing_status": "测试状态", "reuse_status": "复用状态",
+    "assertions_reused": "复用的认定", "assertions_to_perform": "待执行的认定",
+    "reuse_reason": "复用理由", "book_value": "账面金额", "confidence": "置信水平 %",
+    "expected_misstatement": "预计错报", "sample_size": "样本量", "interval": "抽样间隔",
+    "random_start": "随机起点", "items_selected": "已选项目数", "book_amount": "账面金额",
+    "audited_amount": "审定金额", "tested_account": "测试科目", "assertion": "认定",
+    "evidence_type": "证据类型", "evidence_reference": "底稿索引", "test_result": "测试结果",
+    "test_date": "测试日期", "is_required": "必需", "review_status": "复核状态",
+    "severity": "严重程度", "alert_score": "提示分数", "alert_type": "提示类型",
+    "recommended_action": "建议程序", "review_note": "复核说明",
+    "object_type": "对象类型", "object_key": "对象", "from_status": "原状态",
+    "to_status": "新状态", "changed_by": "变更人", "changed_at": "变更时间",
+    "documents": "凭证号", "red_flag_score": "异常提示分数", "alert_types": "提示类型",
+    "in_target_sample": "已选为特定项目", "rank": "排名", "anomaly_score": "异常分数",
+    "document_number": "凭证号", "factors": "主要因素", "caught_by_rules": "规则提示",
+    "score": "分数", "kind": "类型", "doc_a": "凭证 A", "account_a": "科目 A",
+    "doc_b": "凭证 B", "account_b": "科目 B", "hash_a": "哈希 A", "hash_b": "哈希 B",
+    "decided_by": "决定人", "decided_at": "决定时间", "change": "变动",
+}
+
+
+def tr(value, table: dict = ZH):
+    """On-screen label of a stored English value; English shows the value itself."""
+    return L(table.get(value, value), value) if isinstance(value, str) else value
+
+
+def col_labels(columns, **cfg) -> dict:
+    """column_config with Chinese headers for raw column names (English unchanged)."""
+    out = {k: L(COL_ZH[k], k) for k in columns if k in COL_ZH}
+    out.update(cfg)
+    return out
+
 
 # ============================================================ Workspace + sign-in
 WS = workspace.load(HERE)
@@ -86,6 +192,7 @@ header[data-testid="stHeader"] {display: none;}
 .st-key-auth_card {max-width: 448px; margin: 8vh auto 3vh; background: #fff;
   border: 1px solid #e2e7ef; border-radius: 14px; padding: 38px 40px 30px;
   box-shadow: 0 1px 2px rgba(16,40,80,.04), 0 16px 40px rgba(16,40,80,.08);}
+.st-key-lang_auth {align-self: flex-end; margin: -18px -6px -6px 0;}
 .as-title {font-size: 26px; font-weight: 700; color: #101828; margin: 2px 0 6px;}
 .as-sub {font-size: 14.5px; color: #5b6677; margin: 0 0 6px;}
 .as-kicker {font-size: 12px; font-weight: 700; letter-spacing: 1.2px;
@@ -138,32 +245,52 @@ LOGO_SVG = """<svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true"
 <path d="M19.5 24.5l3.2 3.2 6.3-7.7" fill="none" stroke="#ffffff" stroke-width="2.6"
  stroke-linecap="round" stroke-linejoin="round"/></svg>"""
 
-BRAND_HTML = f"""
-<div class="as-brand">
-  <div class="as-logo">{LOGO_SVG}<span>AuditScope</span></div>
-  <div class="as-hero">
-    <div class="as-eyebrow">Group audit · planning to testing</div>
-    <h1>Every scope, sample and alert decision - with its reason.</h1>
-    <p>From materiality to evidence: component and account scoping, target and
-       statistical sampling, evidence reuse across accounts and red-flag review,
-       in one traceable workflow.</p>
-    <div class="as-feat"><b>✓</b><span>Materiality versions and what each revision
-      does to scope and sample size</span></div>
-    <div class="as-feat"><b>✓</b><span>Target, NSS and MUS sampling with
-      assertion-level evidence reuse</span></div>
-    <div class="as-feat"><b>✓</b><span>Rule-based and ML red flags, reviewed and
-      logged</span></div>
-    <div class="as-feat"><b>✓</b><span>Engagement teams share a OneDrive folder,
-      with check-out so no one's work is overwritten</span></div>
-  </div>
-  <div class="as-legal"><span>Educational prototype · simulated data only</span>
-    <span>v{APP_VERSION}</span></div>
-</div>
-"""
+
+def _brand_html() -> str:
+    """The brand panel beside the sign-in card, in the selected language."""
+    eyebrow = L("集团审计 · 从计划到测试", "Group audit · planning to testing")
+    title = L("范围、抽样和异常提示的每一项判断，都记录理由。",
+              "Every scope, sample and alert decision - with its reason.")
+    intro = L("从重要性水平到审计证据：组成部分及科目范围、选取特定项目和统计抽样、"
+              "跨科目复用审计证据以及异常交易提示复核，在同一个可追溯的流程中完成。",
+              "From materiality to evidence: component and account scoping, target and "
+              "statistical sampling, evidence reuse across accounts and red-flag review, "
+              "in one traceable workflow.")
+    feats = (L("重要性水平分版本记录，并列示每次修订对审计范围和样本量的影响",
+               "Materiality versions and what each revision does to scope and sample "
+               "size"),
+             L("选取特定项目、非统计抽样及货币单元抽样（MUS），按认定复用审计证据",
+               "Target, NSS and MUS sampling with assertion-level evidence reuse"),
+             L("基于规则和机器学习的异常交易提示，复核过程留痕",
+               "Rule-based and ML red flags, reviewed and logged"),
+             L("项目组共享 OneDrive 文件夹，签出后编辑，任何人的工作都不会被覆盖",
+               "Engagement teams share a OneDrive folder, with check-out so no one's "
+               "work is overwritten"))
+    legal = L("教学原型 · 仅使用模拟数据", "Educational prototype · simulated data only")
+    return ("<div class='as-brand'>"
+            f"<div class='as-logo'>{LOGO_SVG}<span>AuditScope</span></div>"
+            f"<div class='as-hero'><div class='as-eyebrow'>{eyebrow}</div>"
+            f"<h1>{title}</h1><p>{intro}</p>"
+            + "".join(f"<div class='as-feat'><b>✓</b><span>{t}</span></div>" for t in feats)
+            + f"</div><div class='as-legal'><span>{legal}</span>"
+            f"<span>v{APP_VERSION}</span></div></div>")
 
 
 def _auth_shell() -> None:
-    st.markdown(AUTH_CSS + BRAND_HTML, unsafe_allow_html=True)
+    st.markdown(AUTH_CSS + _brand_html(), unsafe_allow_html=True)
+
+
+def _sync_lang() -> None:
+    if st.session_state.get("lang_auth") in LANGS:
+        st.session_state["lang"] = st.session_state["lang_auth"]
+
+
+def _auth_lang() -> None:
+    """Language switch on the sign-in card; once signed in it is in the sidebar."""
+    st.session_state["lang_auth"] = st.session_state["lang"]
+    st.segmented_control("语言 / Language", list(LANGS), key="lang_auth",
+                         format_func=LANGS.get, label_visibility="collapsed",
+                         on_change=_sync_lang)
 
 
 def _heading(kicker: str, title: str, sub: str) -> None:
@@ -173,10 +300,11 @@ def _heading(kicker: str, title: str, sub: str) -> None:
 
 def _workspace_card(ws: workspace.Workspace) -> None:
     icon = "☁️" if ws.team else "💻"
-    where = ("set by AUDITSCOPE_HOME" if ws.source == "env"
+    where = (L("由 AUDITSCOPE_HOME 指定", "set by AUDITSCOPE_HOME") if ws.source == "env"
              else html.escape(ws.label))
     st.markdown(f"<div class='as-ws'><div class='as-ws-icon'>{icon}</div><div>"
-                f"<div class='as-ws-k'>Workspace</div><div class='as-ws-v'>{ws.kind}"
+                f"<div class='as-ws-k'>{L('工作区', 'Workspace')}</div>"
+                f"<div class='as-ws-v'>{tr(ws.kind)}"
                 f"<small>{where}</small></div></div></div>", unsafe_allow_html=True)
 
 
@@ -184,73 +312,85 @@ def _workspace_picker(prefix: str) -> tuple[str, bool]:
     """Choose This computer or a OneDrive team folder. Returns (folder, team)."""
     roots = workspace.onedrive_roots()
     kinds = ["This computer", "OneDrive team folder"]
-    kind = st.radio("Where should AuditScope keep its data?", kinds,
-                    index=int(WS.team), key=f"{prefix}_kind",
-                    captions=[f"Only on this computer - {workspace.describe(HERE, roots)}",
-                              "Shared with your engagement team through OneDrive"])
+    here = workspace.describe(HERE, roots)
+    kind = st.radio(L("AuditScope 的数据保存在哪里？", "Where should AuditScope keep its data?"),
+                    kinds, index=int(WS.team), key=f"{prefix}_kind", format_func=tr,
+                    captions=[L(f"仅保存在本机 - {here}", f"Only on this computer - {here}"),
+                              L("通过 OneDrive 与项目组共享",
+                                "Shared with your engagement team through OneDrive")])
     if kind == kinds[0]:
         return HERE, False
     if roots:
         rc = st.columns([3, 2])
-        root = rc[0].selectbox("OneDrive account", [r["path"] for r in roots],
+        root = rc[0].selectbox(L("OneDrive 账户", "OneDrive account"),
+                               [r["path"] for r in roots],
                                format_func=lambda p: next(r["label"] for r in roots
                                                           if r["path"] == p),
                                key=f"{prefix}_root")
-        name = rc[1].text_input("Folder", value=workspace.DEFAULT_TEAM_FOLDER,
+        name = rc[1].text_input(L("文件夹", "Folder"), value=workspace.DEFAULT_TEAM_FOLDER,
                                 key=f"{prefix}_folder")
         path = os.path.join(root, name.strip() or workspace.DEFAULT_TEAM_FOLDER)
-        st.caption(f"{workspace.describe(path, roots)} - created if it does not exist. "
-                   f"Share this folder with your team in OneDrive.")
+        where = workspace.describe(path, roots)
+        st.caption(L(f"{where}（不存在时自动创建）。请在 OneDrive 中将此文件夹共享给项目组。",
+                     f"{where} - created if it does not exist. "
+                     f"Share this folder with your team in OneDrive."))
     else:
-        path = st.text_input("Synced folder", key=f"{prefix}_path",
-                             placeholder="Path to a OneDrive folder").strip()
-        st.caption("No OneDrive folder found on this computer: sign in to the OneDrive "
-                   "app, or enter the path of a synced folder.")
+        path = st.text_input(L("已同步的文件夹", "Synced folder"), key=f"{prefix}_path",
+                             placeholder=L("OneDrive 文件夹路径",
+                                           "Path to a OneDrive folder")).strip()
+        st.caption(L("本机未找到 OneDrive 文件夹：请登录 OneDrive 应用，或输入已同步文件夹的路径。",
+                     "No OneDrive folder found on this computer: sign in to the OneDrive "
+                     "app, or enter the path of a synced folder."))
     return path, True
 
 
 def _footer() -> None:
-    st.markdown(f"<div class='as-foot'>AuditScope {APP_VERSION} · salted PBKDF2-SHA256 "
-                f"password hashes · educational prototype</div>",
-                unsafe_allow_html=True)
+    st.markdown(f"<div class='as-foot'>AuditScope {APP_VERSION} · "
+                + L("密码以加盐 PBKDF2-SHA256 哈希存储 · 教学原型",
+                    "salted PBKDF2-SHA256 password hashes · educational prototype")
+                + "</div>", unsafe_allow_html=True)
 
 
 if not REG.has_users():
     _auth_shell()
     with st.container(key="auth_card"):
-        _heading("First-time setup", "Create your workspace",
-                 "Choose where the engagement data lives, then create the "
-                 "administrator account. There is no default password.")
+        _auth_lang()
+        _heading(L("首次设置", "First-time setup"), L("创建工作区", "Create your workspace"),
+                 L("选择审计项目数据的存放位置，然后创建管理员账户。系统没有默认密码。",
+                   "Choose where the engagement data lives, then create the "
+                   "administrator account. There is no default password."))
         choice = (WS.home, WS.team)
         if WS.source != "env":
-            st.markdown("<div class='as-step'><span>1</span>Workspace</div>",
-                        unsafe_allow_html=True)
+            st.markdown(f"<div class='as-step'><span>1</span>{L('工作区', 'Workspace')}"
+                        f"</div>", unsafe_allow_html=True)
             choice = _workspace_picker("setup")
             if choice[1] and choice[0] and workspace.has_users(choice[0]):
-                st.info("Your team already uses this folder. Sign in with the account "
-                        "your administrator created for you.")
-                if st.button("Join this team folder", type="primary", width="stretch",
-                             key="join_team"):
+                st.info(L("项目组已在使用此文件夹。请使用管理员为你创建的账户登录。",
+                          "Your team already uses this folder. Sign in with the account "
+                          "your administrator created for you."))
+                if st.button(L("加入此团队文件夹", "Join this team folder"), type="primary",
+                             width="stretch", key="join_team"):
                     workspace.save(*choice)
                     st.rerun()
                 st.stop()
-            st.markdown("<div class='as-step'><span>2</span>Administrator</div>",
-                        unsafe_allow_html=True)
+            st.markdown(f"<div class='as-step'><span>2</span>{L('管理员', 'Administrator')}"
+                        f"</div>", unsafe_allow_html=True)
         with st.form("setup", border=False):
-            u = st.text_input("Username", placeholder="e.g. r.wang")
-            dn = st.text_input("Display name", placeholder="e.g. R. Wang")
+            u = st.text_input(L("用户名", "Username"), placeholder=L("例如 r.wang", "e.g. r.wang"))
+            dn = st.text_input(L("显示名称", "Display name"),
+                               placeholder=L("例如 R. Wang", "e.g. R. Wang"))
             pc = st.columns(2)
-            p1 = pc[0].text_input("Password", type="password",
-                                  placeholder="8+ characters")
-            p2 = pc[1].text_input("Confirm password", type="password")
-            go = st.form_submit_button("Create workspace", type="primary",
+            p1 = pc[0].text_input(L("密码", "Password"), type="password",
+                                  placeholder=L("至少 8 个字符", "8+ characters"))
+            p2 = pc[1].text_input(L("确认密码", "Confirm password"), type="password")
+            go = st.form_submit_button(L("创建工作区", "Create workspace"), type="primary",
                                        width="stretch")
         if go:
             home, team = choice
             if p1 != p2:
-                st.error("Passwords do not match.")
+                st.error(L("两次输入的密码不一致。", "Passwords do not match."))
             elif not home:
-                st.error("Choose the team folder.")
+                st.error(L("请选择团队文件夹。", "Choose the team folder."))
             else:
                 try:
                     os.makedirs(home, exist_ok=True)
@@ -269,37 +409,44 @@ if not REG.has_users():
 if not st.session_state.get("user"):
     _auth_shell()
     with st.container(key="auth_card"):
-        _heading("AuditScope", "Sign in", "Welcome back. Sign in with your AuditScope "
-                                          "account.")
+        _auth_lang()
+        _heading("AuditScope", L("登录", "Sign in"),
+                 L("欢迎回来。请使用你的 AuditScope 账户登录。",
+                   "Welcome back. Sign in with your AuditScope account."))
         with st.form("login", border=False):
-            u = st.text_input("Username", placeholder="e.g. r.wang")
-            pw = st.text_input("Password", type="password",
-                               placeholder="Your password")
-            go = st.form_submit_button("Sign in", type="primary", width="stretch")
+            u = st.text_input(L("用户名", "Username"), placeholder=L("例如 r.wang", "e.g. r.wang"))
+            pw = st.text_input(L("密码", "Password"), type="password",
+                               placeholder=L("请输入密码", "Your password"))
+            go = st.form_submit_button(L("登录", "Sign in"), type="primary", width="stretch")
         if go:
             user = REG.authenticate(u, pw)
             if user:
                 st.session_state["user"] = user
                 st.rerun()
-            st.error("Unknown user, wrong password or inactive account.")
+            st.error(L("用户名或密码错误，或账户已停用。",
+                       "Unknown user, wrong password or inactive account."))
         _workspace_card(WS)
         if WS.source != "env":
-            with st.expander("Change workspace"):
+            with st.expander(L("更换工作区", "Change workspace")):
                 home, team = _workspace_picker("signin")
                 if team and home and not workspace.has_users(home):
-                    st.caption("No AuditScope workspace in this folder yet: you will "
-                               "create its administrator next. To move this computer's "
-                               "engagements there, sign in here and use "
-                               "'14 系统管理' instead.")
-                if st.button("Use this workspace", disabled=not home or (
+                    st.caption(L("此文件夹中还没有 AuditScope 工作区：接下来将为其创建管理员。如需将本机的"
+                                 "审计项目迁移到该文件夹，请在此登录后使用“14 系统管理”。",
+                                 "No AuditScope workspace in this folder yet: you will "
+                                 "create its administrator next. To move this computer's "
+                                 "engagements there, sign in here and use "
+                                 "'14 系统管理' instead."))
+                if st.button(L("使用此工作区", "Use this workspace"), disabled=not home or (
                         os.path.realpath(home) == os.path.realpath(WS.home)
                         and team == WS.team)):
                     os.makedirs(home, exist_ok=True)
                     workspace.save(home, team)
                     st.rerun()
-        st.markdown("<div class='as-help'>Forgot your password? Ask an administrator to "
-                    "reset it on '14 系统管理 Administration'.</div>",
-                    unsafe_allow_html=True)
+        st.markdown("<div class='as-help'>"
+                    + L("忘记密码？请联系管理员在“14 系统管理”中重置。",
+                        "Forgot your password? Ask an administrator to reset it on "
+                        "'14 系统管理 Administration'.")
+                    + "</div>", unsafe_allow_html=True)
     _footer()
     st.stop()
 
@@ -320,11 +467,8 @@ st.sidebar.markdown(
     .replace('stroke="#ffffff"\n stroke-opacity=".25"', 'stroke="none"')
     + "<span style='font-size:1.45rem;font-weight:700;color:#0a2140'>AuditScope</span>"
     "</div>", unsafe_allow_html=True)
-if "lang" not in st.session_state:
-    st.session_state["lang"] = "zh"
-st.sidebar.segmented_control("语言 / Language", ["zh", "en"], key="lang",
-                             format_func={"zh": "中文", "en": "English"}.get,
-                             label_visibility="collapsed")
+st.sidebar.segmented_control("语言 / Language", list(LANGS), key="lang",
+                             format_func=LANGS.get, label_visibility="collapsed")
 st.sidebar.caption(L("集团审计辅助系统（中国注册会计师审计准则）",
                      "Group audit support under the PRC auditing standards"))
 
@@ -343,10 +487,12 @@ def _check_in(key: int, release: bool = True, quiet: bool = False) -> None:
         st.session_state.setdefault("team_view", set()).add(key)
     st.session_state["team_rerun"] = True
     if not quiet:
-        what = "Saved to the team folder" if r["saved"] else "No changes to save"
+        what = (L("已保存到团队文件夹", "Saved to the team folder") if r["saved"]
+                else L("没有需要保存的更改", "No changes to save"))
         st.session_state["flash_team"] = (
-            "success", what + ("; checked in - others can edit it now." if release
-                               else "; still checked out to you."))
+            "success", what + (L("；已签入，其他成员现在可以编辑。",
+                                 "; checked in - others can edit it now.") if release
+                               else L("；仍由你签出。", "; still checked out to you.")))
 
 
 def _check_out(key: int, take_over: bool = False) -> None:
@@ -359,12 +505,14 @@ def _sign_out() -> None:
     if WS.team and st.session_state.get("_last_eng") is not None:
         _check_in(st.session_state["_last_eng"], quiet=True)
     REG.log(USER["username"], "sign-out")
+    lang = st.session_state.get("lang")
     for k in list(st.session_state):
         del st.session_state[k]
+    st.session_state["lang"] = lang if lang in LANGS else "zh"   # sign-in page keeps it
 
 
 sc = st.sidebar.columns([3, 2])
-sc[0].markdown(f"**{ME}**  \n{USER['role']}")
+sc[0].markdown(f"**{ME}**  \n{tr(USER['role'])}")
 sc[1].button(L("退出", "Sign out"), on_click=_sign_out)
 
 ENGS = REG.list_engagements()
@@ -411,25 +559,36 @@ def _team_status() -> None:
     lk = teamfolder.read_lock(WS.home, ENG_KEY)
     if TEAM["mode"] == "edit" and teamfolder.is_mine(lk, USER["username"]):
         dirty = teamfolder.has_unsaved_changes(WS.cache, ENG_KEY, lk)
-        st.markdown(f"✏️ **Checked out to you**  \n:gray[since "
-                    f"{lk['checked_out_at'][5:16]} - "
-                    f"{'unsaved changes' if dirty else 'all changes saved'}]")
+        since = lk["checked_out_at"][5:16]
+        st.markdown(L(f"✏️ **已由你签出**  \n:gray[自 {since} 起 - "
+                      f"{'有未保存的更改' if dirty else '所有更改均已保存'}]",
+                      f"✏️ **Checked out to you**  \n:gray[since {since} - "
+                      f"{'unsaved changes' if dirty else 'all changes saved'}]"))
         tc = st.columns(2)
-        tc[0].button("Save", on_click=_check_in, args=(ENG_KEY, False), width="stretch",
-                     help="Write your changes to the team folder and keep editing")
-        tc[1].button("Check in", on_click=_check_in, args=(ENG_KEY,), width="stretch",
-                     help="Save to the team folder and release the engagement")
+        tc[0].button(L("保存", "Save"), on_click=_check_in, args=(ENG_KEY, False),
+                     width="stretch",
+                     help=L("将更改写入团队文件夹，并继续编辑",
+                            "Write your changes to the team folder and keep editing"))
+        tc[1].button(L("签入", "Check in"), on_click=_check_in, args=(ENG_KEY,),
+                     width="stretch",
+                     help=L("保存到团队文件夹，并释放该审计项目",
+                            "Save to the team folder and release the engagement"))
     elif lk and not teamfolder.is_mine(lk, USER["username"]):
-        st.markdown(f"🔒 **Read-only** - {html.escape(lk['display_name'])} is editing"
-                    f"  \n:gray[on {lk['machine']} since {lk['checked_out_at'][5:16]}]")
+        who, since = html.escape(lk["display_name"]), lk["checked_out_at"][5:16]
+        st.markdown(L(f"🔒 **只读** - {who} 正在编辑  \n:gray[设备 {lk['machine']}，"
+                      f"自 {since} 起]",
+                      f"🔒 **Read-only** - {who} is editing"
+                      f"  \n:gray[on {lk['machine']} since {since}]"))
         if teamfolder.is_stale(lk):
-            st.button(f"Take over (idle > {teamfolder.STALE_HOURS} h)",
+            st.button(L(f"接管（闲置超过 {teamfolder.STALE_HOURS} 小时）",
+                        f"Take over (idle > {teamfolder.STALE_HOURS} h)"),
                       on_click=_check_out, args=(ENG_KEY, True), width="stretch")
     else:
-        st.markdown("📖 **Viewing the team copy**  \n:gray[checked in - nobody is "
-                    "editing it]")
-        st.button("Check out to edit", on_click=_check_out, args=(ENG_KEY,),
-                  type="primary", width="stretch")
+        st.markdown(L("📖 **正在查看团队副本**  \n:gray[已签入 - 无人编辑]",
+                      "📖 **Viewing the team copy**  \n:gray[checked in - nobody is "
+                      "editing it]"))
+        st.button(L("签出以编辑", "Check out to edit"), on_click=_check_out,
+                  args=(ENG_KEY,), type="primary", width="stretch")
     st.caption(f"☁️ {html.escape(WS.label)}")
 
 
@@ -437,18 +596,19 @@ if WS.team:
     with st.sidebar:
         _team_status()
 
-PAGE_NAMES = {   # id: (中文, English) - modules not built yet are not listed
+PAGE_NAMES = {   # id: (中文, English)
     "0": ("项目概览", "Dashboard"), "1": ("客户资料接收", "Client Data Intake"),
     "2": ("数据校验及科目映射", "Data Validation & Mapping"),
-    "3": ("集团财务数据", "Group Financial Data"), "5": ("重要性水平", "Materiality"),
-    "7": ("集团审计范围", "Group Scoping"), "9": ("明细数据接收", "Detailed Data Intake"),
-    "10.1": ("审计抽样", "Sampling"), "10.2": ("异常交易提示", "Red-Flag Alerts"),
+    "3": ("集团财务数据", "Group Financial Data"),
+    "4": ("初步分析程序", "Preliminary Analytical Review"),
+    "5": ("重要性水平", "Materiality"), "6": ("重大错报风险评估", "Risk Assessment"),
+    "7": ("集团审计范围", "Group Scoping"), "8": ("客户资料清单", "Client Request List"),
+    "9": ("明细数据接收", "Detailed Data Intake"),
+    "10.1": ("审计抽样", "Sampling"), "10.2": ("异常交易提示", "Unusual Transactions"),
     "10.3": ("模糊匹配", "Fuzzy Matching"), "11": ("审计证据及复用", "Evidence & Reuse"),
+    "12": ("审计错报管理", "Misstatements"),
     "13": ("审计底稿及导出", "Working Papers & Export"), "14": ("系统管理", "Administration")}
 PAGES = list(PAGE_NAMES)
-PLANNED = {"4": ("初步分析程序", "Preliminary analytics"),
-           "6": ("重大错报风险评估", "Risk assessment"),
-           "8": ("客户资料清单", "PBC requests"), "12": ("审计错报管理", "Misstatements")}
 
 
 def page_label(pid: str) -> str:
@@ -467,8 +627,6 @@ def go_to(pid: str) -> None:
     st.session_state["nav"] = pid
 
 
-st.sidebar.caption(L("规划中（尚未提供）：", "Planned, not built yet: ")
-                   + "、".join(f"{k} {L(*v)}" for k, v in PLANNED.items()))
 st.sidebar.divider()
 st.sidebar.caption(L("教学原型 · 模拟数据 · 不含客户保密信息或事务所专有方法",
                      "Educational prototype - simulated data - no client-confidential "
@@ -479,20 +637,21 @@ if st.session_state.get("flash_team"):
     (st.success if kind == "success" else st.error)(msg)
 if WS.team and TEAM["mode"] == "readonly":
     lk = TEAM["lock"]
-    st.info(f"📖 Read-only copy of the team folder - "
-            + (f"{lk['display_name']} has this engagement checked out on "
-               f"{lk['machine']}. " if lk else "it is checked in. ")
-            + "Changes made here are not saved; "
-            + ("check it out in the sidebar to edit." if not lk else
-               "ask them to check it in, then reopen it."))
+    st.info(L("📖 团队文件夹的只读副本 - ", "📖 Read-only copy of the team folder - ")
+            + ((L(f"{lk['display_name']} 已在 {lk['machine']} 上签出此审计项目。",
+                  f"{lk['display_name']} has this engagement checked out on "
+                  f"{lk['machine']}. ")) if lk else L("项目已签入。", "it is checked in. "))
+            + L("在此所做的更改不会保存；", "Changes made here are not saved; ")
+            + (L("如需编辑，请在侧边栏签出。", "check it out in the sidebar to edit.")
+               if not lk else
+               L("请对方签入后再重新打开。", "ask them to check it in, then reopen it.")))
 
 
 # ============================================================ Page 0: Dashboard
 RAMP = ["#0e3d7e", "#257de0", "#84b9f3"]        # done -> in progress -> not started
 STATUS_ICON = {"Done": "🟢", "In progress": "🟡", "Not started": "⚪",
                "Needs attention": "🔴"}
-PRIORITY_BADGE = {"High": ":red-badge[High]", "Medium": ":orange-badge[Medium]",
-                  "Low": ":gray-badge[Low]"}
+PRIORITY_BADGE = {"High": "red", "Medium": "orange", "Low": "gray"}   # badge colour
 
 
 @st.cache_data(show_spinner=False)
@@ -514,129 +673,199 @@ if page == "0":
         c = con()
         dash = pipeline.dashboard(c)
         pages_cn.intake_panel(c)
+        eid0 = intake.engagement_id(c)
+        p1 = (fieldwork.p1_status(c, eid0) if eid0 is not None
+              and intake.entities(c, eid0) else None)
         c.close()
         e, act, cnt, pos = (dash["engagement"], dash["materiality"], dash["counts"],
                             dash["position"])
         if e:
-            st.caption(f"**{e['group_name']}** - FY{e['financial_year']} - "
-                       f"{e['currency']}" + (f" - active materiality: PM {act['pm']:,.0f}, "
-                                             f"TE {act['te']:,.0f}, SAD {act['sad']:,.0f}"
-                                             if act else ""))
+            act_txt = (L(f" - 现行重要性水平：PM {act['pm']:,.0f}，TE {act['te']:,.0f}，"
+                         f"SAD {act['sad']:,.0f}",
+                         f" - active materiality: PM {act['pm']:,.0f}, "
+                         f"TE {act['te']:,.0f}, SAD {act['sad']:,.0f}") if act else "")
+            st.caption(L(f"**{e['group_name']}** - {e['financial_year']} 年度 - "
+                         f"{e['currency']}",
+                         f"**{e['group_name']}** - FY{e['financial_year']} - "
+                         f"{e['currency']}") + act_txt)
         else:
             st.info(L("该项目尚无数据。请从“1 客户资料接收”开始：录入项目信息、上传客户资料，"
                       "或在“资料接收”中一键导入华辰科技集团演示数据。",
                       "This engagement has no data yet. Start on '1 Client Data Intake': "
                       "enter the engagement, upload client files, or import the 华辰 demo "
                       "in one click under 'Files received'."))
-        items = dash["open_items"]
+        order = {"High": 0, "Medium": 1, "Low": 2}
+        items = sorted((p1["open_items"] if p1 else []) + dash["open_items"],
+                       key=lambda i: order.get(i["priority"], 3))
         n_high = sum(i["priority"] == "High" for i in items)
         m = st.columns(5)
-        m[0].metric("Overall progress", f"{dash['progress']:.0%}")
-        m[1].metric("Samples covered", f"{cnt['covered']} / {cnt['samples']}",
-                    help="Tested, or fully covered by reusable evidence")
-        m[2].metric("Red flags closed", f"{cnt['alerts_closed']} / {cnt['alerts']}",
-                    help="Cleared or escalated by a reviewer")
-        m[3].metric("High-priority open items", n_high)
-        m[4].metric("Misstatements vs PM",
+        m[0].metric(L("总体进度", "Overall progress"), f"{dash['progress']:.0%}")
+        m[1].metric(L("样本已覆盖", "Samples covered"), f"{cnt['covered']} / {cnt['samples']}",
+                    help=L("已测试，或已由可复用的审计证据完全覆盖",
+                           "Tested, or fully covered by reusable evidence"))
+        m[2].metric(L("异常提示已关闭", "Red flags closed"),
+                    f"{cnt['alerts_closed']} / {cnt['alerts']}",
+                    help=L("已由复核人排除或升级", "Cleared or escalated by a reviewer"))
+        m[3].metric(L("高优先级待办事项", "High-priority open items"), n_high)
+        m[4].metric(L("错报占 PM 比例", "Misstatements vs PM"),
                     f"{pos['share_of_pm']:.0%}" if pos["share_of_pm"] is not None else "-",
-                    help="Net P&L effect of audit adjustments plus MUS projected "
-                         "misstatement, as a share of planning materiality")
+                    help=L("审计调整对损益的净影响加上货币单元抽样推断错报，占财务报表整体的"
+                           "重要性（PM）的比例",
+                           "Net P&L effect of audit adjustments plus MUS projected "
+                           "misstatement, as a share of planning materiality"))
         st.progress(dash["progress"])
 
-        st.subheader("Workflow")
+        if p1:
+            st.subheader(L("审计计划及执行", "Planning and fieldwork"))
+            pm_ = p1["metrics"]
+            m = st.columns(6)
+            m[0].metric(L("组成部分范围判断", "Scope decisions"),
+                        f"{pm_['components_decided']} / {pm_['components']}",
+                        help=L("已记录重要性判断及工作类型的组成部分（第1401号）",
+                               "Components with a recorded CSA 1401 decision"))
+            m[1].metric(L("待评估风险", "Risks to assess"), pm_["risks_to_assess"],
+                        help=L(f"风险登记表 {pm_['risks']} 项，其中特别风险 "
+                               f"{pm_['significant_risks']} 项",
+                               f"{pm_['risks']} in the register, "
+                               f"{pm_['significant_risks']} significant"))
+            m[2].metric(L("初步分析待跟进", "Analytics to follow up"),
+                        pm_["analytics_open"] if pm_["analytics_run"] else "—",
+                        help=L(f"需关注事项 {pm_['analytics_items']} 项",
+                               f"{pm_['analytics_items']} items found"))
+            m[3].metric(L("资料需求未收到", "Requests outstanding"),
+                        f"{pm_['pbc_outstanding']} / {pm_['pbc']}",
+                        help=L(f"逾期 {pm_['pbc_overdue']} 项", f"{pm_['pbc_overdue']} overdue"))
+            m[4].metric(L("分录提示待处理", "Journal flags open"),
+                        f"{pm_['je_open']} / {pm_['je_flags']}")
+            m[5].metric(L("未更正错报（利润总额）", "Uncorrected (PBT)"),
+                        f"{pm_['uncorrected_net']:,.0f}",
+                        help=L(f"未更正 {pm_['uncorrected']} 项，未复核 "
+                               f"{pm_['misstatements_unreviewed']} 项",
+                               f"{pm_['uncorrected']} uncorrected, "
+                               f"{pm_['misstatements_unreviewed']} not reviewed"))
+            st.caption(L(f"序时账已导入 {pm_['entities_with_journal']}/{pm_['entities']} 家公司；"
+                         f"抽样总体 {pm_['populations']} 个（与余额表存在差异 "
+                         f"{pm_['populations_with_difference']} 个）；跨资料勾稽未通过或警告 "
+                         f"{pm_['cross_issues']} 项。",
+                         f"Journals for {pm_['entities_with_journal']}/{pm_['entities']} "
+                         f"companies; {pm_['populations']} populations "
+                         f"({pm_['populations_with_difference']} not reconciled); "
+                         f"{pm_['cross_issues']} cross-checks failed or warned."))
+
+        st.subheader(L("工作流程", "Workflow"))
         sdf = pd.DataFrame(dash["stages"])
-        sdf["status"] = [f"{STATUS_ICON[s]} {s}" for s in sdf["status"]]
+        sdf["status"] = [f"{STATUS_ICON[s]} {tr(s)}" for s in sdf["status"]]
+        sdf["stage"] = sdf["stage"].map(tr)
         sdf["progress"] = sdf["progress"] * 100
+        sdf["detail"] = [L(z, e) for z, e in zip(sdf["detail_zh"], sdf["detail"])]
         st.dataframe(
             sdf[["stage", "status", "progress", "detail", "page"]],
             hide_index=True, width="stretch",
             column_config={
+                "stage": L("阶段", "stage"), "status": L("状态", "status"),
                 "progress": st.column_config.ProgressColumn(
-                    "progress", min_value=0, max_value=100, format="%.0f%%"),
-                "detail": st.column_config.TextColumn("detail", width="large"),
-                "page": st.column_config.TextColumn("module", width="small")})
+                    L("进度", "progress"), min_value=0, max_value=100, format="%.0f%%"),
+                "detail": st.column_config.TextColumn(L("说明", "detail"), width="large"),
+                "page": st.column_config.TextColumn(L("模块", "module"), width="small")})
 
-        st.subheader(f"Open items ({len(items)})")
+        st.subheader(L(f"待办事项（{len(items)}）", f"Open items ({len(items)})"))
         if not items:
-            st.success("No open items - every stage is complete.")
+            st.success(L("没有待办事项，各阶段均已完成。",
+                         "No open items - every stage is complete."))
         for i, it in enumerate(items):
             row = st.columns([8, 1], vertical_alignment="center")
-            row[0].markdown(f"{PRIORITY_BADGE[it['priority']]} **{it['area']}** - "
-                            f"{it['item']}")
+            area = L(ZH.get(it["area"], it["area"]), it.get("area_en", it["area"]))
+            text = L(it.get("item_zh", it["item"]), it.get("item_en", it["item"]))
+            row[0].markdown(f":{PRIORITY_BADGE[it['priority']]}-badge[{tr(it['priority'])}] "
+                            f"**{area}** - {text}")
             row[1].button(page_label(str(it["page"])), key=f"open_item_{i}",
                           on_click=go_to, args=(str(it["page"]),), width="stretch")
 
-        st.subheader("Coverage")
+        st.subheader(L("覆盖情况", "Coverage"))
         g1, g2 = st.columns(2, gap="large")
         with g1:
-            st.markdown("**Group revenue by component and scope**")
+            st.markdown(L("**各组成部分收入及审计范围**", "**Group revenue by component and scope**"))
             sc = pd.DataFrame(dash["scope_coverage"])
             if sc.empty or (sc["scope_decision"] == "Not scoped").all():
-                st.info("Run '7 集团审计范围' to see scope coverage.")
+                st.info(L("请先运行“7 集团审计范围”，再查看范围覆盖情况。",
+                          "Run '7 集团审计范围' to see scope coverage."))
             else:
                 order = {"Full Scope": 0, "Specific Scope": 1, "Analytical Review": 2}
                 dom = sorted(sc["scope_decision"].unique(),
                              key=lambda d: (order.get(d, 9), d))
                 rng = (RAMP + ["#c8ced6"] * len(dom))[:len(dom)]
+                sc["scope_label"] = sc["scope_decision"].map(tr)     # stored value stays
                 st.altair_chart(
                     alt.Chart(sc).mark_bar(cornerRadiusEnd=4).encode(
-                        x=alt.X("share:Q", title="share of group revenue",
+                        x=alt.X("share:Q", title=L("占集团收入比例", "share of group revenue"),
                                 axis=alt.Axis(format="%", grid=True)),
                         y=alt.Y("entity_name:N", sort="-x", title=None,
                                 axis=alt.Axis(labelLimit=220)),
-                        color=alt.Color("scope_decision:N", title=None,
-                                        scale=alt.Scale(domain=dom, range=rng),
+                        color=alt.Color("scope_label:N", title=None,
+                                        scale=alt.Scale(domain=[tr(d) for d in dom],
+                                                        range=rng),
                                         legend=alt.Legend(orient="top", columns=2)),
-                        tooltip=[alt.Tooltip("entity_name:N", title="component"),
-                                 alt.Tooltip("scope_decision:N", title="scope"),
-                                 alt.Tooltip("revenue:Q", format=",.0f"),
-                                 alt.Tooltip("share:Q", format=".1%")],
+                        tooltip=[alt.Tooltip("entity_name:N",
+                                             title=L("组成部分", "component")),
+                                 alt.Tooltip("scope_label:N", title=L("范围", "scope")),
+                                 alt.Tooltip("revenue:Q", title=L("收入", "revenue"),
+                                             format=",.0f"),
+                                 alt.Tooltip("share:Q", title=L("占比", "share"),
+                                             format=".1%")],
                     ).properties(height=alt.Step(30)),
                     width="stretch")
                 tested = sc[sc["scope_decision"].isin(["Full Scope", "Specific Scope"])]
-                st.caption(f"Full and specific scope cover {tested['share'].sum():.0%} "
-                           f"of group revenue.")
+                share = tested["share"].sum()
+                st.caption(L(f"全面审计和特定项目审计覆盖集团收入的 {share:.0%}。",
+                             f"Full and specific scope cover {share:.0%} "
+                             f"of group revenue."))
         with g2:
-            st.markdown("**Testing progress by account**")
+            st.markdown(L("**各科目测试进度**", "**Testing progress by account**"))
             cov = pd.DataFrame(dash["account_coverage"])
             cov = cov[cov["samples"] > 0] if len(cov) else cov
             if cov.empty:
-                st.info("Run '10.1 审计抽样' to see testing progress.")
+                st.info(L("请先运行“10.1 审计抽样”，再查看测试进度。",
+                          "Run '10.1 审计抽样' to see testing progress."))
             else:
                 cats = ["Covered", "In progress", "Not started"]
                 long = cov.melt(id_vars=["label", "account_name", "coverage", "samples"],
                                 value_vars=cats, var_name="status", value_name="n")
                 long["stack"] = long["status"].map(cats.index)
+                long["status_label"] = long["status"].map(tr)
                 st.altair_chart(
                     alt.Chart(long[long["n"] > 0]).mark_bar(stroke="white",
                                                             strokeWidth=2).encode(
-                        x=alt.X("n:Q", stack="zero", title="samples",
+                        x=alt.X("n:Q", stack="zero", title=L("样本数", "samples"),
                                 axis=alt.Axis(tickMinStep=1)),
                         y=alt.Y("label:N", sort=list(cov["label"]), title=None),
-                        color=alt.Color("status:N", title=None,
-                                        scale=alt.Scale(domain=cats, range=RAMP),
+                        color=alt.Color("status_label:N", title=None,
+                                        scale=alt.Scale(domain=[tr(x) for x in cats],
+                                                        range=RAMP),
                                         legend=alt.Legend(orient="top")),
                         order=alt.Order("stack:Q"),
-                        tooltip=[alt.Tooltip("label:N", title="account"),
-                                 alt.Tooltip("account_name:N", title="name"),
-                                 alt.Tooltip("status:N"),
-                                 alt.Tooltip("n:Q", title="samples"),
+                        tooltip=[alt.Tooltip("label:N", title=L("科目", "account")),
+                                 alt.Tooltip("account_name:N", title=L("名称", "name")),
+                                 alt.Tooltip("status_label:N", title=L("状态", "status")),
+                                 alt.Tooltip("n:Q", title=L("样本数", "samples")),
                                  alt.Tooltip("coverage:Q", format=".0%",
-                                             title="value sampled")],
+                                             title=L("抽样金额占比", "value sampled"))],
                     ).properties(height=alt.Step(24)),
                     width="stretch")
                 pop_amt = cov["population_amount"].sum()
-                st.caption(f"Samples cover {cov['sampled_amount'].sum() / pop_amt:.0%} of "
-                           f"the value of the sampled populations."
+                ratio = cov["sampled_amount"].sum() / pop_amt if pop_amt else 0
+                st.caption(L(f"样本金额占抽样总体金额的 {ratio:.0%}。",
+                             f"Samples cover {ratio:.0%} of "
+                             f"the value of the sampled populations.")
                            if pop_amt else "")
 
-        st.subheader("Red flags and misstatements")
+        st.subheader(L("异常提示及错报", "Red flags and misstatements"))
         g3, g4 = st.columns(2, gap="large")
         with g3:
-            st.markdown("**Red-flag review by alert type**")
+            st.markdown(L("**各类异常提示的复核情况**", "**Red-flag review by alert type**"))
             am = pd.DataFrame(dash["alert_matrix"])
             if am.empty:
-                st.info("No red-flag alerts yet ('10.2 异常交易提示').")
+                st.info(L("尚无异常交易提示（“10.2 异常交易提示”）。",
+                          "No red-flag alerts yet ('10.2 异常交易提示')."))
             else:
                 piv = (am.pivot_table(index="alert_type", columns="review_status",
                                       values="count", aggfunc="sum", fill_value=0)
@@ -650,40 +879,48 @@ if page == "0":
                                   on="alert_type")
                 states = ["Closed", "Under review", "Open"]
                 long["stack"] = long["status"].map(states.index)
+                long["status_label"] = long["status"].map(tr)
                 type_order = list(groups.sum(axis=1).sort_values(ascending=False).index)
                 st.altair_chart(
                     alt.Chart(long[long["n"] > 0]).mark_bar(stroke="white",
                                                             strokeWidth=2).encode(
-                        x=alt.X("n:Q", stack="zero", title="alerts",
+                        x=alt.X("n:Q", stack="zero", title=L("提示数", "alerts"),
                                 axis=alt.Axis(tickMinStep=1)),
                         y=alt.Y("alert_type:N", sort=type_order, title=None,
                                 axis=alt.Axis(labelLimit=260, labelOverlap=False)),
-                        color=alt.Color("status:N", title=None,
-                                        scale=alt.Scale(domain=states, range=RAMP),
+                        color=alt.Color("status_label:N", title=None,
+                                        scale=alt.Scale(domain=[tr(x) for x in states],
+                                                        range=RAMP),
                                         legend=alt.Legend(orient="top")),
                         order=alt.Order("stack:Q"),
-                        tooltip=[alt.Tooltip("alert_type:N", title="alert type"),
-                                 alt.Tooltip("status:N"),
-                                 alt.Tooltip("n:Q", title="alerts"),
-                                 alt.Tooltip("Cleared:Q"), alt.Tooltip("Escalated:Q")],
+                        tooltip=[alt.Tooltip("alert_type:N",
+                                             title=L("提示类型", "alert type")),
+                                 alt.Tooltip("status_label:N", title=L("状态", "status")),
+                                 alt.Tooltip("n:Q", title=L("提示数", "alerts")),
+                                 alt.Tooltip("Cleared:Q", title=tr("Cleared")),
+                                 alt.Tooltip("Escalated:Q", title=tr("Escalated"))],
                     ).properties(height=alt.Step(24)),
                     width="stretch")
-                st.caption("Closed = cleared with a rationale or escalated by a reviewer.")
+                st.caption(L("已关闭 = 复核人说明理由后排除，或已升级。",
+                             "Closed = cleared with a rationale or escalated by a reviewer."))
         with g4:
-            st.markdown("**Misstatements against materiality**")
+            st.markdown(L("**错报与重要性水平比较**", "**Misstatements against materiality**"))
             if not act:
-                st.info("Set materiality on '5 重要性水平' first.")
+                st.info(L("请先在“5 重要性水平”设定重要性水平。",
+                          "Set materiality on '5 重要性水平' first."))
             else:
                 bars = pd.DataFrame([
-                    {"measure": "Audit adjustments (net P&L)",
+                    {"measure": L("审计调整（损益净额）", "Audit adjustments (net P&L)"),
                      "amount": abs(pos["adjustments_pbt"])},
-                    {"measure": "MUS projected misstatement",
+                    {"measure": L("货币单元抽样推断错报", "MUS projected misstatement"),
                      "amount": pos["mus_projected"]},
-                    {"measure": "Accumulated total", "amount": pos["total"]}])
+                    {"measure": L("累计错报合计", "Accumulated total"),
+                     "amount": pos["total"]}])
                 levels = pd.DataFrame([{"level": f"{k.upper()} {pos[k]:,.0f}",
                                         "amount": pos[k]} for k in ("sad", "te", "pm")])
                 top = max(pos["pm"], pos["total"]) * 1.3      # room for the PM label
-                x = alt.X("amount:Q", title=f"amount ({e['currency'] if e else ''})",
+                cur = e["currency"] if e else ""
+                x = alt.X("amount:Q", title=L(f"金额（{cur}）", f"amount ({cur})"),
                           scale=alt.Scale(domain=[0, top]), axis=alt.Axis(format=",.0f"))
                 base = alt.Chart(bars).encode(          # top padding: threshold labels
                     x=x, y=alt.Y("measure:N", sort=list(bars["measure"]), title=None,
@@ -696,31 +933,50 @@ if page == "0":
                     for i in range(len(levels))]
                 chart = alt.layer(
                     base.mark_bar(cornerRadiusEnd=4, color=RAMP[1]).encode(
-                        tooltip=[alt.Tooltip("measure:N"),
-                                 alt.Tooltip("amount:Q", format=",.0f")]),
+                        tooltip=[alt.Tooltip("measure:N", title=L("项目", "measure")),
+                                 alt.Tooltip("amount:Q", title=L("金额", "amount"),
+                                             format=",.0f")]),
                     base.mark_text(align="left", dx=4, color="#555555").encode(
                         text=alt.Text("amount:Q", format=",.0f"),
                         opacity=alt.condition("datum.amount > 0", alt.value(1),
                                               alt.value(0))),
                     alt.Chart(levels).mark_rule(color="#666666", strokeDash=[4, 3],
                                                 strokeWidth=1.5).encode(
-                        x=x, tooltip=[alt.Tooltip("level:N", title="threshold")]),
+                        x=x, tooltip=[alt.Tooltip("level:N",
+                                                  title=L("重要性水平", "threshold"))]),
                     *labels,
                 ).properties(height=alt.Step(44))
                 st.altair_chart(chart, width="stretch")
-                st.caption(f"{pos['adjustment_lines']} adjustment line(s) recorded; MUS "
-                           f"projections count once an account's audited amounts are "
-                           f"entered. Dashed lines: SAD, TE and PM.")
+                n_adj = pos["adjustment_lines"]
+                st.caption(L(f"已记录 {n_adj} 行审计调整；科目录入审定金额后，货币单元抽样推断错报"
+                             f"才计入。虚线：SAD、TE 和 PM。",
+                             f"{n_adj} adjustment line(s) recorded; MUS "
+                             f"projections count once an account's audited amounts are "
+                             f"entered. Dashed lines: SAD, TE and PM."))
+                if p1 and p1["metrics"]["misstatements"]:
+                    pm1 = p1["metrics"]
+                    st.caption(L(
+                        f"本图只含“7 集团审计范围”录入的审计调整和货币单元抽样推断错报。"
+                        f"“12 审计错报管理”记录的 {pm1['misstatements']} 项错报（未更正 "
+                        f"{pm1['uncorrected']} 项，对利润总额的影响 "
+                        f"{pm1['uncorrected_net']:,.0f}）在该模块按第1251号单独汇总评价，"
+                        f"未计入本图。",
+                        f"This chart covers the audit adjustments entered on '7' and MUS "
+                        f"projections only. The {pm1['misstatements']} misstatements on "
+                        f"'12' ({pm1['uncorrected']} uncorrected, effect on profit before "
+                        f"tax {pm1['uncorrected_net']:,.0f}) are evaluated there under "
+                        f"CSA 1251 and are not included here."))
 
-        st.subheader("Recent activity")
+        st.subheader(L("最近动态", "Recent activity"))
         if dash["activity"]:
             st.dataframe(pd.DataFrame(dash["activity"]).rename(
-                columns={"at": "when (UTC)"}), hide_index=True, width="stretch")
+                columns={"at": L("时间（UTC）", "when (UTC)"), "who": L("人员", "who"),
+                         "what": L("事项", "what")}), hide_index=True, width="stretch")
         else:
-            st.caption("Nothing recorded yet.")
+            st.caption(L("尚无记录。", "Nothing recorded yet."))
 
     with tab_all:
-        show_arch = st.checkbox("Include archived engagements")
+        show_arch = st.checkbox(L("包括已归档的审计项目", "Include archived engagements"))
         engs = REG.list_engagements(include_archived=show_arch)
         entries = []
         for eng in engs:
@@ -731,45 +987,60 @@ if page == "0":
             mtime = os.path.getmtime(path) if os.path.exists(path) else None
             entries.append((tuple(eng.items()), path, mtime))
         pf = pd.DataFrame(_portfolio(tuple(entries)))
-        st.caption(f"{len(pf)} engagement(s). Each engagement keeps its own database; "
-                   f"figures refresh when it changes.")
+        st.caption(L(f"共 {len(pf)} 个审计项目。每个审计项目使用独立的数据库，数据变化时自动刷新。",
+                     f"{len(pf)} engagement(s). Each engagement keeps its own database; "
+                     f"figures refresh when it changes."))
         if len(pf):
             pf["progress"] = pf["progress"].fillna(0) * 100
             if "last_activity" in pf:
                 pf["last_activity"] = pf["last_activity"].fillna("-")
             pf["testing"] = pf.get("testing", pd.Series(0, index=pf.index)).fillna(0) * 100
-            pf["stage"] = [f"{STATUS_ICON.get(s, '⚪')} {cur}" for s, cur in
+            pf["stage"] = [f"{STATUS_ICON.get(s, '⚪')} {tr(cur)}" for s, cur in
                            zip(pf.get("stage_status", pd.Series(index=pf.index)),
                                pf["current_stage"])]
+            if "status" in pf:
+                pf["status"] = pf["status"].map(lambda s: tr(s, ENG_STATUS_ZH))
             cols = (["engagement"] + (["status"] if show_arch else [])
                     + ["progress", "stage", "high_items", "open_items", "testing",
                        "alerts_open", "last_activity"])
             st.dataframe(
                 pf[[k for k in cols if k in pf.columns]], hide_index=True, width="stretch",
                 column_config={
+                    "engagement": L("审计项目", "engagement"), "status": L("状态", "status"),
                     "progress": st.column_config.ProgressColumn(
-                        "progress", min_value=0, max_value=100, format="%.0f%%"),
+                        L("进度", "progress"), min_value=0, max_value=100, format="%.0f%%"),
                     "testing": st.column_config.ProgressColumn(
-                        "samples covered", min_value=0, max_value=100, format="%.0f%%"),
-                    "stage": "current stage", "high_items": "high items",
-                    "open_items": "open items", "alerts_open": "alerts open",
-                    "last_activity": "last activity (UTC)"})
+                        L("样本覆盖率", "samples covered"), min_value=0, max_value=100,
+                        format="%.0f%%"),
+                    "stage": L("当前阶段", "current stage"),
+                    "high_items": L("高优先级事项", "high items"),
+                    "open_items": L("待办事项", "open items"),
+                    "alerts_open": L("未关闭提示", "alerts open"),
+                    "last_activity": L("最近动态（UTC）", "last activity (UTC)")})
             active = [r for r in _portfolio(tuple(entries)) if r.get("status") == "Active"]
             if len(active) > 1:
                 oc = st.columns([3, 1], vertical_alignment="bottom")
-                pick = oc[0].selectbox("Engagement", [r["eng_key"] for r in active],
+                pick = oc[0].selectbox(L("审计项目", "Engagement"), [r["eng_key"] for r in active],
                                        format_func=lambda k: next(
                                            r["engagement"] for r in active
                                            if r["eng_key"] == k),
                                        key="portfolio_pick")
-                oc[1].button("Open on the dashboard", on_click=_open_engagement,
-                             args=(pick,), disabled=pick == ENG_KEY, width="stretch")
+                oc[1].button(L("在项目概览中打开", "Open on the dashboard"),
+                             on_click=_open_engagement, args=(pick,),
+                             disabled=pick == ENG_KEY, width="stretch")
 
 # ============================================================ Pages 1-3 (pages_cn.py)
 elif page in ("1", "2", "3"):
     ctx = {"con": con, "me": ME, "can_review": CAN_REVIEW, "go_to": go_to}
     {"1": pages_cn.page_intake, "2": pages_cn.page_validation,
      "3": pages_cn.page_group}[page](ctx)
+
+
+# ============================================================ Pages 4, 6, 8, 12 (pages_p1.py)
+elif page in ("4", "6", "8", "12"):
+    ctx = {"con": con, "me": ME, "can_review": CAN_REVIEW, "go_to": go_to}
+    {"4": pages_p1.page_analytics, "6": pages_p1.page_risk, "8": pages_p1.page_pbc,
+     "12": pages_p1.page_misstatements}[page](ctx)
 
 
 # ============================================================ Page 9: Detailed data
@@ -781,73 +1052,89 @@ elif page == "9":
                "Transaction detail feeds sampling, red flags and fuzzy matching. Trial "
                "balances and the group structure are received on page 1; the "
                "engagements / materiality / evidence CSV templates are no longer needed."))
-    st.info(L("尚未完成（P1）：按客户原始序时账导入、映射到科目余额表的科目及报表项目，并与发生额勾稽（X-02）。"
-              "目前交易明细仍通过下方旧版模板导入，只适用于旧版模板数据。",
-              "Not built yet (P1): importing the client's own journal, mapping it to the "
-              "trial balance and reconciling it to movements (X-02). Transactions still "
-              "come through the legacy templates below."))
-    st.markdown(L("**旧版 CSV 模板导入（兼容）**", "**Legacy CSV template import**"))
-    st.warning(L("以下导入会重建整个项目数据库：已导入的科目余额表、映射、集团架构、重要性及抽样记录都会被"
-                 "替换。仅用于旧版模板数据或 ABC Holdings 示例。",
-                 "The import below rebuilds the whole engagement database: trial "
-                 "balances, mappings, group structure and all work are replaced. For "
-                 "legacy template data or the ABC Holdings sample only."))
-
-    c1, c2 = st.columns(2)
-    with c1:
-        f_eng = st.file_uploader("engagements.csv", type="csv", key="eng")
-        f_comp = st.file_uploader("components.csv", type="csv", key="comp")
-    with c2:
-        f_acc = st.file_uploader("accounts.csv", type="csv", key="acc")
-        f_mat = st.file_uploader("materiality_inputs.csv (optional)", type="csv", key="mat")
-    f_txn = st.file_uploader("transactions.csv (optional, needed for sampling)",
-                             type="csv", key="txn")
-    f_ev = st.file_uploader("evidence_tests.csv (optional, prior test evidence)",
-                            type="csv", key="ev")
-
-    use_tpl = st.checkbox("Use the built-in sample template (ABC Holdings FY2026)", value=False)
-
-    if st.button("Build the full demo in one click (sample data, every step)",
-                 width="stretch"):
-        s = pipeline.build_demo(DB_PATH)
-        st.success(f"Demo ready: {s['transactions']} transactions, {s['alerts']} "
-                   f"red-flag alerts, {s['samples']} samples across "
-                   f"{s['testable_accounts']} testable accounts. Open '0 项目概览' "
-                   f"for the open items, or browse pages 2-8.")
-
-    if st.button("Import / Re-import", type="primary", width="stretch"):
-        def rd(uploaded, name):
-            if use_tpl:
-                return pd.read_csv(os.path.join(TPL, name))
-            return pd.read_csv(uploaded) if uploaded else None
-
-        eng = rd(f_eng, "engagements.csv")
-        comp = rd(f_comp, "components.csv")
-        acc = rd(f_acc, "accounts.csv")
-        mat = rd(f_mat, "materiality_inputs.csv")
-        txn = rd(f_txn, "transactions.csv")
-        ev = rd(f_ev, "evidence_tests.csv")
-
-        if eng is None or comp is None or acc is None:
-            st.error("engagements / components / accounts are required "
-                     "(or tick the sample template).")
-        else:
-            n = pipeline.import_data(DB_PATH, {
-                "engagements": eng, "components": comp, "accounts": acc,
-                "materiality": mat, "transactions": txn, "evidence": ev})
-            st.success("Imported: " + " - ".join(f"{k.replace('_', ' ')} {v}"
-                                                  for k, v in n.items()))
-            st.info("Next, open '5 重要性水平' to confirm PM/TE/SAD, then '7 集团审计范围'.")
-
+    ctx = {"con": con, "me": ME, "can_review": CAN_REVIEW, "go_to": go_to}
+    pages_p1.journal_section(ctx)
     st.divider()
-    c = con()
-    for t, label in [("engagements", "Engagements"), ("components", "Components"),
-                     ("accounts", "Accounts")]:
-        df = db.read_table(c, t)
-        if len(df):
-            st.markdown(f"**Loaded - {label} ({len(df)})**")
-            st.dataframe(df, width="stretch", hide_index=True)
-    c.close()
+    with st.expander(L("旧版 CSV 模板导入（兼容旧版示例，不适用于客户原始资料）",
+                       "Legacy CSV template import (old samples only)")):
+        st.warning(L("以下导入会重建整个项目数据库：已导入的科目余额表、映射、集团架构、重要性及抽样记录都会被"
+                     "替换。仅用于旧版模板数据或 ABC Holdings 示例。",
+                     "The import below rebuilds the whole engagement database: trial "
+                     "balances, mappings, group structure and all work are replaced. For "
+                     "legacy template data or the ABC Holdings sample only."))
+
+        c1, c2 = st.columns(2)
+        with c1:
+            f_eng = st.file_uploader("engagements.csv", type="csv", key="eng")
+            f_comp = st.file_uploader("components.csv", type="csv", key="comp")
+        with c2:
+            f_acc = st.file_uploader("accounts.csv", type="csv", key="acc")
+            f_mat = st.file_uploader(L("materiality_inputs.csv（可选）",
+                                       "materiality_inputs.csv (optional)"),
+                                     type="csv", key="mat")
+        f_txn = st.file_uploader(L("transactions.csv（可选，抽样需要）",
+                                   "transactions.csv (optional, needed for sampling)"),
+                                 type="csv", key="txn")
+        f_ev = st.file_uploader(L("evidence_tests.csv（可选，以前的测试证据）",
+                                  "evidence_tests.csv (optional, prior test evidence)"),
+                                type="csv", key="ev")
+
+        use_tpl = st.checkbox(L("使用内置示例模板（ABC Holdings FY2026）",
+                                "Use the built-in sample template (ABC Holdings FY2026)"),
+                              value=False)
+
+        if st.button(L("一键生成完整演示（示例数据，覆盖每个步骤）",
+                       "Build the full demo in one click (sample data, every step)"),
+                     width="stretch"):
+            s = pipeline.build_demo(DB_PATH)
+            st.success(L(f"演示数据已生成：{s['transactions']} 笔交易、{s['alerts']} 条异常提示、"
+                         f"{s['samples']} 个样本，涉及 {s['testable_accounts']} 个需测试科目。"
+                         f"请打开“0 项目概览”查看待办事项，或浏览第 2-8 页。",
+                         f"Demo ready: {s['transactions']} transactions, {s['alerts']} "
+                         f"red-flag alerts, {s['samples']} samples across "
+                         f"{s['testable_accounts']} testable accounts. Open '0 项目概览' "
+                         f"for the open items, or browse pages 2-8."))
+
+        if st.button(L("导入 / 重新导入", "Import / Re-import"), type="primary",
+                     width="stretch"):
+            def rd(uploaded, name):
+                if use_tpl:
+                    return pd.read_csv(os.path.join(TPL, name))
+                return pd.read_csv(uploaded) if uploaded else None
+
+            eng = rd(f_eng, "engagements.csv")
+            comp = rd(f_comp, "components.csv")
+            acc = rd(f_acc, "accounts.csv")
+            mat = rd(f_mat, "materiality_inputs.csv")
+            txn = rd(f_txn, "transactions.csv")
+            ev = rd(f_ev, "evidence_tests.csv")
+
+            if eng is None or comp is None or acc is None:
+                st.error(L("必须提供 engagements / components / accounts（或勾选示例模板）。",
+                           "engagements / components / accounts are required "
+                           "(or tick the sample template)."))
+            else:
+                n = pipeline.import_data(DB_PATH, {
+                    "engagements": eng, "components": comp, "accounts": acc,
+                    "materiality": mat, "transactions": txn, "evidence": ev})
+                st.success(L("已导入：", "Imported: ")
+                           + " - ".join(f"{k.replace('_', ' ')} {v}" for k, v in n.items()))
+                st.info(L("下一步：打开“5 重要性水平”确认 PM/TE/SAD，然后打开“7 集团审计范围”。",
+                          "Next, open '5 重要性水平' to confirm PM/TE/SAD, then "
+                          "'7 集团审计范围'."))
+
+        st.divider()
+        c = con()
+        for t, label in [("engagements", L("审计项目", "Engagements")),
+                         ("components", L("组成部分", "Components")),
+                         ("accounts", L("科目", "Accounts"))]:
+            df = db.read_table(c, t)
+            if len(df):
+                st.markdown(L(f"**已导入 - {label}（{len(df)}）**",
+                              f"**Loaded - {label} ({len(df)})**"))
+                st.dataframe(df, width="stretch", hide_index=True,
+                             column_config=col_labels(df.columns))
+        c.close()
 
 
 # ============================================================ Page 5: Materiality
@@ -858,12 +1145,15 @@ elif page == "5":
     c = con()
     eid = first_engagement_id(c)
     if eid is None:
-        st.warning("Please import an engagement on '1 客户资料接收' first.")
+        st.warning(L("请先在“1 客户资料接收”导入审计项目。",
+                     "Please import an engagement on '1 客户资料接收' first."))
         st.stop()
 
     def _fmt(kind: str, v) -> str:
         if v is None:
             return "-"
+        if kind == "text":
+            return tr(str(v), BENCHMARK_ZH)
         fmt = {"amount": ",.0f", "pct": ".1%", "factor": ".2f"}.get(kind)
         return format(v, fmt) if fmt else str(v)
 
@@ -873,7 +1163,7 @@ elif page == "5":
         if abs(v) < 1e-9:
             return "-"
         if kind == "pct":
-            return f"{v * 100:+.1f} pts"
+            return L(f"{v * 100:+.1f} 个百分点", f"{v * 100:+.1f} pts")
         return format(v, {"amount": "+,.0f", "factor": "+.2f"}[kind])
 
     def render_compare(a: dict, b: dict, la: str, lb: str) -> None:
@@ -881,70 +1171,88 @@ elif page == "5":
         try:
             imp = pipeline.materiality_impact(c, eid, a, b)
         except ValueError as err:
-            st.error(f"Cannot estimate the impact: {err}")
+            st.error(L(f"无法估计影响：{err}", f"Cannot estimate the impact: {err}"))
             return
-        rows = [{"": r["label"], la: _fmt(r["kind"], r["a"]), lb: _fmt(r["kind"], r["b"]),
-                 "change": (("changed" if r["a"] != r["b"] else "-") if r["kind"] == "text"
-                            else _fmt_change(r["kind"], r["change"])),
-                 "change %": (f"{r['change_pct']:+.1%}" if r["change_pct"] else "")}
+        ch, ch_pct = L("变动", "change"), L("变动 %", "change %")
+        rows = [{"": L(MAT_FIELD_ZH.get(r["field"], r["label"]), r["label"]),
+                 la: _fmt(r["kind"], r["a"]), lb: _fmt(r["kind"], r["b"]),
+                 ch: ((L("已变更", "changed") if r["a"] != r["b"] else "-")
+                      if r["kind"] == "text" else _fmt_change(r["kind"], r["change"])),
+                 ch_pct: (f"{r['change_pct']:+.1%}" if r["change_pct"] else "")}
                 for r in imp["comparison"]]
         st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
         pm = next(r for r in imp["comparison"] if r["field"] == "pm")
         moved = [d for d in imp["drivers"] if abs(d["effect"]) >= 0.5]
         if a.get("benchmark_type") != b.get("benchmark_type"):
-            st.caption(f"Benchmark changed from {a.get('benchmark_type')} to "
-                       f"{b.get('benchmark_type')}.")
+            ba, bb = a.get("benchmark_type"), b.get("benchmark_type")
+            st.caption(L(f"基准由{tr(ba, BENCHMARK_ZH)}变更为{tr(bb, BENCHMARK_ZH)}。",
+                         f"Benchmark changed from {ba} to {bb}."))
         if moved:
             st.caption(f"PM {pm['change']:+,.0f}"
                        + (f" ({pm['change_pct']:+.1%})" if pm["change_pct"] else "")
-                       + " - driven by " + ", ".join(f"{d['driver'].lower()} "
-                                                     f"{d['effect']:+,.0f}" for d in moved)
-                       + ".")
+                       + L(" - 主要来自：", " - driven by ")
+                       + L("，", ", ").join(
+                           L(f"{DRIVER_ZH.get(d['driver'], d['driver'])} ",
+                             f"{d['driver'].lower()} ") + f"{d['effect']:+,.0f}"
+                           for d in moved)
+                       + L("。", "."))
         ta, tb = imp["totals"]["a"], imp["totals"]["b"]
         method = imp["sampling"].get("method", "NSS")
         mc = st.columns(4)
-        for col, label, k in ((mc[0], "Accounts to test", "accounts_to_test"),
-                              (mc[1], "Target items", "target"),
-                              (mc[2], f"{method} items", "other"),
-                              (mc[3], "Total samples", "samples")):
+        for col, label, k in ((mc[0], L("需测试科目", "Accounts to test"), "accounts_to_test"),
+                              (mc[1], L("特定项目", "Target items"), "target"),
+                              (mc[2], L(f"{tr(method)}样本", f"{method} items"), "other"),
+                              (mc[3], L("样本合计", "Total samples"), "samples")):
             col.metric(label, tb.get(k, 0), delta=tb.get(k, 0) - ta.get(k, 0),
-                       delta_color="off", help=f"{lb}; the change is against {la}")
-        desc = (f"NSS {imp['sampling'].get('nss_sample_size', 5)} per account"
+                       delta_color="off",
+                       help=L(f"{lb}；变动为与 {la} 比较", f"{lb}; the change is against {la}"))
+        nss_n = imp["sampling"].get("nss_sample_size", 5)
+        mus_c = imp["sampling"].get("mus_confidence", 95)
+        desc = (L(f"非统计抽样每个科目 {nss_n} 个", f"NSS {nss_n} per account")
                 if method == "NSS" else
-                f"MUS at {imp['sampling'].get('mus_confidence', 95)}% confidence")
-        st.caption(f"Recomputed on today's population, red flags and evidence with the "
-                   f"last sampling run's settings ({desc}); nothing is saved.")
+                L(f"货币单元抽样，置信水平 {mus_c}%", f"MUS at {mus_c}% confidence"))
+        st.caption(L(f"按当前的总体、异常提示和审计证据，以最近一次抽样的参数（{desc}）重新计算；"
+                     f"不保存任何结果。",
+                     f"Recomputed on today's population, red flags and evidence with the "
+                     f"last sampling run's settings ({desc}); nothing is saved."))
         if imp["scope_changes"]:
-            st.markdown(f"**Account scope changes ({len(imp['scope_changes'])})**")
-            st.dataframe(pd.DataFrame(imp["scope_changes"]).rename(
-                columns={"a": la, "b": lb, "reason_b": f"reason under {lb}"}),
-                hide_index=True, width="stretch")
+            n_sc = len(imp["scope_changes"])
+            st.markdown(L(f"**科目范围变化（{n_sc}）**", f"**Account scope changes ({n_sc})**"))
+            scdf = pd.DataFrame(imp["scope_changes"])
+            st.dataframe(scdf.rename(
+                columns={"a": la, "b": lb,
+                         "reason_b": L(f"{lb} 下的理由", f"reason under {lb}")}),
+                hide_index=True, width="stretch", column_config=col_labels(scdf.columns))
         else:
-            st.caption("No account-scope decision changes between the two.")
+            st.caption(L("两个版本之间没有科目范围判断的变化。",
+                         "No account-scope decision changes between the two."))
         if imp["accounts"]:
-            with st.expander("Samples by account"):
+            with st.expander(L("各科目样本", "Samples by account")):
                 adf = pd.DataFrame(imp["accounts"])
                 adf["change"] = (adf["target_b"] + adf["other_b"]
                                  - adf["target_a"] - adf["other_a"])
-                st.dataframe(adf[["entity_id", "account_code", "account_name",
-                                  "target_a", "other_a", "target_b", "other_b", "change"]]
-                             .rename(columns={"target_a": f"target {la}",
-                                              "other_a": f"{method} {la}",
-                                              "target_b": f"target {lb}",
-                                              "other_b": f"{method} {lb}"}),
-                             hide_index=True, width="stretch")
+                show = ["entity_id", "account_code", "account_name", "target_a", "other_a",
+                        "target_b", "other_b", "change"]
+                st.dataframe(adf[show]
+                             .rename(columns={"target_a": L(f"特定项目 {la}", f"target {la}"),
+                                              "other_a": f"{tr(method)} {la}",
+                                              "target_b": L(f"特定项目 {lb}", f"target {lb}"),
+                                              "other_b": f"{tr(method)} {lb}"}),
+                             hide_index=True, width="stretch",
+                             column_config=col_labels(show))
 
     flash = st.session_state.pop("flash_mat", None)
     if flash:
         st.success(flash["msg"])
         if flash["changes"]:
-            st.dataframe(pd.DataFrame(flash["changes"])[["level", "item", "before",
-                                                         "after", "reason"]],
-                         hide_index=True, width="stretch")
+            fcols = ["level", "item", "before", "after", "reason"]
+            st.dataframe(pd.DataFrame(flash["changes"])[fcols],
+                         hide_index=True, width="stretch", column_config=col_labels(fcols))
         if flash["resample"]:
             fc = st.columns([4, 1], vertical_alignment="center")
-            fc[0].warning("TE or scope changed: re-run sampling so the samples follow "
-                          "the active version.")
+            fc[0].warning(L("实际执行的重要性或审计范围已变化：请重新运行抽样，使样本与现行版本一致。",
+                            "TE or scope changed: re-run sampling so the samples follow "
+                            "the active version."))
             fc[1].button(L("前往 10.1 审计抽样", "Go to 10.1 Sampling"), on_click=go_to,
                          args=("10.1",),
                          width="stretch")
@@ -953,14 +1261,19 @@ elif page == "5":
     vers = db.read_materiality_versions(c, eid)
     vno = dict(zip(vers["version_id"], vers["version_no"]))
     if act:
-        st.subheader(f"Active materiality - v{vno.get(act['version_id'], '?')}")
+        n_act = vno.get(act["version_id"], "?")
+        st.subheader(L(f"现行重要性水平 - v{n_act}", f"Active materiality - v{n_act}"))
         m1, m2, m3 = st.columns(3)
-        m1.metric("PM", f"{act['pm']:,.0f}")
-        m2.metric("TE (performance)", f"{act['te']:,.0f}")
-        m3.metric("SAD (clearly trivial)", f"{act['sad']:,.0f}")
-        st.caption(f"Benchmark {act['benchmark_type']} {act['benchmark_amount']:,.0f} x "
-                   f"{act['percentage']:.1%} x adjustment {act['adjustment_factor']} - "
-                   f"revision: {act['reason_for_revision']}"
+        m1.metric(L("财务报表整体的重要性（PM）", "PM"), f"{act['pm']:,.0f}")
+        m2.metric(L("实际执行的重要性（TE）", "TE (performance)"), f"{act['te']:,.0f}")
+        m3.metric(L("明显微小错报临界值（SAD）", "SAD (clearly trivial)"), f"{act['sad']:,.0f}")
+        bt = act["benchmark_type"]
+        st.caption(L(f"基准 {tr(bt, BENCHMARK_ZH)} {act['benchmark_amount']:,.0f} × "
+                     f"{act['percentage']:.1%} × 调整系数 {act['adjustment_factor']} - "
+                     f"修订原因：{act['reason_for_revision']}",
+                     f"Benchmark {bt} {act['benchmark_amount']:,.0f} x "
+                     f"{act['percentage']:.1%} x adjustment {act['adjustment_factor']} - "
+                     f"revision: {act['reason_for_revision']}")
                    + (f" - {L('基准来源', 'source')}: {act['benchmark_source']}"
                       if act.get("benchmark_source") else ""))
 
@@ -976,38 +1289,43 @@ elif page == "5":
     benchmarks = ["PBT", "Revenue", "Assets", "Equity", "Expenses", "Other"]
     with st.form("mat"):
         if act:
-            st.caption(f"Starts from the active version v{vno.get(act['version_id'])}; "
-                       f"change what you are revising.")
+            n_act = vno.get(act["version_id"])
+            st.caption(L(f"以现行版本 v{n_act} 为起点；只修改需要修订的项目。",
+                         f"Starts from the active version v{n_act}; "
+                         f"change what you are revising."))
         cc = st.columns(3)
-        btype = cc[0].selectbox("Benchmark", benchmarks,
+        btype = cc[0].selectbox(L("基准", "Benchmark"), benchmarks,
                                 index=benchmarks.index(base["benchmark_type"])
-                                if base["benchmark_type"] in benchmarks else 0)
-        amount = cc[1].number_input("Benchmark amount",
+                                if base["benchmark_type"] in benchmarks else 0,
+                                format_func=lambda b: tr(b, BENCHMARK_ZH))
+        amount = cc[1].number_input(L("基准金额", "Benchmark amount"),
                                     value=float(base["benchmark_amount"]), step=100000.0)
-        pct = cc[2].number_input("Percentage %", value=float(base["percentage"]) * 100,
-                                 step=0.5) / 100
+        pct = cc[2].number_input(L("百分比 %", "Percentage %"),
+                                 value=float(base["percentage"]) * 100, step=0.5) / 100
         cc2 = st.columns(3)
-        adj = cc2[0].number_input("Adjustment factor",
+        adj = cc2[0].number_input(L("调整系数", "Adjustment factor"),
                                   value=float(base["adjustment_factor"]), step=0.05)
-        te_pct = cc2[1].number_input("TE % (of PM)",
+        te_pct = cc2[1].number_input(L("实际执行的重要性 %（占 PM）", "TE % (of PM)"),
                                      value=float(base["te_percentage"]) * 100,
                                      step=5.0) / 100
-        sad_pct = cc2[2].number_input("SAD % (of PM)",
+        sad_pct = cc2[2].number_input(L("明显微小错报临界值 %（占 PM）", "SAD % (of PM)"),
                                       value=float(base["sad_percentage"]) * 100,
                                       step=1.0) / 100
         st.caption(L("百分比、实际执行的重要性比例、明显微小错报比例均为可修改的示例参数，由审计人员根据职业判断"
                      "确定，不是审计准则规定的数值。",
                      "Percentages are editable example parameters set by the auditor's "
                      "judgement, not values prescribed by the standards."))
-        reason = st.text_input("Reason for revision",
-                               "" if act else "V1 Initial planning",
-                               placeholder="e.g. Forecast PBT updated to management "
-                                           "accounts at 30 Sep")
-        do_rescope = st.checkbox("Re-run scoping on the new version (logged)", value=True)
+        reason = st.text_input(L("修订原因", "Reason for revision"),
+                               "" if act else L("V1 初始计划", "V1 Initial planning"),
+                               placeholder=L("例如：预测利润总额更新为 9 月 30 日管理层报表数",
+                                             "e.g. Forecast PBT updated to management "
+                                             "accounts at 30 Sep"))
+        do_rescope = st.checkbox(L("按新版本重新运行范围确定（留痕）",
+                                   "Re-run scoping on the new version (logged)"), value=True)
         fb = st.columns([1, 1, 3])
-        preview = fb[0].form_submit_button("Preview impact", width="stretch")
-        ok = fb[1].form_submit_button("Save as active version", type="primary",
-                                      width="stretch")
+        preview = fb[0].form_submit_button(L("预览影响", "Preview impact"), width="stretch")
+        ok = fb[1].form_submit_button(L("保存为现行版本", "Save as active version"),
+                                      type="primary", width="stretch")
     if preview or ok:
         same = pick and btype == pick["benchmark_type"] and \
             abs(amount - pick["benchmark_amount"]) < 0.5
@@ -1018,37 +1336,45 @@ elif page == "5":
         try:
             proposal = compute_materiality(inputs)
             if ok and act and not reason.strip():
-                raise ValueError("give a reason for the revision")
+                raise ValueError(L("请填写修订原因", "give a reason for the revision"))
         except ValueError as e:
-            st.error(f"Invalid input: {e}")
+            st.error(L(f"输入无效：{e}", f"Invalid input: {e}"))
             st.stop()
         if preview:
             if act:
                 n_act = vno.get(act["version_id"])
-                st.markdown(f"**Preview: proposal vs active v{n_act}**")
-                render_compare(act, proposal, f"v{vno.get(act['version_id'])}", "proposal")
+                st.markdown(L(f"**预览：拟议版本与现行版本 v{n_act} 比较**",
+                              f"**Preview: proposal vs active v{n_act}**"))
+                render_compare(act, proposal, f"v{vno.get(act['version_id'])}",
+                               L("拟议版本", "proposal"))
             else:
-                st.info(f"First version: PM {proposal['pm']:,.0f}, "
-                        f"TE {proposal['te']:,.0f}, SAD {proposal['sad']:,.0f}. "
-                        f"Nothing to compare yet.")
+                st.info(L(f"首个版本：PM {proposal['pm']:,.0f}，TE {proposal['te']:,.0f}，"
+                          f"SAD {proposal['sad']:,.0f}。暂无可比较的版本。",
+                          f"First version: PM {proposal['pm']:,.0f}, "
+                          f"TE {proposal['te']:,.0f}, SAD {proposal['sad']:,.0f}. "
+                          f"Nothing to compare yet."))
         if ok:
             res = pipeline.save_materiality(c, eid, inputs, by=ME, rescope=do_rescope)
             n_new = len(vers) + 1
+            n_chg = len(res["changes"])
             st.session_state["flash_mat"] = {
-                "msg": f"Saved v{n_new} (PM {res['new']['pm']:,.0f}) as the active version"
-                       + (f"; scoping re-run - {len(res['changes'])} decision(s) changed."
-                          if res["rescoped"] else "."),
+                "msg": L(f"已保存 v{n_new}（PM {res['new']['pm']:,.0f}）并设为现行版本",
+                         f"Saved v{n_new} (PM {res['new']['pm']:,.0f}) as the active version")
+                       + (L(f"；已重新运行范围确定，{n_chg} 项判断发生变化。",
+                            f"; scoping re-run - {n_chg} decision(s) changed.")
+                          if res["rescoped"] else L("。", ".")),
                 "changes": res["changes"], "resample": res["resample_recommended"]}
             for k in ("cmp_a", "cmp_b", "cn_bench"):  # defaults follow the new active
                 st.session_state.pop(k, None)
             st.rerun()
 
     if len(vers):
-        st.subheader(f"Version history ({len(vers)})")
+        st.subheader(L(f"版本历史（{len(vers)}）", f"Version history ({len(vers)})"))
         hv = vers.copy()
         hv["version"] = [f"v{n}" for n in hv["version_no"]]
-        hv["status"] = ["● Active" if x == 1 else "" for x in hv["is_active"]]
+        hv["status"] = [L("● 现行", "● Active") if x == 1 else "" for x in hv["is_active"]]
         hv["created_by"] = hv["created_by"].fillna("-")
+        hv["benchmark_type"] = hv["benchmark_type"].map(lambda b: tr(b, BENCHMARK_ZH))
         for col in ("percentage", "te_percentage", "sad_percentage"):
             hv[col] = hv[col] * 100
         pct_col = lambda t: st.column_config.NumberColumn(t, format="%.1f%%")  # noqa: E731
@@ -1057,17 +1383,20 @@ elif page == "5":
                 "benchmark_amount", "percentage", "adjustment_factor", "te_percentage",
                 "sad_percentage", "pm", "te", "sad", "reason_for_revision"]],
             hide_index=True, width="stretch",
-            column_config={"percentage": pct_col("%"), "te_percentage": pct_col("TE %"),
+            column_config={"version": L("版本", "version"), "status": L("状态", "status"),
+                           "percentage": pct_col("%"), "te_percentage": pct_col("TE %"),
                            "sad_percentage": pct_col("SAD %"),
                            "benchmark_amount": st.column_config.NumberColumn(
-                               "benchmark amount", format="localized"),
+                               L("基准金额", "benchmark amount"), format="localized"),
                            "pm": st.column_config.NumberColumn("PM", format="localized"),
                            "te": st.column_config.NumberColumn("TE", format="localized"),
                            "sad": st.column_config.NumberColumn("SAD", format="localized"),
                            "adjustment_factor": st.column_config.NumberColumn(
-                               "adj.", format="%.2f"),
-                           "benchmark_type": "basis", "created_at": "created",
-                           "created_by": "by", "reason_for_revision": "reason"})
+                               L("调整系数", "adj."), format="%.2f"),
+                           "benchmark_type": L("基准", "basis"),
+                           "created_at": L("创建时间", "created"),
+                           "created_by": L("创建人", "by"),
+                           "reason_for_revision": L("修订原因", "reason")})
         if len(vers) >= 2:
             series = {"PM": "#257de0", "TE": "#f47230", "SAD": "#00b894"}
             long = hv.melt(id_vars=["version", "version_no"],
@@ -1084,15 +1413,17 @@ elif page == "5":
                 size=70, filled=True, stroke="white", strokeWidth=2)).encode(
                 x=enc_x, y=alt.Y("amount:Q", title=None, axis=alt.Axis(format=",.0f")),
                 color=enc_c,
-                tooltip=[alt.Tooltip("version:N"), alt.Tooltip("measure:N"),
-                         alt.Tooltip("amount:Q", format=",.0f")])
+                tooltip=[alt.Tooltip("version:N", title=L("版本", "version")),
+                         alt.Tooltip("measure:N", title=L("指标", "measure")),
+                         alt.Tooltip("amount:Q", title=L("金额", "amount"),
+                                     format=",.0f")])
             ends = alt.Chart(long[long["version"] == order[-1]]).mark_text(
                 align="left", dx=8, color="#555555").encode(
                 x=enc_x, y="amount:Q", text="measure:N")
             st.altair_chart((lines + ends).properties(height=230), width="stretch")
 
     if len(vers) >= 2:
-        st.subheader("Compare versions")
+        st.subheader(L("版本比较", "Compare versions"))
         ids = list(vers["version_id"])
         rows_by_id = {int(r["version_id"]): r for r in vers.to_dict("records")}
         def _short(text, n=60):
@@ -1101,35 +1432,40 @@ elif page == "5":
 
         label = {int(r["version_id"]): f"v{r['version_no']} - "
                  f"{_short(r['reason_for_revision'])}"
-                 + (" (active)" if r["is_active"] == 1 else "")
+                 + (L("（现行）", " (active)") if r["is_active"] == 1 else "")
                  for r in vers.to_dict("records")}
         act_i = ids.index(act["version_id"]) if act else len(ids) - 1
         cc = st.columns(2)
-        va = cc[0].selectbox("Version A", ids, index=max(act_i - 1, 0) if act_i else 1,
+        va = cc[0].selectbox(L("版本 A", "Version A"), ids,
+                             index=max(act_i - 1, 0) if act_i else 1,
                              format_func=lambda v: label[int(v)], key="cmp_a")
-        vb = cc[1].selectbox("Version B", ids, index=act_i,
+        vb = cc[1].selectbox(L("版本 B", "Version B"), ids, index=act_i,
                              format_func=lambda v: label[int(v)], key="cmp_b")
         if va == vb:
-            st.info("Pick two different versions.")
+            st.info(L("请选择两个不同的版本。", "Pick two different versions."))
         else:
             render_compare(rows_by_id[int(va)], rows_by_id[int(vb)],
                            f"v{vno[va]}", f"v{vno[vb]}")
 
-        st.subheader("Change the active version")
+        st.subheader(L("更改现行版本", "Change the active version"))
         if not CAN_REVIEW:
-            st.caption("Changing the active version needs the Reviewer role.")
+            st.caption(L("更改现行版本需要复核人角色。",
+                         "Changing the active version needs the Reviewer role."))
         else:
             others = [v for v in ids if not act or v != act["version_id"]]
             with st.form("activate"):
                 ac = st.columns([1, 2])
-                pick = ac[0].selectbox("Version to activate", others,
+                pick = ac[0].selectbox(L("要启用的版本", "Version to activate"), others,
                                        format_func=lambda v: label[int(v)])
-                why = ac[1].text_input("Reason (required, logged)",
-                                       placeholder="e.g. Revised forecast withdrawn; "
-                                                   "back to the planning benchmark")
-                re_scope = st.checkbox("Re-run scoping on this version (logged)",
+                why = ac[1].text_input(L("原因（必填，留痕）", "Reason (required, logged)"),
+                                       placeholder=L("例如：修订后的预测已撤回，恢复计划阶段的基准",
+                                                     "e.g. Revised forecast withdrawn; "
+                                                     "back to the planning benchmark"))
+                re_scope = st.checkbox(L("按此版本重新运行范围确定（留痕）",
+                                         "Re-run scoping on this version (logged)"),
                                        value=True)
-                go_act = st.form_submit_button("Activate version", type="primary")
+                go_act = st.form_submit_button(L("启用版本", "Activate version"),
+                                               type="primary")
             if go_act:
                 try:
                     res = pipeline.activate_materiality(c, eid, int(pick), ME, why,
@@ -1137,10 +1473,13 @@ elif page == "5":
                 except ValueError as e:
                     st.error(str(e))
                 else:
+                    n_chg = len(res["changes"])
                     st.session_state["flash_mat"] = {
-                        "msg": f"v{vno[pick]} is now active (PM {res['new']['pm']:,.0f})"
-                               + (f"; scoping re-run - {len(res['changes'])} decision(s) "
-                                  f"changed." if res["rescoped"] else "."),
+                        "msg": L(f"v{vno[pick]} 已设为现行版本（PM {res['new']['pm']:,.0f}）",
+                                 f"v{vno[pick]} is now active (PM {res['new']['pm']:,.0f})")
+                               + (L(f"；已重新运行范围确定，{n_chg} 项判断发生变化。",
+                                    f"; scoping re-run - {n_chg} decision(s) "
+                                    f"changed.") if res["rescoped"] else L("。", ".")),
                         "changes": res["changes"],
                         "resample": res["resample_recommended"]}
                     for k in ("cmp_a", "cmp_b"):
@@ -1152,52 +1491,66 @@ elif page == "5":
 # ============================================================ Page 7: Group scoping
 elif page == "7":
     st.title(page_label("7"))
-    st.info(L("现有组成部分范围建议按收入/利润占比 15% / 5% 划分完全范围、特定范围和分析性程序，这些阈值是"
-              "示例参数，不是第1401号准则的规定。重要组成部分的认定（财务重大性或可能存在特别风险）由集团项目组"
-              "在“1 客户资料接收 → 集团架构”中记录；按第1401号重构范围确定逻辑列入 P1。",
-              "The 15% / 5% thresholds are example parameters, not CSA 1401 requirements. "
-              "Significant components are recorded by the group team on page 1; "
-              "rebuilding scoping around CSA 1401 is planned for P1."))
+    pages_p1.scope_1401({"con": con, "me": ME, "can_review": CAN_REVIEW, "go_to": go_to})
+    st.divider()
+    st.subheader(L("报表项目测试范围（示例参数）", "Line-level testing scope (example parameters)"))
+    st.info(L("以下为 V3 的报表项目层面测试范围建议：按收入 / 利润占比 15% / 5%、实际执行的重要性及风险评级"
+              "建议需要测试的组成部分报表项目，供抽样使用。15% / 5% 是示例参数，不是第1401号准则的规定；"
+              "重要组成部分及工作类型以上方集团项目组的判断为准。",
+              "Below is the V3 line-level suggestion of what to test, used by sampling. "
+              "The 15% / 5% thresholds are example parameters, not CSA 1401 "
+              "requirements; significant components and the type of work are the "
+              "group team's decisions above."))
     c = con()
     eid = first_engagement_id(c)
     if eid is None:
-        st.warning("Please import an engagement on '1 客户资料接收' first.")
+        st.warning(L("请先在“1 客户资料接收”导入审计项目。",
+                     "Please import an engagement on '1 客户资料接收' first."))
         st.stop()
     act = db.active_materiality(c, eid)
     if not act:
-        st.warning("Please compute and save an active version on '5 重要性水平' first.")
+        st.warning(L("请先在“5 重要性水平”计算并保存现行版本。",
+                     "Please compute and save an active version on '5 重要性水平' first."))
         st.stop()
 
     te, sad = act["te"], act["sad"]
     vers = db.read_materiality_versions(c, eid)
     vno = dict(zip(vers["version_id"], vers["version_no"]))
-    st.caption(f"Using active materiality v{vno.get(act['version_id'], '?')}: "
-               f"TE {te:,.0f} - SAD {sad:,.0f}")
+    n_act = vno.get(act["version_id"], "?")
+    st.caption(L(f"使用现行重要性水平 v{n_act}：TE {te:,.0f} - SAD {sad:,.0f}",
+                 f"Using active materiality v{n_act}: TE {te:,.0f} - SAD {sad:,.0f}"))
 
-    if st.button("Run scoping engines", type="primary"):
+    if st.button(L("运行范围确定", "Run scoping engines"), type="primary"):
         pipeline.run_scoping(c, te, sad, by=ME)
-        st.success("Scoping complete and written back to the database.")
+        st.success(L("范围确定已完成，结果已写回数据库。",
+                     "Scoping complete and written back to the database."))
     runs = db.read_scoping_runs(c, eid)
-    stale = scoping_staleness({"scoping_runs": runs.to_dict("records"), "materiality": act,
-                               "materiality_versions": vers.to_dict("records")})
+    sfacts = {"scoping_runs": runs.to_dict("records"), "materiality": act,
+              "materiality_versions": vers.to_dict("records")}
+    stale = scoping_staleness(sfacts)
     if stale:
-        st.warning(f"{stale}. Run the scoping engines again, or change the active "
-                   f"version on '5 重要性水平'.")
+        st.warning(L(f"{scoping_staleness(sfacts, zh=True)}。请重新运行范围确定，"
+                     f"或在“5 重要性水平”更改现行版本。",
+                     f"{stale}. Run the scoping engines again, or change the active "
+                     f"version on '5 重要性水平'."))
     if len(runs):
-        with st.expander(f"Scoping run history ({len(runs)})"):
+        with st.expander(L(f"范围确定历史（{len(runs)}）", f"Scoping run history ({len(runs)})")):
             hist = runs.copy()
-            hist["materiality"] = [f"v{vno[v]}" if v in vno else "TE entered by hand"
+            hist["materiality"] = [f"v{vno[v]}" if v in vno
+                                   else L("手工输入的 TE", "TE entered by hand")
                                    for v in hist["materiality_version_id"]]
-            st.dataframe(hist[["run_id", "run_at", "run_by", "materiality", "te", "sad",
-                               "full_scope_components", "accounts_to_test", "note"]]
-                         .fillna({"run_by": "-", "note": ""}),
+            hcols = ["run_id", "run_at", "run_by", "materiality", "te", "sad",
+                     "full_scope_components", "accounts_to_test", "note"]
+            st.dataframe(hist[hcols].fillna({"run_by": "-", "note": ""}),
                          hide_index=True, width="stretch",
-                         column_config={
-                             "te": st.column_config.NumberColumn("TE", format="localized"),
-                             "sad": st.column_config.NumberColumn("SAD",
-                                                                  format="localized"),
-                             "full_scope_components": "full-scope components",
-                             "accounts_to_test": "accounts to test"})
+                         column_config=col_labels(
+                             hcols,
+                             te=st.column_config.NumberColumn("TE", format="localized"),
+                             sad=st.column_config.NumberColumn("SAD",
+                                                               format="localized"),
+                             full_scope_components=L("全面审计的组成部分",
+                                                     "full-scope components"),
+                             accounts_to_test=L("需测试科目", "accounts to test")))
 
     if st.session_state.get("flash_scope"):
         st.success(st.session_state.pop("flash_scope"))
@@ -1207,81 +1560,97 @@ elif page == "7":
 
     comp = db.read_table(c, "components")
     if len(comp) and comp["scope_decision"].notna().any():
-        st.subheader("Component scope")
+        st.subheader(L("组成部分范围", "Component scope"))
         n_full = (comp["scope_decision"] == "Full Scope").sum()
-        st.caption(f"Full-scope components: {n_full} / {len(comp)}"
-                   + (" - figures after audit adjustments" if has_adj else ""))
+        st.caption(L(f"全面审计的组成部分：{n_full} / {len(comp)}",
+                     f"Full-scope components: {n_full} / {len(comp)}")
+                   + (L(" - 金额为审计调整后金额", " - figures after audit adjustments")
+                      if has_adj else ""))
         view = pd.DataFrame(adj_comp)[["entity_id", "revenue", "pbt",
                                        "pbt_adjustment"]].merge(
             comp.drop(columns=["revenue", "pbt"]), on="entity_id")
         cols = ["entity_name", "revenue", "pbt"] + (["pbt_adjustment"] if has_adj else []) \
             + ["risk_rating", "contribution_pct", "scope_decision", "scope_reason"]
-        st.dataframe(view[cols], width="stretch", hide_index=True)
+        st.dataframe(view[cols].assign(scope_decision=view["scope_decision"].map(tr)),
+                     width="stretch", hide_index=True, column_config=col_labels(cols))
 
     acc = db.read_table(c, "accounts")
     if len(acc) and acc["testing_type"].notna().any():
-        st.subheader("Account scope")
+        st.subheader(L("科目范围", "Account scope"))
         n_test = (acc["testing_required"] == 1).sum()
-        st.caption(f"Accounts requiring testing: {n_test} / {len(acc)}")
+        st.caption(L(f"需要测试的科目：{n_test} / {len(acc)}",
+                     f"Accounts requiring testing: {n_test} / {len(acc)}"))
         view = pd.DataFrame(adj_acc)[["account_id", "balance", "adjustment_total"]].merge(
             acc.drop(columns=["balance"]), on="account_id")
         cols = ["entity_id", "account_name", "account_type", "balance"] + \
             (["adjustment_total"] if has_adj else []) + \
             ["risk_rating", "testing_required", "testing_type", "testing_reason"]
-        st.dataframe(view[cols], width="stretch", hide_index=True)
+        st.dataframe(view[cols], width="stretch", hide_index=True,
+                     column_config=col_labels(cols))
 
     # ---------------------------------------------------------- audit adjustments
-    st.subheader("Audit adjustments & re-scope")
-    st.caption("Record adjustments (both sides of a journal as two lines), then "
-               "re-scope: the materiality benchmark moves by the P&L effect, a new "
-               "active materiality version is saved, scoping re-runs on adjusted "
-               "figures, and every changed decision is listed and logged.")
+    st.subheader(L("审计调整及重新确定范围", "Audit adjustments & re-scope"))
+    st.caption(L("录入审计调整（一笔分录的借贷双方各录一行），然后重新确定范围：重要性基准按损益影响调整，"
+                 "保存新的现行重要性水平版本，按调整后金额重新运行范围确定，每一项发生变化的判断都会列示并"
+                 "留痕。",
+                 "Record adjustments (both sides of a journal as two lines), then "
+                 "re-scope: the materiality benchmark moves by the P&L effect, a new "
+                 "active materiality version is saved, scoping re-runs on adjusted "
+                 "figures, and every changed decision is listed and logged."))
     adj = db.read_adjustments(c, eid)
     if len(adj):
-        st.dataframe(adj[["adjustment_id", "entity_id", "account_code", "account_type",
-                          "amount", "description", "posted_by", "posted_at",
-                          "applied_in_version"]], width="stretch", hide_index=True)
+        acols = ["adjustment_id", "entity_id", "account_code", "account_type", "amount",
+                 "description", "posted_by", "posted_at", "applied_in_version"]
+        st.dataframe(adj[acols], width="stretch", hide_index=True,
+                     column_config=col_labels(acols))
     ac = st.columns(3)
-    if ac[0].button("Load sample adjustments (AJE-01, AJE-02)"):
+    if ac[0].button(L("载入示例审计调整（AJE-01、AJE-02）",
+                      "Load sample adjustments (AJE-01, AJE-02)")):
         rows = pd.read_csv(os.path.join(TPL, "audit_adjustments.csv")).to_dict("records")
         for r in rows:
             r["posted_by"] = ME
         db.add_adjustments(c, eid, rows)
-        st.session_state["flash_scope"] = f"Loaded {len(rows)} sample adjustment lines."
+        st.session_state["flash_scope"] = L(f"已载入 {len(rows)} 行示例审计调整。",
+                                            f"Loaded {len(rows)} sample adjustment lines.")
         st.rerun()
     pending = adj[adj["applied_in_version"].isna()] if len(adj) else adj
     if len(pending):
-        del_id = ac[1].selectbox("Pending line", list(pending["adjustment_id"]),
+        del_id = ac[1].selectbox(L("待处理行", "Pending line"), list(pending["adjustment_id"]),
                                  label_visibility="collapsed")
-        if ac[1].button("Delete pending line"):
+        if ac[1].button(L("删除待处理行", "Delete pending line")):
             db.delete_adjustment(c, eid, int(del_id))
             st.rerun()
-    with st.expander("Add an adjustment line"):
+    with st.expander(L("新增一行审计调整", "Add an adjustment line")):
         with st.form("adj"):
             fc = st.columns(4)
-            ent = fc[0].selectbox("Entity", list(comp["entity_id"]),
+            ent = fc[0].selectbox(L("公司", "Entity"), list(comp["entity_id"]),
                                   format_func=lambda e: f"{e} - "
                                   f"{comp.set_index('entity_id').loc[e, 'entity_name']}")
-            code = fc[1].text_input("Account code", "REV4000")
-            atype = fc[2].selectbox("Account type", ["Revenue", "Expense", "Asset",
-                                                      "Liability"])
-            amt = fc[3].number_input("Amount (+ increases the account)", value=0.0,
+            code = fc[1].text_input(L("科目编码", "Account code"), "REV4000")
+            atype = fc[2].selectbox(L("科目类型", "Account type"),
+                                    ["Revenue", "Expense", "Asset", "Liability"],
+                                    format_func=tr)
+            amt = fc[3].number_input(L("金额（正数表示增加该科目）",
+                                       "Amount (+ increases the account)"), value=0.0,
                                      step=10000.0)
-            desc = st.text_input("Description", "AJE-")
-            if st.form_submit_button("Add line"):
+            desc = st.text_input(L("摘要", "Description"), "AJE-")
+            if st.form_submit_button(L("新增", "Add line")):
                 if not amt:
-                    st.error("Amount cannot be zero.")
+                    st.error(L("金额不能为零。", "Amount cannot be zero."))
                 else:
                     db.add_adjustments(c, eid, [{
                         "entity_id": int(ent), "account_code": code.strip(),
                         "account_type": atype, "amount": amt, "description": desc,
                         "posted_by": ME}])
-                    st.session_state["flash_scope"] = "Adjustment line added."
+                    st.session_state["flash_scope"] = L("已新增审计调整行。",
+                                                        "Adjustment line added.")
                     st.rerun()
     if len(adj) and not CAN_REVIEW:
-        st.info("Re-scoping changes materiality and scope - it needs the Reviewer "
-                "or Admin role.")
-    if len(adj) and CAN_REVIEW and st.button("Re-scope after adjustments",
+        st.info(L("重新确定范围会改变重要性水平和审计范围，需要复核人或管理员角色。",
+                  "Re-scoping changes materiality and scope - it needs the Reviewer "
+                  "or Admin role."))
+    if len(adj) and CAN_REVIEW and st.button(L("按审计调整重新确定范围",
+                                               "Re-scope after adjustments"),
                                              type="primary"):
         r = pipeline.run_rescope(c, eid, by=ME)
         st.session_state["rescope"] = r
@@ -1290,75 +1659,99 @@ elif page == "7":
     if r:
         o, n = r["old"], r["new"]
         mc = st.columns(4)
-        mc[0].metric("Benchmark change", f"{r['benchmark_delta']:+,.0f}")
+        mc[0].metric(L("基准变动", "Benchmark change"), f"{r['benchmark_delta']:+,.0f}")
         mc[1].metric("PM", f"{n['pm']:,.0f}", f"{n['pm'] - o['pm']:+,.0f}")
         mc[2].metric("TE", f"{n['te']:,.0f}", f"{n['te'] - o['te']:+,.0f}")
-        mc[3].metric("Decisions changed", len(r["changes"]))
+        mc[3].metric(L("判断发生变化", "Decisions changed"), len(r["changes"]))
         if r["changes"]:
-            st.dataframe(pd.DataFrame(r["changes"]), width="stretch", hide_index=True)
+            chg = pd.DataFrame(r["changes"])
+            st.dataframe(chg.assign(level=chg["level"].map(tr)), width="stretch",
+                         hide_index=True, column_config=col_labels(chg.columns))
         if r["resample_recommended"]:
-            st.warning("Materiality or scope changed - re-run '10.1 审计抽样' and "
-                       "compare the runs in the sampling history.")
+            st.warning(L("重要性水平或审计范围已变化：请重新运行“10.1 审计抽样”，并在抽样历史中比较"
+                         "各次结果。",
+                         "Materiality or scope changed - re-run '10.1 审计抽样' and "
+                         "compare the runs in the sampling history."))
     c.close()
 
 
 # ============================================================ Page 4: Sampling
 elif page == "10.1":
     st.title(page_label("10.1"))
+    pages_p1.population_section({"con": con, "me": ME, "can_review": CAN_REVIEW,
+                                 "go_to": go_to})
+    st.divider()
+    st.subheader(L("选取样本", "Select the sample"))
     c = con()
     eid = first_engagement_id(c)
     if eid is None:
-        st.warning("Please import an engagement on '1 客户资料接收' first.")
+        st.warning(L("请先在“1 客户资料接收”导入审计项目。",
+                     "Please import an engagement on '1 客户资料接收' first."))
         st.stop()
     act = db.active_materiality(c, eid)
     if not act:
-        st.warning("Please set an active materiality version on '5 重要性水平' first.")
+        st.warning(L("请先在“5 重要性水平”设定现行重要性水平版本。",
+                     "Please set an active materiality version on '5 重要性水平' first."))
         st.stop()
     txns = db.read_table(c, "transactions")
     if txns.empty:
-        st.warning("No transactions loaded. Upload transactions.csv on page 1 "
-                   "(or re-import using the sample template).")
+        st.warning(L("尚未导入交易明细。请在第 1 页上传 transactions.csv（或使用示例模板重新导入）。",
+                     "No transactions loaded. Upload transactions.csv on page 1 "
+                     "(or re-import using the sample template)."))
         st.stop()
     accts = db.read_table(c, "accounts")
     if accts["testing_required"].isna().all():
-        st.warning("Run '7 集团审计范围' first so we know which accounts to sample.")
+        st.warning(L("请先运行“7 集团审计范围”，以确定需要抽样的科目。",
+                     "Run '7 集团审计范围' first so we know which accounts to sample."))
         st.stop()
 
     te = act["te"]
-    method = st.radio("Method for the non-target remainder",
+    method = st.radio(L("剩余总体（选取特定项目以外）的抽样方法",
+                        "Method for the non-target remainder"),
                       ["NSS", "MUS"], horizontal=True,
-                      format_func=lambda m: {"NSS": "Non-statistical (NSS)",
-                                             "MUS": "Monetary unit sampling (MUS)"}[m])
+                      format_func=lambda m: {
+                          "NSS": L("非统计抽样（NSS）", "Non-statistical (NSS)"),
+                          "MUS": L("货币单元抽样（MUS）", "Monetary unit sampling (MUS)")}[m])
     cc = st.columns(3)
-    rf_thr = cc[0].number_input("Red-flag score that forces a target selection",
+    rf_thr = cc[0].number_input(L("异常提示分数达到此值即作为特定项目选取",
+                                  "Red-flag score that forces a target selection"),
                                 value=70, min_value=0, max_value=100, step=5)
     nss_n, mus_conf, mus_em = 5, 95, 0.0
     if method == "NSS":
-        nss_n = cc[1].number_input("NSS sample size per account", value=5,
-                                   min_value=1, step=1)
+        nss_n = cc[1].number_input(L("每个科目的非统计抽样样本量", "NSS sample size per account"),
+                                   value=5, min_value=1, step=1)
     else:
-        mus_conf = cc[1].selectbox("Confidence", sorted(RELIABILITY_FACTORS), index=2,
-                                   format_func=lambda x: f"{x}%")
-        mus_em = cc[2].number_input("Expected misstatement", value=0.0, min_value=0.0,
-                                    step=1000.0)
+        mus_conf = cc[1].selectbox(L("置信水平", "Confidence"), sorted(RELIABILITY_FACTORS),
+                                   index=2, format_func=lambda x: f"{x}%")
+        mus_em = cc[2].number_input(L("预计错报", "Expected misstatement"), value=0.0,
+                                    min_value=0.0, step=1000.0)
     rf_scores = transaction_risk_scores(alerts_for_sampling(
         db.read_alerts(c, eid), db.read_alert_reviews(c, eid)))
-    st.caption(f"Target rule: amount >= TE {te:,.0f}, round amounts, month/year-end, "
-               f"or red-flag score >= {rf_thr}. "
-               + (f"NSS: {nss_n} random items from the remainder." if method == "NSS"
-                  else f"MUS on the remainder: n = BV x RF / (TE - EM x EF) at "
-                       f"{mus_conf}% confidence, systematic selection every J = BV/n."))
+    st.caption(L(f"选取特定项目的规则：金额 ≥ TE {te:,.0f}、整数金额、月末 / 年末交易，"
+                 f"或异常提示分数 ≥ {rf_thr}。",
+                 f"Target rule: amount >= TE {te:,.0f}, round amounts, month/year-end, "
+                 f"or red-flag score >= {rf_thr}. ")
+               + (L(f"非统计抽样：从剩余总体中随机选取 {nss_n} 个项目。",
+                    f"NSS: {nss_n} random items from the remainder.") if method == "NSS"
+                  else L(f"剩余总体采用货币单元抽样：n = BV × RF / (TE − EM × EF)，"
+                         f"置信水平 {mus_conf}%，按间隔 J = BV/n 系统选取。",
+                         f"MUS on the remainder: n = BV x RF / (TE - EM x EF) at "
+                         f"{mus_conf}% confidence, systematic selection every J = BV/n.")))
     if not rf_scores:
-        st.info("No red-flag alerts yet - run '10.2 异常交易提示' first to pull "
-                "high-risk transactions into the target sample.")
+        st.info(L("尚无异常交易提示。请先运行“10.2 异常交易提示”，将高风险交易纳入选取的特定项目。",
+                  "No red-flag alerts yet - run '10.2 异常交易提示' first to pull "
+                  "high-risk transactions into the target sample."))
     else:
         n_hi = sum(v["score"] >= rf_thr for v in rf_scores.values())
-        st.caption(f"{len(rf_scores)} flagged transactions, {n_hi} at or above the "
-                   f"threshold.")
+        st.caption(L(f"被提示交易 {len(rf_scores)} 笔，其中 {n_hi} 笔达到或超过阈值。",
+                     f"{len(rf_scores)} flagged transactions, {n_hi} at or above the "
+                     f"threshold."))
 
-    run_note = st.text_input("Run note (kept in the sampling history)",
-                             placeholder="e.g. Re-run after clearing red flags")
-    if st.button("Run sampling", type="primary"):
+    run_note = st.text_input(L("运行备注（保存在抽样历史中）",
+                               "Run note (kept in the sampling history)"),
+                             placeholder=L("例如：排除异常提示后重新运行",
+                                           "e.g. Re-run after clearing red flags"))
+    if st.button(L("运行抽样", "Run sampling"), type="primary"):
         try:
             n, n_acc = pipeline.run_sampling(
                 c, eid, te, int(nss_n), float(rf_thr), run_by=ME,
@@ -1368,8 +1761,9 @@ elif page == "10.1":
         except ValueError as e:
             st.error(str(e))
             st.stop()
-        st.success(f"Generated {n} samples across {n_acc} testable accounts "
-                   f"(reuse status assessed against recorded evidence).")
+        st.success(L(f"已在 {n_acc} 个需测试科目中生成 {n} 个样本（已按已记录的审计证据评估复用状态）。",
+                     f"Generated {n} samples across {n_acc} testable accounts "
+                     f"(reuse status assessed against recorded evidence)."))
 
     samples = db.read_table(c, "samples")
     if len(samples):
@@ -1378,132 +1772,164 @@ elif page == "10.1":
         u_cnt = (samples["sample_type"] == "MUS").sum()
         uniq = samples["transaction_hash"].nunique()
         m1, m2, m3 = st.columns(3)
-        m1.metric("Target samples", int(t_cnt))
-        m2.metric("MUS samples" if u_cnt else "NSS samples", int(u_cnt or n_cnt))
-        m3.metric("Unique transactions", int(uniq))
-        st.dataframe(samples[["entity_id", "account_code", "transaction_hash",
-                              "sample_type", "selection_reason", "testing_status",
-                              "reuse_status"]],
-                     width="stretch", hide_index=True)
+        m1.metric(L("选取特定项目（非抽样）", "Specific items (not sampling)"), int(t_cnt))
+        m2.metric(L("统计抽样（MUS）", "Statistical (MUS)") if u_cnt
+                  else L("非统计抽样", "Non-statistical"), int(u_cnt or n_cnt))
+        m3.metric(L("涉及交易", "Unique transactions"), int(uniq))
+        sv = samples.assign(selection_kind=samples["sample_type"].map(
+            lambda t: L(SELECTION_KIND.get(t, t), SELECTION_KIND_EN.get(t, t))),
+            testing_status=samples["testing_status"].map(tr),
+            reuse_status=samples["reuse_status"].map(tr))
+        scols = ["entity_id", "account_code", "population_id", "transaction_hash",
+                 "selection_kind", "selection_reason", "testing_status", "reuse_status"]
+        st.dataframe(sv[scols].rename(columns={
+                         "selection_kind": L("选样方式", "Selection")}),
+                     width="stretch", hide_index=True, column_config=col_labels(scols))
+        st.caption(L("选取特定项目逐项测试，不属于审计抽样，其结果不推断至总体；对剩余总体的统计或非统计抽样"
+                     "结果需推断错报并与可容忍错报比较。",
+                     "Specific items are tested in full and are not sampling - their "
+                     "results are not projected; sampling results on the remainder are "
+                     "projected and compared with tolerable misstatement."))
 
     # ---------------------------------------------------------- MUS evaluation
     plans = db.read_mus_plans(c, eid)
     plans = plans[plans["sample_size"] > 0] if len(plans) else plans
     if len(plans) and len(samples) and (samples["sample_type"] == "MUS").any():
-        st.subheader("MUS plan & evaluation")
-        st.dataframe(plans[["entity_id", "account_code", "book_value", "confidence",
-                            "expected_misstatement", "sample_size", "interval",
-                            "random_start", "items_selected"]],
-                     width="stretch", hide_index=True)
+        st.subheader(L("货币单元抽样计划及评价", "MUS plan & evaluation"))
+        pcols = ["entity_id", "account_code", "book_value", "confidence",
+                 "expected_misstatement", "sample_size", "interval", "random_start",
+                 "items_selected"]
+        st.dataframe(plans[pcols], width="stretch", hide_index=True,
+                     column_config=col_labels(pcols))
         keys = [f"{r.entity_id} / {r.account_code}" for r in plans.itertuples()]
-        pick = st.selectbox("Evaluate account", keys)
+        pick = st.selectbox(L("评价科目", "Evaluate account"), keys)
         plan = plans.iloc[keys.index(pick)]
         ms = samples[(samples["sample_type"] == "MUS")
                      & (samples["entity_id"] == plan["entity_id"])
                      & (samples["account_code"] == plan["account_code"])].copy()
         ms["audited_amount"] = ms["audited_amount"].fillna(ms["book_amount"])
-        st.caption("Enter the audited amount for each MUS item (defaults to book, "
-                   "i.e. no misstatement), then evaluate.")
+        st.caption(L("录入每个货币单元抽样样本的审定金额（默认等于账面金额，即无错报），然后进行评价。",
+                     "Enter the audited amount for each MUS item (defaults to book, "
+                     "i.e. no misstatement), then evaluate."))
+        mcols = ["sample_id", "transaction_hash", "selection_reason", "book_amount",
+                 "audited_amount"]
         edited = st.data_editor(
-            ms[["sample_id", "transaction_hash", "selection_reason", "book_amount",
-                "audited_amount"]],
+            ms[mcols],
             disabled=["sample_id", "transaction_hash", "selection_reason",
                       "book_amount"],
-            hide_index=True, width="stretch", key=f"mus_{pick}")
-        if st.button("Save audited amounts & evaluate"):
+            hide_index=True, width="stretch", key=f"mus_{pick}",
+            column_config=col_labels(mcols))
+        if st.button(L("保存审定金额并评价", "Save audited amounts & evaluate")):
             db.set_audited_amounts(c, [(r.sample_id, float(r.audited_amount))
                                        for r in edited.itertuples()])
         res = evaluate_mus(edited.to_dict("records"), float(plan["interval"]),
                            float(plan["te"]), int(plan["confidence"]))
         em = st.columns(5)
-        em[0].metric("Errors", res["errors"])
-        em[1].metric("Projected", f"{res['projected_misstatement']:,.0f}")
-        em[2].metric("Basic precision", f"{res['basic_precision']:,.0f}")
-        em[3].metric("Upper limit (UML)", f"{res['upper_misstatement_limit']:,.0f}")
+        em[0].metric(L("错报项目数", "Errors"), res["errors"])
+        em[1].metric(L("推断错报", "Projected"), f"{res['projected_misstatement']:,.0f}")
+        em[2].metric(L("基本精确度", "Basic precision"), f"{res['basic_precision']:,.0f}")
+        em[3].metric(L("错报上限（UML）", "Upper limit (UML)"),
+                     f"{res['upper_misstatement_limit']:,.0f}")
         em[4].metric("TE", f"{res['te']:,.0f}")
+        inc, top_m = res["incremental_allowance"], res["top_stratum_misstatement"]
         (st.success if res["conclusion"].startswith("Accept") else st.error)(
-            res["conclusion"] + (f" (incremental allowance "
-                                 f"{res['incremental_allowance']:,.0f}; top-stratum "
-                                 f"misstatement {res['top_stratum_misstatement']:,.0f})"))
+            tr(res["conclusion"]) + L(f"（增量准备 {inc:,.0f}；高价值层错报 {top_m:,.0f}）",
+                                      f" (incremental allowance "
+                                      f"{inc:,.0f}; top-stratum "
+                                      f"misstatement {top_m:,.0f})"))
 
     # ---------------------------------------------------------- history
     runs = db.read_sampling_runs(c, eid)
     if len(runs):
-        st.subheader(f"Sampling history ({len(runs)} runs)")
-        st.dataframe(runs[["run_id", "run_at", "run_by", "method", "te", "n_samples",
-                           "n_target", "n_other", "params", "note"]],
-                     width="stretch", hide_index=True)
+        st.subheader(L(f"抽样历史（{len(runs)} 次）", f"Sampling history ({len(runs)} runs)"))
+        rcols = ["run_id", "run_at", "run_by", "method", "te", "n_samples", "n_target",
+                 "n_other", "params", "note"]
+        st.dataframe(runs[rcols], width="stretch", hide_index=True,
+                     column_config=col_labels(rcols))
         if len(runs) >= 2:
             ids = list(runs["run_id"])
             hc = st.columns(2)
-            old_id = hc[0].selectbox("Compare older run", ids, index=1)
-            new_id = hc[1].selectbox("with newer run", ids, index=0)
+            old_id = hc[0].selectbox(L("比较较早的运行", "Compare older run"), ids, index=1)
+            new_id = hc[1].selectbox(L("与较新的运行", "with newer run"), ids, index=0)
             diff = compare_runs(db.read_run_samples(c, int(old_id)),
                                 db.read_run_samples(c, int(new_id)))
             dm = st.columns(4)
-            dm[0].metric("Added", len(diff["added"]))
-            dm[1].metric("Removed", len(diff["removed"]))
-            dm[2].metric("Re-classified", len(diff["changed"]))
-            dm[3].metric("Unchanged", diff["unchanged"])
+            dm[0].metric(L("新增", "Added"), len(diff["added"]))
+            dm[1].metric(L("移除", "Removed"), len(diff["removed"]))
+            dm[2].metric(L("重新分类", "Re-classified"), len(diff["changed"]))
+            dm[3].metric(L("未变化", "Unchanged"), diff["unchanged"])
             cols = ["entity_id", "account_code", "transaction_hash", "sample_type",
                     "selection_reason"]
-            for label, rows in (("Added", diff["added"]), ("Removed", diff["removed"])):
+            for label, rows in ((L("新增", "Added"), diff["added"]),
+                                (L("移除", "Removed"), diff["removed"])):
                 if rows:
                     st.markdown(f"**{label}**")
                     st.dataframe(pd.DataFrame(rows)[cols], width="stretch",
-                                 hide_index=True)
+                                 hide_index=True, column_config=col_labels(cols))
             if diff["changed"]:
-                st.markdown("**Re-classified**")
-                st.dataframe(pd.DataFrame(diff["changed"]), width="stretch",
-                             hide_index=True)
+                st.markdown(L("**重新分类**", "**Re-classified**"))
+                chg = pd.DataFrame(diff["changed"])
+                st.dataframe(chg, width="stretch", hide_index=True,
+                             column_config=col_labels(chg.columns))
     c.close()
 
 
 # ============================================================ Page 11: Evidence
 elif page == "11":
     st.title(page_label("11"))
-    st.caption("A transaction already tested under another account is not simply "
-               "skipped: the assertions already covered are compared with the "
-               "assertions this account requires -> Reusable / Partially reusable / "
-               "Not reusable.")
+    st.caption(L("已在其他科目下测试过的交易并不是直接跳过：将已覆盖的认定与本科目要求的认定进行比较，"
+                 "得出 可复用 / 部分可复用 / 不可复用。",
+                 "A transaction already tested under another account is not simply "
+                 "skipped: the assertions already covered are compared with the "
+                 "assertions this account requires -> Reusable / Partially reusable / "
+                 "Not reusable."))
     c = con()
     samples = db.read_table(c, "samples")
     if samples.empty:
-        st.warning("Generate samples on '10.1 审计抽样' first.")
+        st.warning(L("请先在“10.1 审计抽样”生成样本。",
+                     "Generate samples on '10.1 审计抽样' first."))
         st.stop()
     atypes = account_type_map(c)
     reqs = current_requirements(c)
 
     tab_dash, tab_rec, tab_req = st.tabs(
-        ["Reuse dashboard", "Record a test", "Assertion requirements"])
+        [L("复用概览", "Reuse dashboard"), L("记录测试", "Record a test"),
+         L("认定要求", "Assertion requirements")])
 
     # ---------------------------------------------------------- record a test
     with tab_rec:
-        labels = {int(r.sample_id): f"{r.account_code} / entity {r.entity_id} / "
-                  f"{r.transaction_hash} ({r.sample_type}, {r.reuse_status})"
+        labels = {int(r.sample_id): L(f"{r.account_code} / 公司 {r.entity_id} / "
+                                      f"{r.transaction_hash}（{tr(r.sample_type)}，"
+                                      f"{tr(r.reuse_status)}）",
+                                      f"{r.account_code} / entity {r.entity_id} / "
+                                      f"{r.transaction_hash} ({r.sample_type}, "
+                                      f"{r.reuse_status})")
                   for r in samples.itertuples()}
-        pick = st.selectbox("Sample", list(labels), format_func=labels.get)
+        pick = st.selectbox(L("样本", "Sample"), list(labels), format_func=labels.get)
         srow = samples.set_index("sample_id").loc[pick]
         atype = atypes.get((int(srow["entity_id"]), str(srow["account_code"])), "")
         req = required_assertions(atype, reqs)
-        st.caption(f"Account type: {atype or 'unknown'} - required assertions: "
-                   f"{', '.join(req) or 'none defined'}")
+        st.caption(L(f"科目类型：{tr(atype) or '未知'} - 要求的认定："
+                     f"{'、'.join(tr(a) for a in req) or '未定义'}",
+                     f"Account type: {atype or 'unknown'} - required assertions: "
+                     f"{', '.join(req) or 'none defined'}"))
         todo = [a for a in str(srow.get("assertions_to_perform") or "").split(", ") if a]
         with st.form("ev"):
-            chosen = st.multiselect("Assertions tested", ASSERTIONS,
-                                    default=todo or req)
+            chosen = st.multiselect(L("已测试的认定", "Assertions tested"), ASSERTIONS,
+                                    default=todo or req, format_func=tr)
             cc = st.columns(3)
-            etype = cc[0].text_input("Evidence type", "Invoice")
-            eref = cc[1].text_input("Working-paper reference", "WP-")
-            result = cc[2].selectbox("Result", ["Pass", "Exception"])
+            etype = cc[0].text_input(L("证据类型", "Evidence type"), L("发票", "Invoice"))
+            eref = cc[1].text_input(L("底稿索引", "Working-paper reference"), "WP-")
+            result = cc[2].selectbox(L("测试结果", "Result"), ["Pass", "Exception"],
+                                     format_func=tr)
             cc2 = st.columns(3)
-            prep = cc2[0].text_input("Prepared by", ME)
-            rev = cc2[1].text_input("Reviewed by", "")
-            tdate = cc2[2].date_input("Test date")
-            ok = st.form_submit_button("Record test", type="primary")
+            prep = cc2[0].text_input(L("编制人", "Prepared by"), ME)
+            rev = cc2[1].text_input(L("复核人", "Reviewed by"), "")
+            tdate = cc2[2].date_input(L("测试日期", "Test date"))
+            ok = st.form_submit_button(L("记录测试", "Record test"), type="primary")
         if ok:
             if not chosen:
-                st.error("Select at least one assertion.")
+                st.error(L("请至少选择一项认定。", "Select at least one assertion."))
             else:
                 db.record_evidence_tests(c, [{
                     "transaction_hash": srow["transaction_hash"],
@@ -1512,25 +1938,31 @@ elif page == "11":
                     "test_result": result, "prepared_by": prep, "reviewed_by": rev,
                     "test_date": str(tdate)} for a in chosen])
                 run_reuse_assessment(c)
-                st.success(f"Recorded {len(chosen)} assertion test(s); reuse "
-                           f"status re-assessed for every sample.")
+                st.success(L(f"已记录 {len(chosen)} 项认定测试；已重新评估所有样本的复用状态。",
+                             f"Recorded {len(chosen)} assertion test(s); reuse "
+                             f"status re-assessed for every sample."))
         ev = db.read_table(c, "evidence_tests")
         if len(ev):
-            st.markdown(f"**Evidence log ({len(ev)} rows)**")
+            st.markdown(L(f"**审计证据记录（{len(ev)} 行）**",
+                          f"**Evidence log ({len(ev)} rows)**"))
             st.dataframe(ev.drop(columns=["test_id"]), width="stretch",
-                         hide_index=True)
+                         hide_index=True, column_config=col_labels(ev.columns))
 
     # ---------------------------------------------------------- requirements
     with tab_req:
-        st.write("Which assertions each account type must cover. Edit and save to "
-                 "change how reuse is assessed.")
+        st.write(L("各科目类型需要覆盖的认定。编辑并保存后，将按新的要求评估复用。",
+                   "Which assertions each account type must cover. Edit and save to "
+                   "change how reuse is assessed."))
         rq = db.read_table(c, "assertion_requirements")
         edited = st.data_editor(rq[["account_type", "assertion", "is_required"]],
                                 num_rows="dynamic", width="stretch",
-                                hide_index=True, key="req_editor")
+                                hide_index=True, key="req_editor",
+                                column_config=col_labels(["account_type", "assertion",
+                                                          "is_required"]))
         if not CAN_REVIEW:
-            st.caption("Changing assertion requirements needs the Reviewer role.")
-        if CAN_REVIEW and st.button("Save requirements"):
+            st.caption(L("修改认定要求需要复核人角色。",
+                         "Changing assertion requirements needs the Reviewer role."))
+        if CAN_REVIEW and st.button(L("保存认定要求", "Save requirements")):
             c.execute("DELETE FROM assertion_requirements")
             c.executemany("INSERT INTO assertion_requirements (account_type, "
                           "assertion, is_required) VALUES (?,?,?)",
@@ -1539,29 +1971,36 @@ elif page == "11":
                            .to_dict("records")])
             c.commit()
             run_reuse_assessment(c)
-            st.success("Saved; samples re-assessed.")
+            st.success(L("已保存；已重新评估样本。", "Saved; samples re-assessed."))
 
     # ---------------------------------------------------------- dashboard
     with tab_dash:
-        minutes = st.number_input("Minutes per fresh sample test", value=15,
-                                  min_value=1, step=5)
-        if st.button("Re-assess reuse"):
+        minutes = st.number_input(L("每个新样本测试所需分钟数", "Minutes per fresh sample test"),
+                                  value=15, min_value=1, step=5)
+        if st.button(L("重新评估复用", "Re-assess reuse")):
             run_reuse_assessment(c)
         samples = db.read_table(c, "samples")
         summ = reuse_summary(samples.to_dict("records"), atypes, reqs,
                              minutes_per_sample=minutes)
         m = st.columns(5)
-        m[0].metric("Reusable", summ["reusable"])
-        m[1].metric("Partially reusable", summ["partially_reusable"])
-        m[2].metric("Not reusable", summ["not_reusable"])
-        m[3].metric("Duplicate samples avoided", summ["duplicate_samples_avoided"])
-        m[4].metric("Estimated time saved", f"{summ['estimated_hours_saved']:.2f} h")
-        st.caption(f"{summ['equivalent_samples_saved']} equivalent samples x "
-                   f"{minutes} min = {summ['estimated_minutes_saved']:,.0f} min. "
-                   f"Partial reuse counts the share of required assertions covered.")
+        m[0].metric(tr("Reusable"), summ["reusable"])
+        m[1].metric(tr("Partially reusable"), summ["partially_reusable"])
+        m[2].metric(tr("Not reusable"), summ["not_reusable"])
+        m[3].metric(L("避免重复测试的样本", "Duplicate samples avoided"),
+                    summ["duplicate_samples_avoided"])
+        hrs = summ["estimated_hours_saved"]
+        m[4].metric(L("预计节省时间", "Estimated time saved"),
+                    L(f"{hrs:.2f} 小时", f"{hrs:.2f} h"))
+        eq, mins = summ["equivalent_samples_saved"], summ["estimated_minutes_saved"]
+        st.caption(L(f"{eq} 个等效样本 × {minutes} 分钟 = {mins:,.0f} 分钟。"
+                     f"部分复用按已覆盖认定占要求认定的比例计算。",
+                     f"{eq} equivalent samples x "
+                     f"{minutes} min = {mins:,.0f} min. "
+                     f"Partial reuse counts the share of required assertions covered."))
 
         tstat = samples["testing_status"].fillna("Not tested").value_counts()
-        st.caption("Testing status: " + " - ".join(f"{k} {v}" for k, v in tstat.items()))
+        st.caption(L("测试状态：", "Testing status: ")
+                   + " - ".join(f"{tr(k)} {v}" for k, v in tstat.items()))
 
         flagged = samples[samples["reuse_status"].isin(
             ["Reusable", "Partially reusable", "Not reusable"])]
@@ -1569,71 +2008,92 @@ elif page == "11":
                 "testing_status", "reuse_status", "assertions_reused",
                 "assertions_to_perform", "reuse_reason"]
         if len(flagged):
-            st.subheader("Samples with prior evidence under another account")
-            st.dataframe(flagged[show], width="stretch", hide_index=True)
+            st.subheader(L("已在其他科目下取得证据的样本",
+                           "Samples with prior evidence under another account"))
+            st.dataframe(flagged[show], width="stretch", hide_index=True,
+                         column_config=col_labels(show))
         else:
-            st.info("No sample has prior evidence under another account yet. Record "
-                    "a test, then select the same transaction under another account.")
-        with st.expander(f"All samples ({len(samples)})"):
-            st.dataframe(samples[show], width="stretch", hide_index=True)
+            st.info(L("尚无样本在其他科目下取得过证据。请先记录测试，再在其他科目下选取同一笔交易。",
+                      "No sample has prior evidence under another account yet. Record "
+                      "a test, then select the same transaction under another account."))
+        with st.expander(L(f"全部样本（{len(samples)}）", f"All samples ({len(samples)})")):
+            st.dataframe(samples[show], width="stretch", hide_index=True,
+                         column_config=col_labels(show))
     c.close()
 
 
 # ============================================================ Page 6: Red-Flag Alerts
 elif page == "10.2":
     st.title(page_label("10.2"))
-    st.caption("Rule-based analytics over audit-trail references and transaction "
-               "patterns, plus an optional ML model that ranks how unusual each "
-               "transaction is. Transactions with a high red-flag score are pulled "
-               "into the target sample on '10.1 审计抽样'.")
+    pages_p1.je_section({"con": con, "me": ME, "can_review": CAN_REVIEW, "go_to": go_to})
+    st.divider()
+    st.subheader(L("抽样数据中的异常交易提示（V3 规则及机器学习排序）",
+                   "Red flags on the sampling data (V3 rules and ML ranking)"))
+    st.caption(L("基于审计线索（单据编号）和交易模式的规则分析，并可选用机器学习模型对每笔交易的异常程度排序。"
+                 "异常提示分数高的交易会在“10.1 审计抽样”中作为特定项目选取。",
+                 "Rule-based analytics over audit-trail references and transaction "
+                 "patterns, plus an optional ML model that ranks how unusual each "
+                 "transaction is. Transactions with a high red-flag score are pulled "
+                 "into the target sample on '10.1 审计抽样'."))
     c = con()
     eid = first_engagement_id(c)
     txns = db.read_table(c, "transactions")
     if eid is None or txns.empty:
-        st.warning("Import an engagement with transactions on '1 客户资料接收' first.")
+        st.warning(L("请先在“1 客户资料接收”导入包含交易明细的审计项目。",
+                     "Import an engagement with transactions on '1 客户资料接收' first."))
         st.stop()
 
-    with st.expander("Rule thresholds", expanded=False):
+    with st.expander(L("规则阈值", "Rule thresholds"), expanded=False):
         cc = st.columns(3)
         rules = {
             "same_amount_min_count": cc[0].number_input(
-                "Same counterparty + amount: min repeats", 2, 20,
+                L("同一交易对方且金额相同：最少重复次数",
+                  "Same counterparty + amount: min repeats"), 2, 20,
                 DEFAULT_RULES["same_amount_min_count"]),
             "missing_contract_min_amount": cc[1].number_input(
-                "Missing contract: min amount", 0, 10_000_000,
+                L("缺少合同编号：最低金额", "Missing contract: min amount"), 0, 10_000_000,
                 DEFAULT_RULES["missing_contract_min_amount"], step=10000),
             "period_end_days": cc[2].number_input(
-                "Period-end window (days)", 1, 31, DEFAULT_RULES["period_end_days"]),
+                L("期末窗口（天）", "Period-end window (days)"), 1, 31,
+                DEFAULT_RULES["period_end_days"]),
         }
         cc2 = st.columns(3)
         rules["period_end_share"] = cc2[0].slider(
-            "Period-end revenue share", 0.05, 1.0, DEFAULT_RULES["period_end_share"])
+            L("期末收入占比", "Period-end revenue share"), 0.05, 1.0,
+            DEFAULT_RULES["period_end_share"])
         rules["concentration_share"] = cc2[1].slider(
-            "Counterparty concentration share", 0.1, 1.0,
+            L("交易对方集中度占比", "Counterparty concentration share"), 0.1, 1.0,
             DEFAULT_RULES["concentration_share"])
         rules["financial_year_end"] = cc2[2].text_input(
-            "Financial year end (MM-DD)", DEFAULT_RULES["financial_year_end"])
+            L("会计年度截止日（MM-DD）", "Financial year end (MM-DD)"),
+            DEFAULT_RULES["financial_year_end"])
 
     mlc = st.columns([3, 3, 2])
-    use_ml = mlc[0].checkbox("Add ML anomaly detection (Isolation Forest)", value=True,
-                             help="Unsupervised model over amount, timing, round "
-                                  "amounts, counterparty frequency and missing "
-                                  "references. The most unusual transactions become "
-                                  "ML_ANOMALY alerts.")
-    top_share = mlc[1].slider("Share of transactions the model flags", 0.01, 0.20,
-                              DEFAULT_ANOMALY["top_share"], step=0.01,
+    use_ml = mlc[0].checkbox(L("增加机器学习异常检测（孤立森林）",
+                               "Add ML anomaly detection (Isolation Forest)"), value=True,
+                             help=L("基于金额、时间、整数金额、交易对方频率和缺失单据编号的无监督模型。"
+                                    "最异常的交易生成 ML_ANOMALY 提示。",
+                                    "Unsupervised model over amount, timing, round "
+                                    "amounts, counterparty frequency and missing "
+                                    "references. The most unusual transactions become "
+                                    "ML_ANOMALY alerts."))
+    top_share = mlc[1].slider(L("模型提示的交易比例", "Share of transactions the model flags"),
+                              0.01, 0.20, DEFAULT_ANOMALY["top_share"], step=0.01,
                               disabled=not use_ml)
-    if st.button("Run red-flag detection", type="primary"):
+    if st.button(L("运行异常交易检测", "Run red-flag detection"), type="primary"):
         n = pipeline.run_red_flags(c, eid, rules,
                                    ml={"top_share": top_share} if use_ml else None)
         n_ml = sum(a["alert_type"] == "ML_ANOMALY" for a in db.read_alerts(c, eid))
-        st.success(f"{n} alerts generated ({n_ml} from the ML model). Re-run "
-                   f"'10.1 审计抽样' to pull high-score transactions into the target "
-                   f"sample.")
+        st.success(L(f"已生成 {n} 条提示（其中机器学习模型 {n_ml} 条）。请重新运行“10.1 审计抽样”，"
+                     f"将高分交易作为特定项目选取。",
+                     f"{n} alerts generated ({n_ml} from the ML model). Re-run "
+                     f"'10.1 审计抽样' to pull high-score transactions into the target "
+                     f"sample."))
 
     alerts = db.read_alerts(c, eid)
     if not alerts:
-        st.info("No alerts yet - click 'Run red-flag detection'.")
+        st.info(L("尚无提示。请点击“运行异常交易检测”。",
+                  "No alerts yet - click 'Run red-flag detection'."))
         st.stop()
 
     if st.session_state.get("flash"):
@@ -1643,77 +2103,88 @@ elif page == "10.2":
     summ = alert_summary(alerts)
     rsum = review_summary(alerts, reviews)
     m = st.columns(6)
-    m[0].metric("Alerts", summ["total"])
-    m[1].metric("High", summ["by_severity"]["High"])
-    m[2].metric("Medium", summ["by_severity"]["Medium"])
-    m[3].metric("Outstanding", rsum["Outstanding"])
-    m[4].metric("Cleared", rsum["Cleared"])
-    m[5].metric("Escalated", rsum["Escalated"])
+    m[0].metric(L("提示总数", "Alerts"), summ["total"])
+    m[1].metric(tr("High"), summ["by_severity"]["High"])
+    m[2].metric(tr("Medium"), summ["by_severity"]["Medium"])
+    m[3].metric(L("未关闭", "Outstanding"), rsum["Outstanding"])
+    m[4].metric(tr("Cleared"), rsum["Cleared"])
+    m[5].metric(tr("Escalated"), rsum["Escalated"])
 
     adf = pd.DataFrame(alerts)
     by_type = (adf["alert_type"].str.replace("_", " ").str.capitalize()
                .value_counts().rename_axis("alert type").reset_index(name="alerts"))
     st.altair_chart(
         alt.Chart(by_type).mark_bar().encode(
-            x=alt.X("alerts:Q", axis=alt.Axis(tickMinStep=1, title="alerts")),
+            x=alt.X("alerts:Q", axis=alt.Axis(tickMinStep=1, title=L("提示数", "alerts"))),
             y=alt.Y("alert type:N", sort="-x", title=None,
                     axis=alt.Axis(labelLimit=260)),
-            tooltip=["alert type", "alerts"]).properties(height=240),
+            tooltip=[alt.Tooltip("alert type:N", title=L("提示类型", "alert type")),
+                     alt.Tooltip("alerts:Q", title=L("提示数", "alerts"))]
+        ).properties(height=240),
         width="stretch")
 
     f1, f2, f3 = st.columns(3)
-    sev = f1.multiselect("Severity", ["High", "Medium", "Low"],
-                         default=["High", "Medium", "Low"])
-    types = f2.multiselect("Alert type", sorted(set(RULE_META) | {"ML_ANOMALY"}),
+    sev = f1.multiselect(L("严重程度", "Severity"), ["High", "Medium", "Low"],
+                         default=["High", "Medium", "Low"], format_func=tr)
+    types = f2.multiselect(L("提示类型", "Alert type"), sorted(set(RULE_META) | {"ML_ANOMALY"}),
                            default=[])
-    stat = f3.multiselect("Review status", REVIEW_STATUSES, default=[])
+    stat = f3.multiselect(L("复核状态", "Review status"), REVIEW_STATUSES, default=[],
+                          format_func=tr)
     view = adf[adf["severity"].isin(sev)]
     if types:
         view = view[view["alert_type"].isin(types)]
     if stat:
         view = view[view["review_status"].isin(stat)]
-    st.dataframe(view[["review_status", "severity", "alert_score", "alert_type",
-                       "entity_id", "transaction_hash", "description",
-                       "recommended_action", "review_note", "reviewed_by"]],
-                 width="stretch", hide_index=True)
+    vcols = ["review_status", "severity", "alert_score", "alert_type", "entity_id",
+             "transaction_hash", "description", "recommended_action", "review_note",
+             "reviewed_by"]
+    st.dataframe(view[vcols].assign(review_status=view["review_status"].map(tr),
+                                    severity=view["severity"].map(tr)),
+                 width="stretch", hide_index=True, column_config=col_labels(vcols))
 
     # ---------------------------------------------------------- review workflow
-    st.subheader("Review an alert")
-    st.caption("Cleared alerts stop forcing transactions into the target sample "
-               "(re-run '10.1 审计抽样'); Escalated ones keep doing so. Clearing or "
-               "escalating needs a rationale and a reviewer; every change is logged.")
-    labels = {a["alert_key"]: f"[{a['review_status']}] {a['severity']} "
+    st.subheader(L("复核异常提示", "Review an alert"))
+    st.caption(L("已排除的提示不再强制将交易选为特定项目（需重新运行“10.1 审计抽样”）；已升级的提示仍然强制选取。"
+                 "排除或升级需要说明理由并由复核人执行；每一次变更都会留痕。",
+                 "Cleared alerts stop forcing transactions into the target sample "
+                 "(re-run '10.1 审计抽样'); Escalated ones keep doing so. Clearing or "
+                 "escalating needs a rationale and a reviewer; every change is logged."))
+    labels = {a["alert_key"]: f"[{tr(a['review_status'])}] {tr(a['severity'])} "
                                f"{a['alert_type']} - {a['description'][:90]}"
               for a in alerts}
     with st.form("review"):
-        key = st.selectbox("Alert", list(labels), format_func=labels.get)
+        key = st.selectbox(L("异常提示", "Alert"), list(labels), format_func=labels.get)
         rc = st.columns([1, 1, 2])
         allowed = REVIEW_STATUSES if CAN_REVIEW else ["Open", "Under review"]
-        new_status = rc[0].selectbox("New status", allowed,
-                                     index=2 if CAN_REVIEW else 1)
-        rc[1].text_input("Reviewer", ME, disabled=True)
+        new_status = rc[0].selectbox(L("新状态", "New status"), allowed,
+                                     index=2 if CAN_REVIEW else 1, format_func=tr)
+        rc[1].text_input(L("复核人", "Reviewer"), ME, disabled=True)
         reviewer = ME
-        note = rc[2].text_input("Rationale",
-                                placeholder="e.g. Vouched to credit note CN-104; "
-                                            "not a duplicate billing")
-        submitted = st.form_submit_button("Save review", type="primary")
+        note = rc[2].text_input(L("理由", "Rationale"),
+                                placeholder=L("例如：已核对至红字发票 CN-104，并非重复开票",
+                                              "e.g. Vouched to credit note CN-104; "
+                                              "not a duplicate billing"))
+        submitted = st.form_submit_button(L("保存复核", "Save review"), type="primary")
     if not CAN_REVIEW:
-        st.caption("Your role (Preparer) can move alerts to Under review; clearing "
-                   "and escalating need a Reviewer.")
+        st.caption(L("你的角色（编制人）只能将提示改为“复核中”；排除和升级需要复核人。",
+                     "Your role (Preparer) can move alerts to Under review; clearing "
+                     "and escalating need a Reviewer."))
     if submitted:
         try:
             db.set_alert_review(c, eid, key, new_status, note, reviewer)
-            st.session_state["flash"] = f"Alert set to {new_status}."
+            st.session_state["flash"] = L(f"提示状态已改为“{tr(new_status)}”。",
+                                          f"Alert set to {new_status}.")
             st.rerun()
         except ValueError as e:
             st.error(str(e))
     log = db.read_review_log(c, eid)
     if len(log):
-        with st.expander(f"Review log ({len(log)} changes)"):
-            st.dataframe(log, width="stretch", hide_index=True)
+        with st.expander(L(f"复核日志（{len(log)} 次变更）", f"Review log ({len(log)} changes)")):
+            st.dataframe(log, width="stretch", hide_index=True,
+                         column_config=col_labels(log.columns))
 
     # ---------------------------------------------------------- sampling linkage
-    st.subheader("Red flag -> target sample linkage")
+    st.subheader(L("异常提示与特定项目选取的关联", "Red flag -> target sample linkage"))
     scores = transaction_risk_scores(alerts_for_sampling(alerts, reviews))
     samples = db.read_table(c, "samples")
     in_sample = set(samples.loc[samples["sample_type"] == "Target",
@@ -1727,22 +2198,28 @@ elif page == "10.2":
         "in_target_sample": h in in_sample} for h, v in scores.items()])
     if len(link):
         link = link.sort_values("red_flag_score", ascending=False)
-    st.caption("Cleared alerts are excluded. in_target_sample reflects the last "
-               "'10.1 审计抽样' run; a transaction outside every testable account "
-               "cannot enter a sample even with a high score.")
+    st.caption(L("已排除的提示不计入。“已选为特定项目”反映最近一次“10.1 审计抽样”的结果；不属于任何需测试科目的"
+                 "交易，即使分数很高也不会被选取。",
+                 "Cleared alerts are excluded. in_target_sample reflects the last "
+                 "'10.1 审计抽样' run; a transaction outside every testable account "
+                 "cannot enter a sample even with a high score."))
     if len(link):
-        st.dataframe(link, width="stretch", hide_index=True)
+        st.dataframe(link, width="stretch", hide_index=True,
+                     column_config=col_labels(link.columns))
 
     # ---------------------------------------------------------- ML ranking
     ml = db.read_anomaly_scores(c, eid)
     if len(ml):
-        st.subheader("ML anomaly ranking")
-        st.caption("An Isolation Forest isolates each transaction with random splits; "
-                   "the fewer splits it takes, the more unusual the transaction "
-                   "(score 100 = most unusual in this population). Only larger-than-"
-                   "usual amounts count. The model ranks, it does not judge: an "
-                   "ML_ANOMALY alert is a question for the reviewer, cleared or "
-                   "escalated like any other alert.")
+        st.subheader(L("机器学习异常排序", "ML anomaly ranking"))
+        st.caption(L("孤立森林通过随机切分隔离每笔交易；所需切分次数越少，交易越异常（分数 100 = 本总体中最异常）。"
+                     "只有高于通常水平的金额才计入。模型只排序、不判断：ML_ANOMALY 提示是需要复核人回答的问题，"
+                     "与其他提示一样需要排除或升级。",
+                     "An Isolation Forest isolates each transaction with random splits; "
+                     "the fewer splits it takes, the more unusual the transaction "
+                     "(score 100 = most unusual in this population). Only larger-than-"
+                     "usual amounts count. The model ranks, it does not judge: an "
+                     "ML_ANOMALY alert is a question for the reviewer, cleared or "
+                     "escalated like any other alert."))
         rule_types = {}
         for a in alerts:
             if a["alert_type"] != "ML_ANOMALY" and isinstance(a.get("transaction_hash"), str):
@@ -1750,59 +2227,70 @@ elif page == "10.2":
         ml["caught_by_rules"] = ml["transaction_hash"].map(
             lambda h: ", ".join(sorted(rule_types.get(h, []))) or "-")
         mm = st.columns(4)
-        mm[0].metric("Transactions scored", len(ml))
-        mm[1].metric("Flagged by the model", int(ml["flagged"].sum()))
-        mm[2].metric("Flagged and missed by every rule",
+        mm[0].metric(L("已评分交易", "Transactions scored"), len(ml))
+        mm[1].metric(L("模型提示", "Flagged by the model"), int(ml["flagged"].sum()))
+        mm[2].metric(L("模型提示但所有规则均未发现", "Flagged and missed by every rule"),
                      int(((ml["flagged"] == 1) & (ml["caught_by_rules"] == "-")).sum()))
-        mm[3].metric("Top-10 also caught by rules",
+        mm[3].metric(L("前 10 名中规则也发现的", "Top-10 also caught by rules"),
                      f"{int((ml.head(10)['caught_by_rules'] != '-').sum())} / "
                      f"{min(10, len(ml))}")
         top = ml.head(15).copy()
-        top["status"] = top["flagged"].map({1: "Flagged", 0: "Not flagged"})
+        flag_lbl = {1: L("已提示", "Flagged"), 0: L("未提示", "Not flagged")}
+        top["status"] = top["flagged"].map(flag_lbl)
         st.altair_chart(
             alt.Chart(top).mark_bar().encode(
                 x=alt.X("anomaly_score:Q", scale=alt.Scale(domain=[0, 100]),
-                        title="anomaly score"),
+                        title=L("异常分数", "anomaly score")),
                 y=alt.Y("document_number:N", sort="-x", title=None,
                         axis=alt.Axis(labelOverlap=False)),
                 color=alt.Color("status:N", title=None,
-                                scale=alt.Scale(domain=["Flagged", "Not flagged"],
+                                scale=alt.Scale(domain=[flag_lbl[1], flag_lbl[0]],
                                                 range=["#1f4e79", "#b8c4d0"])),
-                tooltip=["document_number", "anomaly_score", "factors",
-                         "caught_by_rules"]).properties(height=24 * len(top)),
+                tooltip=[alt.Tooltip(k, title=L(COL_ZH[k], k))
+                         for k in ("document_number", "anomaly_score", "factors",
+                                   "caught_by_rules")]
+            ).properties(height=24 * len(top)),
             width="stretch")
-        st.dataframe(top[["rank", "anomaly_score", "status", "document_number",
-                          "entity_id", "account_code", "amount", "factors",
-                          "caught_by_rules"]], width="stretch", hide_index=True)
-        st.caption(f"Model: {ml.iloc[0]['model']}; scored {ml.iloc[0]['scored_at']}.")
+        tcols = ["rank", "anomaly_score", "status", "document_number", "entity_id",
+                 "account_code", "amount", "factors", "caught_by_rules"]
+        st.dataframe(top[tcols], width="stretch", hide_index=True,
+                     column_config=col_labels(tcols))
+        st.caption(L(f"模型：{ml.iloc[0]['model']}；评分时间 {ml.iloc[0]['scored_at']}。",
+                     f"Model: {ml.iloc[0]['model']}; scored {ml.iloc[0]['scored_at']}."))
     c.close()
 
 
 # ============================================================ Page 7: Fuzzy Matching
 elif page == "10.3":
     st.title(page_label("10.3"))
-    st.caption("Exact hashes miss the same transaction when one posting is keyed "
-               "differently (INV-1902 vs INV1902, a day apart). Candidates share the "
-               "entity and counterparty, have amounts within tolerance and dates in "
-               "a window, and are scored on reference similarity and date closeness. "
-               "Confirm a match to let evidence reuse treat the two as one.")
+    st.caption(L("同一笔交易的两次过账录入方式不同时（INV-1902 与 INV1902，相隔一天），精确哈希无法识别。"
+                 "候选配对属于同一公司和交易对方，金额在容差范围内、日期在窗口期内，并按单据编号相似度和日期"
+                 "接近程度评分。确认匹配后，审计证据复用会将两者视为同一笔交易。",
+                 "Exact hashes miss the same transaction when one posting is keyed "
+                 "differently (INV-1902 vs INV1902, a day apart). Candidates share the "
+                 "entity and counterparty, have amounts within tolerance and dates in "
+                 "a window, and are scored on reference similarity and date closeness. "
+                 "Confirm a match to let evidence reuse treat the two as one."))
     c = con()
     eid = first_engagement_id(c)
     txns = db.read_table(c, "transactions")
     if eid is None or txns.empty:
-        st.warning("Import an engagement with transactions on '1 客户资料接收' first.")
+        st.warning(L("请先在“1 客户资料接收”导入包含交易明细的审计项目。",
+                     "Import an engagement with transactions on '1 客户资料接收' first."))
         st.stop()
     if st.session_state.get("flash_link"):
         st.success(st.session_state.pop("flash_link"))
 
     pc = st.columns(4)
-    cfg = {"max_days": pc[0].number_input("Date window (days)", 0, 30,
+    cfg = {"max_days": pc[0].number_input(L("日期窗口（天）", "Date window (days)"), 0, 30,
                                           DEFAULT_FUZZY["max_days"]),
-           "amount_abs_tol": pc[1].number_input("Amount tolerance (abs)", 0.0, 1e6,
-                                                DEFAULT_FUZZY["amount_abs_tol"]),
-           "amount_rel_tol": pc[2].number_input("Amount tolerance (%)", 0.0, 10.0,
+           "amount_abs_tol": pc[1].number_input(L("金额容差（绝对值）", "Amount tolerance (abs)"),
+                                                0.0, 1e6, DEFAULT_FUZZY["amount_abs_tol"]),
+           "amount_rel_tol": pc[2].number_input(L("金额容差（%）", "Amount tolerance (%)"),
+                                                0.0, 10.0,
                                                 DEFAULT_FUZZY["amount_rel_tol"] * 100) / 100,
-           "min_score": pc[3].slider("Minimum score", 50, 100, DEFAULT_FUZZY["min_score"])}
+           "min_score": pc[3].slider(L("最低分数", "Minimum score"), 50, 100,
+                                     DEFAULT_FUZZY["min_score"])}
     cands = find_candidates(txns.to_dict("records"), cfg)
     links = db.read_transaction_links(c, eid)
     decided = {(r.hash_a, r.hash_b): r.status for r in links.itertuples()}
@@ -1810,45 +2298,55 @@ elif page == "10.3":
         x["status"] = decided.get((x["hash_a"], x["hash_b"]), "Candidate")
 
     m = st.columns(3)
-    m[0].metric("Candidates", len(cands))
-    m[1].metric("Confirmed links", int((links["status"] == "Confirmed").sum()) if len(links) else 0)
-    m[2].metric("Rejected", int((links["status"] == "Rejected").sum()) if len(links) else 0)
+    m[0].metric(L("候选配对", "Candidates"), len(cands))
+    m[1].metric(L("已确认关联", "Confirmed links"),
+                int((links["status"] == "Confirmed").sum()) if len(links) else 0)
+    m[2].metric(tr("Rejected"), int((links["status"] == "Rejected").sum()) if len(links) else 0)
 
     if not cands:
-        st.info("No candidate pairs at these settings.")
+        st.info(L("按当前参数没有候选配对。", "No candidate pairs at these settings."))
     else:
         cdf = pd.DataFrame(cands)
-        st.dataframe(cdf[["status", "score", "kind", "doc_a", "account_a", "doc_b",
-                          "account_b", "reason", "hash_a", "hash_b"]],
-                     width="stretch", hide_index=True)
-        labels = {i: f"[{x['status']}] {x['score']:.0f} - {x['doc_a']} ({x['account_a']}) "
-                     f"~ {x['doc_b']} ({x['account_b']})" for i, x in enumerate(cands)}
+        ccols = ["status", "score", "kind", "doc_a", "account_a", "doc_b", "account_b",
+                 "reason", "hash_a", "hash_b"]
+        st.dataframe(cdf[ccols].assign(status=cdf["status"].map(tr)),
+                     width="stretch", hide_index=True, column_config=col_labels(ccols))
+        labels = {i: f"[{tr(x['status'])}] {x['score']:.0f} - {x['doc_a']} "
+                     f"({x['account_a']}) ~ {x['doc_b']} ({x['account_b']})"
+                  for i, x in enumerate(cands)}
         with st.form("link"):
-            pick = st.selectbox("Candidate", list(labels), format_func=labels.get)
+            pick = st.selectbox(L("候选配对", "Candidate"), list(labels), format_func=labels.get)
             lc = st.columns([1, 1, 2])
-            decision = lc[0].selectbox("Decision", ["Confirmed", "Rejected"])
-            lc[1].text_input("Reviewer", ME, disabled=True)
+            decision = lc[0].selectbox(L("决定", "Decision"), ["Confirmed", "Rejected"],
+                                       format_func=tr)
+            lc[1].text_input(L("复核人", "Reviewer"), ME, disabled=True)
             who = ME
-            why = lc[2].text_input("Note", placeholder="e.g. Same sale; AR invoice "
-                                                         "number keyed without hyphen")
-            go = st.form_submit_button("Save decision", type="primary",
+            why = lc[2].text_input(L("说明", "Note"),
+                                   placeholder=L("例如：同一笔销售；应收发票号录入时缺少连字符",
+                                                 "e.g. Same sale; AR invoice "
+                                                 "number keyed without hyphen"))
+            go = st.form_submit_button(L("保存决定", "Save decision"), type="primary",
                                        disabled=not CAN_REVIEW)
         if not CAN_REVIEW:
-            st.caption("Confirming or rejecting a match needs the Reviewer role.")
+            st.caption(L("确认或拒绝匹配需要复核人角色。",
+                         "Confirming or rejecting a match needs the Reviewer role."))
         if go and CAN_REVIEW:
             try:
                 db.set_transaction_link(c, eid, cands[pick], decision, why, who)
                 pipeline.run_reuse_assessment(c)
-                st.session_state["flash_link"] = (
+                st.session_state["flash_link"] = L(
+                    f"关联{tr(decision)}；已重新评估审计证据复用。请重新运行“10.1 审计抽样”，"
+                    f"以更新非统计抽样的排除项。",
                     f"Link {decision.lower()}; evidence reuse re-assessed. Re-run "
                     f"'10.1 审计抽样' to refresh NSS exclusions.")
                 st.rerun()
             except ValueError as e:
                 st.error(str(e))
     if len(links):
-        with st.expander(f"Decided links ({len(links)})"):
-            st.dataframe(links.drop(columns=["engagement_id"]), width="stretch",
-                         hide_index=True)
+        with st.expander(L(f"已决定的关联（{len(links)}）", f"Decided links ({len(links)})")):
+            ldf = links.drop(columns=["engagement_id"])
+            st.dataframe(ldf.assign(status=ldf["status"].map(tr)), width="stretch",
+                         hide_index=True, column_config=col_labels(ldf.columns))
     c.close()
 
 
@@ -1859,25 +2357,29 @@ elif page == "13":
     c = con()
     eid = first_engagement_id(c)
     if eid is None:
-        st.warning("Import an engagement on '1 客户资料接收' first.")
+        st.warning(L("请先在“1 客户资料接收”导入审计项目。",
+                     "Import an engagement on '1 客户资料接收' first."))
         st.stop()
     s = engagement_summary(c, eid)
     act = db.active_materiality(c, eid)
     if act:
-        st.caption(f"Active materiality: PM {act['pm']:,.0f} - TE {act['te']:,.0f} - "
-                   f"SAD {act['sad']:,.0f}")
+        st.caption(L(f"现行重要性水平：PM {act['pm']:,.0f} - TE {act['te']:,.0f} - "
+                     f"SAD {act['sad']:,.0f}",
+                     f"Active materiality: PM {act['pm']:,.0f} - TE {act['te']:,.0f} - "
+                     f"SAD {act['sad']:,.0f}"))
     r1 = st.columns(4)
-    r1[0].metric("Full-scope components", f"{s['full_scope_components']} / {s['components']}")
-    r1[1].metric("Accounts requiring testing",
+    r1[0].metric(L("全面审计的组成部分", "Full-scope components"),
+                 f"{s['full_scope_components']} / {s['components']}")
+    r1[1].metric(L("需要测试的科目", "Accounts requiring testing"),
                  f"{s['accounts_requiring_testing']} / {s['accounts']}")
-    r1[2].metric("Target samples", s["target_samples"])
-    r1[3].metric("NSS samples", s["nss_samples"])
+    r1[2].metric(L("选取的特定项目", "Target samples"), s["target_samples"])
+    r1[3].metric(L("非统计抽样样本", "NSS samples"), s["nss_samples"])
     r2 = st.columns(4)
-    r2[0].metric("Evidence reusable / partial",
+    r2[0].metric(L("证据可复用 / 部分可复用", "Evidence reusable / partial"),
                  f"{s['reusable']} / {s['partially_reusable']}")
-    r2[1].metric("High-risk alerts", s["high_alerts"])
-    r2[2].metric("Alerts outstanding", s["alerts_outstanding"])
-    r2[3].metric("Alerts cleared / escalated",
+    r2[1].metric(L("高风险提示", "High-risk alerts"), s["high_alerts"])
+    r2[2].metric(L("未关闭提示", "Alerts outstanding"), s["alerts_outstanding"])
+    r2[3].metric(L("已排除 / 已升级提示", "Alerts cleared / escalated"),
                  f"{s['alerts_cleared']} / {s['alerts_escalated']}")
 
     st.subheader(L("Excel 审计底稿", "Excel working paper"))
@@ -1894,7 +2396,8 @@ elif page == "13":
     eng = db.read_table(c, "engagements")
     fname = (f"AuditScope_WP_{eng.iloc[0]['group_name'].replace(' ', '_')}_"
              f"FY{eng.iloc[0]['financial_year']}.xlsx")
-    st.download_button("Download working paper (.xlsx)", build_workpaper(c, eid, ME),
+    st.download_button(L("下载审计底稿（.xlsx）", "Download working paper (.xlsx)"),
+                       build_workpaper(c, eid, ME),
                        file_name=fname, type="primary",
                        mime="application/vnd.openxmlformats-officedocument."
                             "spreadsheetml.sheet")
@@ -1914,19 +2417,24 @@ elif page == "14":
         pages_cn.standards_registry()
 
     with tab_eng:
-        st.caption("Each engagement keeps its data in its own SQLite file, so "
-                   "uploads, samples and reviews never mix between clients. Switch "
-                   "engagement in the sidebar.")
+        st.caption(L("每个审计项目的数据保存在独立的 SQLite 文件中，不同客户的上传资料、样本和复核记录不会混在"
+                     "一起。在侧边栏切换审计项目。",
+                     "Each engagement keeps its data in its own SQLite file, so "
+                     "uploads, samples and reviews never mix between clients. Switch "
+                     "engagement in the sidebar."))
         allx = REG.list_engagements(include_archived=True)
-        st.dataframe(pd.DataFrame(allx).drop(columns=["db_file"]), width="stretch",
-                     hide_index=True)
+        edf = pd.DataFrame(allx).drop(columns=["db_file"])
+        st.dataframe(edf.assign(status=edf["status"].map(lambda s: tr(s, ENG_STATUS_ZH))),
+                     width="stretch", hide_index=True, column_config=col_labels(edf.columns))
         with st.form("new_eng"):
-            nm = st.text_input("New engagement name",
-                               placeholder="e.g. XYZ Group Ltd FY2026")
-            if st.form_submit_button("Create engagement", type="primary"):
+            nm = st.text_input(L("新审计项目名称", "New engagement name"),
+                               placeholder=L("例如：XYZ 集团有限公司 2026 年度",
+                                             "e.g. XYZ Group Ltd FY2026"))
+            if st.form_submit_button(L("创建审计项目", "Create engagement"), type="primary"):
                 try:
                     k = REG.create_engagement(nm, USER["username"])
-                    st.session_state["flash_admin"] = (
+                    st.session_state["flash_admin"] = L(
+                        f"已创建审计项目 {k}。请在侧边栏选择该项目，然后在“1 客户资料接收”导入数据。",
                         f"Created engagement {k}. Select it in the sidebar, then "
                         f"import data on '1 客户资料接收'.")
                     st.rerun()
@@ -1935,9 +2443,9 @@ elif page == "14":
         with st.form("ren_eng"):
             ec = st.columns([2, 3])
             names = {e["eng_key"]: e["name"] for e in allx}
-            k = ec[0].selectbox("Engagement", list(names), format_func=names.get)
-            new_name = ec[1].text_input("Rename to")
-            if st.form_submit_button("Rename"):
+            k = ec[0].selectbox(L("审计项目", "Engagement"), list(names), format_func=names.get)
+            new_name = ec[1].text_input(L("新名称", "Rename to"))
+            if st.form_submit_button(L("重命名", "Rename")):
                 try:
                     REG.rename_engagement(int(k), new_name, USER["username"])
                     st.rerun()
@@ -1945,51 +2453,60 @@ elif page == "14":
                     st.error(str(e))
         if CAN_ADMIN:
             ac = st.columns([2, 1, 1])
-            k2 = ac[0].selectbox("Archive / restore", list(names),
+            status_of = {e["eng_key"]: e["status"] for e in allx}
+            k2 = ac[0].selectbox(L("归档 / 恢复", "Archive / restore"), list(names),
                                  format_func=lambda x: f"{names[x]} "
-                                 f"({next(e['status'] for e in allx if e['eng_key'] == x)})")
-            if ac[1].button("Archive"):
+                                 f"({tr(status_of[x], ENG_STATUS_ZH)})")
+            if ac[1].button(L("归档", "Archive")):
                 if len([e for e in allx if e["status"] == "Active"]) <= 1:
-                    st.error("Keep at least one active engagement.")
+                    st.error(L("至少保留一个进行中的审计项目。",
+                               "Keep at least one active engagement."))
                 else:
                     REG.set_engagement_status(int(k2), "Archived", USER["username"])
                     st.rerun()
-            if ac[2].button("Restore"):
+            if ac[2].button(L("恢复", "Restore")):
                 REG.set_engagement_status(int(k2), "Active", USER["username"])
                 st.rerun()
         else:
-            st.caption("Archiving engagements needs the Admin role.")
+            st.caption(L("归档审计项目需要管理员角色。", "Archiving engagements needs the Admin role."))
 
     with tab_users:
-        st.dataframe(pd.DataFrame(REG.list_users()), width="stretch", hide_index=True)
-        st.caption("Preparer: run the workflow, record tests and adjustments, move "
-                   "alerts to Under review. Reviewer: + clear / escalate alerts, "
-                   "decide fuzzy matches, re-scope, edit assertion requirements. "
-                   "Admin: + users and archiving.")
+        udf = pd.DataFrame(REG.list_users())
+        st.dataframe(udf.assign(role=udf["role"].map(tr)) if len(udf) else udf,
+                     width="stretch", hide_index=True, column_config=col_labels(udf.columns))
+        st.caption(L("编制人：执行工作流程，记录测试和审计调整，将提示改为“复核中”。复核人：另可排除 / 升级提示、"
+                     "决定模糊匹配、重新确定范围、编辑认定要求。管理员：另可管理用户和归档审计项目。",
+                     "Preparer: run the workflow, record tests and adjustments, move "
+                     "alerts to Under review. Reviewer: + clear / escalate alerts, "
+                     "decide fuzzy matches, re-scope, edit assertion requirements. "
+                     "Admin: + users and archiving."))
         if not CAN_ADMIN:
-            st.info("User management needs the Admin role.")
+            st.info(L("用户管理需要管理员角色。", "User management needs the Admin role."))
         else:
             with st.form("new_user"):
                 uc = st.columns(4)
-                nu = uc[0].text_input("Username")
-                nd = uc[1].text_input("Display name")
-                nr = uc[2].selectbox("Role", ROLES)
-                npw = uc[3].text_input("Initial password", type="password")
-                if st.form_submit_button("Add user", type="primary"):
+                nu = uc[0].text_input(L("用户名", "Username"))
+                nd = uc[1].text_input(L("显示名称", "Display name"))
+                nr = uc[2].selectbox(L("角色", "Role"), ROLES, format_func=tr)
+                npw = uc[3].text_input(L("初始密码", "Initial password"), type="password")
+                if st.form_submit_button(L("添加用户", "Add user"), type="primary"):
                     try:
                         REG.create_user(nu, nd, nr, npw, by=USER["username"])
-                        st.session_state["flash_admin"] = f"User {nu} added."
+                        st.session_state["flash_admin"] = L(f"已添加用户 {nu}。",
+                                                            f"User {nu} added.")
                         st.rerun()
                     except ValueError as e:
                         st.error(str(e))
             users = [x["username"] for x in REG.list_users()]
             with st.form("edit_user"):
                 ec = st.columns(4)
-                who = ec[0].selectbox("User", users)
-                role = ec[1].selectbox("Set role", ["(no change)"] + ROLES)
-                act = ec[2].selectbox("Status", ["(no change)", "Active", "Inactive"])
-                rpw = ec[3].text_input("Reset password", type="password")
-                if st.form_submit_button("Apply"):
+                who = ec[0].selectbox(L("用户", "User"), users)
+                role = ec[1].selectbox(L("设置角色", "Set role"), ["(no change)"] + ROLES,
+                                       format_func=lambda r: tr(r, {**ZH, **USER_STATUS_ZH}))
+                act = ec[2].selectbox(L("状态", "Status"), ["(no change)", "Active", "Inactive"],
+                                      format_func=lambda s: tr(s, USER_STATUS_ZH))
+                rpw = ec[3].text_input(L("重置密码", "Reset password"), type="password")
+                if st.form_submit_button(L("应用", "Apply")):
                     try:
                         if role != "(no change)":
                             REG.set_role(who, role, USER["username"])
@@ -1997,93 +2514,114 @@ elif page == "14":
                             REG.set_active(who, act == "Active", USER["username"])
                         if rpw:
                             REG.reset_password(who, rpw, USER["username"])
-                        st.session_state["flash_admin"] = f"Updated {who}."
+                        st.session_state["flash_admin"] = L(f"已更新 {who}。",
+                                                            f"Updated {who}.")
                         st.rerun()
                     except ValueError as e:
                         st.error(str(e))
 
     with tab_ws:
-        st.markdown(f"**{WS.kind}** - {html.escape(WS.label)}")
-        st.caption(f"Folder: `{WS.home}`")
+        st.markdown(f"**{tr(WS.kind)}** - {html.escape(WS.label)}")
+        st.caption(L(f"文件夹：`{WS.home}`", f"Folder: `{WS.home}`"))
         if WS.team:
-            st.caption("Engagements in a team folder are checked out before they are "
-                       "edited: the person editing works on a local copy, everyone else "
-                       "sees a read-only copy, and Save / Check in writes the file back "
-                       "in one step so OneDrive never syncs a half-written database. "
-                       f"A check-out idle for {teamfolder.STALE_HOURS} hours can be "
-                       f"taken over.")
+            st.caption(L(f"团队文件夹中的审计项目须先签出再编辑：编辑者在本地副本上工作，其他人看到只读副本；"
+                         f"“保存 / 签入”一次性写回文件，OneDrive 不会同步写了一半的数据库。闲置超过 "
+                         f"{teamfolder.STALE_HOURS} 小时的签出可以被接管。",
+                         "Engagements in a team folder are checked out before they are "
+                         "edited: the person editing works on a local copy, everyone else "
+                         "sees a read-only copy, and Save / Check in writes the file back "
+                         "in one step so OneDrive never syncs a half-written database. "
+                         f"A check-out idle for {teamfolder.STALE_HOURS} hours can be "
+                         f"taken over."))
             locks = teamfolder.list_locks(WS.home)
-            st.subheader(f"Checked out ({len(locks)})")
+            st.subheader(L(f"已签出（{len(locks)}）", f"Checked out ({len(locks)})"))
             if locks:
                 lk_df = pd.DataFrame(locks)
                 lk_df["engagement"] = [_names.get(k, f"#{k}") for k in lk_df["eng_key"]]
-                lk_df["idle"] = ["stale" if teamfolder.is_stale(x) else "active"
-                                 for x in locks]
+                lk_df["idle"] = [L("闲置", "stale") if teamfolder.is_stale(x)
+                                 else L("活跃", "active") for x in locks]
                 st.dataframe(lk_df[["engagement", "display_name", "machine",
                                     "checked_out_at", "saved_at", "idle"]]
                              .fillna({"saved_at": "-"}),
                              hide_index=True, width="stretch",
-                             column_config={"display_name": "checked out by",
-                                            "checked_out_at": "since",
-                                            "saved_at": "last saved"})
+                             column_config={"engagement": L("审计项目", "engagement"),
+                                            "display_name": L("签出人", "checked out by"),
+                                            "machine": L("设备", "machine"),
+                                            "checked_out_at": L("签出时间", "since"),
+                                            "saved_at": L("最近保存", "last saved"),
+                                            "idle": L("状态", "idle")})
                 if CAN_ADMIN:
                     with st.form("release_lock"):
-                        rk = st.selectbox("Release a check-out", [x["eng_key"] for x in locks],
+                        rk = st.selectbox(L("释放签出", "Release a check-out"),
+                                          [x["eng_key"] for x in locks],
                                           format_func=lambda k: _names.get(k, f"#{k}"))
-                        why = st.text_input("Reason (logged)",
-                                            placeholder="e.g. Laptop lost; work since "
-                                                        "the last save is discarded")
-                        if st.form_submit_button("Release"):
+                        why = st.text_input(L("原因（留痕）", "Reason (logged)"),
+                                            placeholder=L("例如：笔记本电脑遗失；上次保存后的工作将被"
+                                                          "丢弃",
+                                                          "e.g. Laptop lost; work since "
+                                                          "the last save is discarded"))
+                        if st.form_submit_button(L("释放", "Release")):
                             if not why.strip():
-                                st.error("Give a reason.")
+                                st.error(L("请填写原因。", "Give a reason."))
                             else:
                                 teamfolder.release(WS.home, None, rk, USER["username"],
                                                    force=True)
                                 REG.log(USER["username"], "check-out released",
                                         f"{rk}: {why.strip()}")
-                                st.session_state["flash_admin"] = "Check-out released."
+                                st.session_state["flash_admin"] = L("已释放签出。",
+                                                                    "Check-out released.")
                                 st.rerun()
             else:
-                st.caption("Nothing is checked out.")
+                st.caption(L("没有已签出的审计项目。", "Nothing is checked out."))
             conflicts = teamfolder.conflict_copies(WS.home)
             if conflicts:
-                st.warning("Conflict copies in the team folder - open and compare them, "
-                           "then delete the one you do not need in OneDrive:  \n"
+                st.warning(L("团队文件夹中有冲突副本：请打开并比较，然后在 OneDrive 中删除不需要的"
+                             "副本：  \n",
+                             "Conflict copies in the team folder - open and compare them, "
+                             "then delete the one you do not need in OneDrive:  \n")
                            + "  \n".join(f"`{c}`" for c in conflicts))
         else:
-            st.caption("Engagements are stored only on this computer.")
+            st.caption(L("审计项目仅保存在本机。", "Engagements are stored only on this computer."))
             if WS.source == "env":
-                st.caption("The workspace is set by AUDITSCOPE_HOME.")
+                st.caption(L("工作区由 AUDITSCOPE_HOME 指定。",
+                             "The workspace is set by AUDITSCOPE_HOME."))
             elif CAN_ADMIN:
-                st.subheader("Move to a OneDrive team folder")
-                st.caption("Copies the users, roles and every engagement into a OneDrive "
-                           "folder and switches this computer to it; the local files stay "
-                           "as a backup. Then share the folder with your team in "
-                           "OneDrive - each teammate picks it under 'Change workspace' "
-                           "on the sign-in page.")
+                st.subheader(L("迁移到 OneDrive 团队文件夹", "Move to a OneDrive team folder"))
+                st.caption(L("将用户、角色及所有审计项目复制到 OneDrive 文件夹，并将本机切换到该文件夹；"
+                             "本机原文件保留作为备份。然后在 OneDrive 中将该文件夹共享给项目组，"
+                             "每位成员在登录页的“更换工作区”中选择它。",
+                             "Copies the users, roles and every engagement into a OneDrive "
+                             "folder and switches this computer to it; the local files stay "
+                             "as a backup. Then share the folder with your team in "
+                             "OneDrive - each teammate picks it under 'Change workspace' "
+                             "on the sign-in page."))
                 roots = workspace.onedrive_roots()
                 with st.form("publish"):
                     if roots:
                         pc = st.columns([3, 2])
                         root = pc[0].selectbox(
-                            "OneDrive account", [r["path"] for r in roots],
+                            L("OneDrive 账户", "OneDrive account"), [r["path"] for r in roots],
                             format_func=lambda p: next(r["label"] for r in roots
                                                        if r["path"] == p))
-                        name = pc[1].text_input("Folder",
+                        name = pc[1].text_input(L("文件夹", "Folder"),
                                                 value=workspace.DEFAULT_TEAM_FOLDER)
                         dst = os.path.join(root, name.strip()
                                            or workspace.DEFAULT_TEAM_FOLDER)
                     else:
-                        dst = st.text_input("Synced folder",
-                                            placeholder="Path to a OneDrive folder")
-                    go_pub = st.form_submit_button("Publish to OneDrive", type="primary")
+                        dst = st.text_input(L("已同步的文件夹", "Synced folder"),
+                                            placeholder=L("OneDrive 文件夹路径",
+                                                          "Path to a OneDrive folder"))
+                    go_pub = st.form_submit_button(L("发布到 OneDrive", "Publish to OneDrive"),
+                                                   type="primary")
                 if go_pub:
                     try:
                         if not dst.strip():
-                            raise ValueError("Choose a folder")
+                            raise ValueError(L("请选择文件夹", "Choose a folder"))
                         n_pub = workspace.publish(WS.home, dst.strip(), USER["username"])
                         workspace.save(dst.strip(), team=True)
-                        st.session_state["flash_admin"] = (
+                        st.session_state["flash_admin"] = L(
+                            f"已将 {n_pub} 个审计项目发布到 {workspace.describe(dst.strip())}。"
+                            f"本机现已使用该团队文件夹；请在 OneDrive 中将其共享给项目组。",
                             f"Published {n_pub} engagement(s) to "
                             f"{workspace.describe(dst.strip())}. This computer now uses "
                             f"the team folder; share it with your team in OneDrive.")
@@ -2092,4 +2630,6 @@ elif page == "14":
                         st.error(str(e))
 
     with tab_log:
-        st.dataframe(pd.DataFrame(REG.access_log()), width="stretch", hide_index=True)
+        lg = pd.DataFrame(REG.access_log())
+        st.dataframe(lg, width="stretch", hide_index=True,
+                     column_config=col_labels(lg.columns))

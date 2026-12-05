@@ -179,7 +179,8 @@ def test_save_without_rescope_flags_the_scope(tmp_path):
     item = next(i for i in dash["open_items"] if i["area"] == "Scoping")
     assert item == {"priority": MEDIUM, "area": "Scoping", "page": "7",
                     "item": "Scope ran under materiality v2; v3 is now active "
-                            "- re-run scoping"}
+                            "- re-run scoping",
+                    "item_zh": "审计范围基于重要性 v2，现已启用 v3，请重新确定审计范围"}
     feed = [e for e in dash["activity"] if e["what"].startswith("Materiality v3")]
     assert feed and feed[0]["who"] == "R. Wang"
 

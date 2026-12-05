@@ -4,10 +4,12 @@
 
 `Python` · `Pandas` · `scikit-learn` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
-> **中文说明** - AuditScope V4.0 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
+> **中文说明** - AuditScope V4.1 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
 > 金蝶、NC、SAP 等财务软件导出的科目余额表（多行中文表头、万元、借贷方向、多级科目），完成标准化、
 > 14 项勾稽检查、中国会计科目映射、财务报表项目映射、集团架构（法律实体与审计组成部分分离）、
-> 抵销前汇总和数据版本管理，并接入重要性、集团审计范围、抽样、异常分析与证据复用。界面默认中文。
+> 外币报表折算、抵销前汇总和数据版本管理；在此基础上完成跨资料勾稽、初步分析程序、重大错报风险评估、
+> 按现行第1401号确定重要组成部分及工作类型、客户资料清单、序时账导入及与余额表勾稽、抽样总体定义、
+> 会计分录测试和审计错报管理，并接入重要性、抽样、异常分析与证据复用。界面默认中文。
 > 使用指南：[`docs/USER_GUIDE_CN.md`](docs/USER_GUIDE_CN.md) · 业务规则：
 > [`docs/AUDIT_RULES_CN.md`](docs/AUDIT_RULES_CN.md) · 审查结果与准则对应：
 > [`docs/CN_REFACTOR_REVIEW.md`](docs/CN_REFACTOR_REVIEW.md)
@@ -48,7 +50,16 @@ feeds the existing materiality and scoping engines. On top of that it:
 9. opens on an **engagement dashboard**: where every workflow stage stands,
    a prioritised **open-items list** that links to the page that resolves each
    item, coverage and review charts, **misstatements against materiality**,
-   and a portfolio view across all engagements.
+   and a portfolio view across all engagements,
+10. (**V4.1**) carries the planning and fieldwork of a PRC group audit:
+    cross-document checks, **CAS 19 translation**, **preliminary analytics**,
+    a **risk register** with the CSA 1141 presumptions, **CSA 1401 significant
+    components** judged on financial significance and significant risk
+    separately, a **PBC request list**, the client's **journal** imported and
+    reconciled to the trial balance, **populations reconciled before
+    sampling**, **journal-entry testing** by voucher, and **misstatements**
+    evaluated under CSA 1251 with an adjusted trial balance beside the
+    client's.
 
 > The core idea: **not just finding anomalous transactions, but systematising the
 > audit workflow** - every scope, sample, reuse and alert decision carries a reason.
@@ -96,7 +107,7 @@ python pipeline.py --export auditscope_wp.xlsx
 The app opens on the dashboard; open any module directly with `?page=ID`,
 e.g. `http://localhost:8501/?page=2` or `?page=10.2`.
 
-Run the tests (246):
+Run the tests (287):
 
 ```bash
 python -m pytest -q
@@ -106,23 +117,26 @@ python -m pytest -q
 
 ## What each module does
 
-The sidebar follows the PRC group-audit workflow. Modules 4, 6, 8 and 12 are
-planned (P1) and only listed, not shown as empty pages.
+The sidebar follows the PRC group-audit workflow (modules 0-14).
 
 | Module | What you see |
 |---|---|
+| **0 项目概览 Dashboard** | (V4.1) planning and fieldwork metrics (scope decisions, risks to assess, analytics to follow up, requests outstanding, journal flags open, uncorrected misstatements) and their open items; overall progress; each workflow stage as Done / In progress / Not started / Needs attention; **open items** ranked High / Medium / Low with a button to the page that resolves each; scope and testing coverage, red-flag review by type and misstatements vs SAD / TE / PM; recent activity; **all engagements** at a glance |
 | **1 客户资料接收 Client Data Intake** (V4.0) | Engagement profile (no CSV needed; applicable standards for the entity type and period); files received with SHA-256 and a missing-document list; group structure (entities, ownership, the client's and the auditor's view of consolidation scope, no 50% rule) and audit components; trial-balance import: header and 20 fields recognised with confidence, manual field mapping, unit / direction / period / entity settings, preview, confirm as a new data version |
-| **2 数据校验及科目映射 Data Validation & Mapping** (V4.0) | TB-01..TB-14 matrix (Passed / Failed / Warning / Not Applicable / Insufficient Data) with expected, actual, difference and source row, and follow-ups; account mapping suggestions (history, code + name, peer company, synonym, fuzzy) confirmed by the auditor with a reason; balance sheet and income statement lines with reclassifications; version diff and impact |
-| **3 集团财务数据 Group Financial Data** (V4.0) | Pre-elimination aggregate by legal entity, component or segment, clearly not a consolidation; untranslated foreign-currency and missing entities flagged; writes the scoping inputs for module 7 |
-| **0 项目概览 Dashboard** | Overall progress; each workflow stage as Done / In progress / Not started / Needs attention; **open items** ranked High / Medium / Low with a button to the page that resolves each; scope and testing coverage, red-flag review by type and misstatements vs SAD / TE / PM; recent activity; **all engagements** at a glance |
-| **9 明细数据接收 Detailed Data Intake** | V3 CSV templates (transactions, evidence) or the V3 sample group "ABC Holdings FY2026"; importing the client's own journal is P1 |
+| **2 数据校验及科目映射 Data Validation & Mapping** (V4.0) | TB-01..TB-14 matrix (Passed / Failed / Warning / Not Applicable / Insufficient Data) with expected, actual, difference and source row, and follow-ups; account mapping suggestions (history, code + name, peer company, synonym, fuzzy) confirmed by the auditor with a reason; balance sheet and income statement lines with reclassifications; version diff and impact; (V4.1) **cross-document checks** X-01 statements vs mapped TB, X-03 account schedules, X-04 intercompany pairs, X-05 translation, X-06 TBs vs structure, with follow-ups |
+| **3 集团财务数据 Group Financial Data** (V4.0) | Pre-elimination aggregate by legal entity, component or segment, clearly not a consolidation; missing entities flagged; (V4.1) **CAS 19 translation** of foreign operations with the rates and their source entered by the auditor (closing / historical / average, difference to OCI); writes the scoping inputs for module 7 |
+| **4 初步分析程序 Preliminary Analytical Review** (V4.1) | Group (pre-elimination) and company comparisons with the prior-year TB or opening balances, ratios, structure, unusual relationships, balances on the unusual side, new / disappeared accounts; what cannot be computed and why; follow-up per finding linked to a risk; thresholds are example parameters |
 | **5 重要性水平 Materiality** | Candidate benchmarks from the mapped trial balances (group pre-elimination and each entity, with source); percentages labelled as example parameters, not CSA 1221 requirements; PM = benchmark x % x adjustment; TE and SAD as % of PM; every revision kept as a version, one active; **preview a revision's impact** before saving; **compare any two versions** (inputs, PM drivers, account scope and samples); version history chart; switch the active version (Reviewer, reason logged) |
-| **7 集团审计范围 Group Scoping** | Component scope (Full / Specific / Analytical review) from contribution and risk; account scope (Target + NSS / Target / NSS / Specific / None) from TE, SAD, risk and account type; **audit adjustments and re-scope**; scoping-run history with the materiality version each run used |
-| **10.1 审计抽样 Sampling** | Target items (>= TE, round amounts, period-end postings, **red-flag score >= threshold**) + seeded NSS **or MUS** from the remainder; MUS evaluation (UML vs TE); **sampling history** with run-to-run comparison |
-| **11 审计证据及复用 Evidence & Reuse** | Reusable / Partially reusable / Not reusable per sample, the assertions still to perform, a test-recording form, editable assertion requirements, and estimated time saved |
-| **10.2 异常交易提示 Red-Flag Alerts** | 8 rules with score, severity, description and recommended action; configurable thresholds; **ML anomaly ranking** with reasons and a rules-vs-model comparison; **review workflow** (Open / Under review / Cleared / Escalated, rationale required, logged); red flag -> target sample linkage |
+| **6 重大错报风险评估 Risk Assessment** (V4.1) | Understanding of the entity (8 topics, group and each company); prompts the auditor turns into risks or dismisses with a reason; risk register (FS / assertion level, assertions, inherent and control risk, significant and fraud risks, response); CSA 1141 presumptions (override cannot be closed; rebuttal needs reasons) |
+| **7 集团审计范围 Group Scoping** | (V4.1) **CSA 1401 significant components**: shares and a pointer at an example %, significant risks from the register, financial significance and significant risk judged separately with a rationale, type of work, component materiality (below group PM), versioned decisions with change reasons, coverage as an indicator, component auditors; below it the V3 line-level testing scope (15% / 5% labelled as example parameters), **audit adjustments and re-scope**, scoping-run history |
+| **8 客户资料清单 Client Request List** (V4.1) | Suggested requests, each with its reason (missing documents, failed checks, large lines in detailed scope, risks); manual items by cycle; status and follow-up log, overdue, linked files; Chinese or bilingual Excel |
+| **9 明细数据接收 Detailed Data Intake** | (V4.1) the client's own **journal** (序时账): fields recognised, date and voucher number carried down a voucher, file rows kept, versions for the period and the subsequent period; J-01..J-07 and **reconciliation to TB movements (X-02)** by first-level account; the V3 CSV templates in an expander |
+| **10.1 审计抽样 Sampling** | (V4.1) **population definition** from the journal (line, side, sampling unit, exclusions recorded) **reconciled to the TB before sampling**; specific items (not sampling) + seeded NSS **or MUS** from the remainder, each sample labelled with its selection kind; MUS evaluation (UML vs TE); **sampling history** with run-to-run comparison |
+| **10.2 异常交易提示 Unusual Transactions** | (V4.1) **journal-entry testing** JE-01..JE-13 by voucher (period-end, reversed after year end, weekend, round, no reviewer, preparer = reviewer, unusual revenue counterpart, splits, intercompany, duplicates...), rules lacking fields shown as not run, reviewed outcomes kept across re-runs; V3: 8 rules with score, severity, description and recommended action; configurable thresholds; **ML anomaly ranking** with reasons and a rules-vs-model comparison; **review workflow** (Open / Under review / Cleared / Escalated, rationale required, logged); red flag -> target sample linkage |
 | **10.3 模糊匹配 Fuzzy Matching** | Candidate pairs of differently-keyed postings that are probably the same transaction, with score and reasons; confirm or reject; confirmed links feed evidence reuse |
-| **13 审计底稿及导出 Working Papers & Export** | Key figures and the **Excel working paper** download (V4.0 adds data versions, TB checks, mappings and the pre-elimination aggregate) |
+| **11 审计证据及复用 Evidence & Reuse** | Reusable / Partially reusable / Not reusable per sample, the assertions still to perform, a test-recording form, editable assertion requirements, and estimated time saved |
+| **12 审计错报管理 Misstatements** (V4.1) | Factual / judgemental / projected; AJE / RJE / disclosure; effects on PBT, assets, liabilities; uncorrected evaluated individually and in aggregate (net and gross), disclosure items separately, qualitative flags; review by someone other than the preparer; **adjusted trial balance** beside the unchanged client TB |
+| **13 审计底稿及导出 Working Papers & Export** | Key figures and the **Excel working paper** download (V4.0 adds data versions, TB checks, mappings and the pre-elimination aggregate; V4.1 adds 16 draft sheets: cross checks, analytics, risks, scope, component materiality, PBC, journals, populations, JE testing, AJE / RJE, SUM, adjusted TB, open items) |
 | **14 系统管理 Administration** | Create, rename and archive engagements; add users, set roles, deactivate, reset passwords; access log; **standards registry** (CSA / CAS versions, effective dates by entity type, status, source, and each rule's basis and tests) |
 
 ### Screenshots
@@ -426,10 +440,13 @@ processing is local. See [`docs/DESIGN_DOC.md`](docs/DESIGN_DOC.md) §5a.
 AuditScope/
 ├── app.py                    # Streamlit front end (sign-in + 14 modules, zh / en)
 ├── pages_cn.py               # modules 1-3, benchmark picker, standards registry (V4)
+├── pages_p1.py               # modules 4, 6, 8, 12 + P1 sections of 2, 3, 7, 9, 10.1, 10.2 (V4.1)
 ├── intake.py                 # client data intake service (V4)
+├── planning.py               # FX, cross checks, analytics, risks, CSA 1401 scope, PBC (V4.1)
+├── fieldwork.py              # journals, JE testing, populations, misstatements (V4.1)
 ├── standards.py              # standards registry loader (V4)
 ├── demo_cn.py                # 华辰科技集团 demo client files + expected results (V4)
-├── ingest/                   # reader / header / amounts / trial_balance (V4)
+├── ingest/                   # reader / header / amounts / trial_balance (V4), journal (V4.1)
 ├── registry.py               # users, roles, engagements, access log
 ├── workspace.py              # where the data lives; OneDrive detection, publish
 ├── teamfolder.py             # check-out / check-in for a shared OneDrive folder
@@ -457,10 +474,18 @@ AuditScope/
 │   ├── coa_mapping.py        #   V4: client account -> CAS reference account
 │   ├── fs_mapping.py         #   V4: statement lines, reclassifications
 │   ├── group_structure.py    #   V4: entities, components, pre-elimination aggregate
-│   └── tb_versions.py        #   V4: version differences
-├── tests/                    # 246 unit + end-to-end tests (fixtures/: V3.11 DB dump)
+│   ├── tb_versions.py        #   V4: version differences
+│   ├── fx.py                 #   V4.1: CAS 19 translation
+│   ├── cross_checks.py       #   V4.1: X-01, X-03, X-04
+│   ├── journal_checks.py     #   V4.1: J-01..J-07, X-02, JE-01..JE-13
+│   ├── analytics.py          #   V4.1: preliminary analytics
+│   ├── risk.py               #   V4.1: prompts, CSA 1141 presumptions
+│   ├── group_scoping.py      #   V4.1: CSA 1401 significant components, work types
+│   ├── pbc.py                #   V4.1: request suggestions
+│   └── misstatements.py      #   V4.1: effects, evaluation, adjusted TB
+├── tests/                    # 287 unit + end-to-end tests (fixtures/: V3.11 and V4.0 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
-├── data/demo_cn/             # 12 generated 华辰科技集团 client files (V4)
+├── data/demo_cn/             # 13 generated 华辰科技集团 client files incl. a journal (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
 ├── data/standards/           # cn_standards.json - standards registry and rules
 ├── docs/
@@ -480,9 +505,9 @@ AuditScope/
 
 From V4.0 the normal input is the client's own files, received on module 1:
 trial balances (xlsx / xls / csv, any of the common PRC export layouts), the
-group structure list, financial statements and account schedules. The V3 CSV
-templates below remain for transaction detail (module 9), as an internal
-format and as development test data.
+group structure list, financial statements and account schedules; from V4.1
+also the journal (序时账) on module 9. The V3 CSV templates below remain as an
+internal format and as development test data.
 
 | File | Required | Key columns |
 |---|---|---|
@@ -505,15 +530,17 @@ V1 (MVP), V2 (red-flag analytics), V3.1-V3.11 (alert review, working-paper
 export, fuzzy matching, sampling history, re-scope after adjustments, MUS,
 sign-in and multi-engagement, ML anomaly detection, engagement dashboard,
 materiality version comparison, redesigned sign-in and OneDrive team folders)
-and **V4.0 / P0** (PRC client data intake, checks, CAS mapping, statement
-lines, group structure, data versions, standards registry) are delivered.
+**V4.0 / P0** (PRC client data intake, checks, CAS mapping, statement
+lines, group structure, data versions, standards registry) and **V4.1 / P1**
+(cross-document checks, FX translation, preliminary analytics, risk
+assessment, CSA 1401 scope, PBC requests, journal import and X-02,
+populations, journal-entry testing, misstatements, Chinese V3 pages and
+sign-in) are delivered.
 
-**Not built yet (P1):** preliminary analytics (4), risk assessment (6),
-scoping rebuilt on CSA 1401 significant components (7), PBC requests (8),
-journal import and reconciliation (9), misstatement management (12),
-foreign-currency translation, cross-document checks, Chinese text in the
-bodies of the V3 pages. **P2:** cross-file matching, evidence model,
-eliminations, reviewer workflow, the 2026 CAS 30 formats.
+**Not built yet (P2):** parsing the consolidation workpaper (X-07),
+eliminations, prior-year P&L from last year's statements, aging and cash-flow
+analytics, group instruction letters, cross-file matching, evidence model,
+reviewer workflow, the 2026 CAS 30 formats.
 See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
 [`docs/TIMELINE.md`](docs/TIMELINE.md).
 

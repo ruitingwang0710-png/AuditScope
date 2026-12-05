@@ -73,7 +73,8 @@
     "VER-01",
     "VER-02",
     "WF-02",
-    "WP-01"
+    "WP-01",
+    "WP-02"
    ]
   },
   {
@@ -91,7 +92,9 @@
    "verified": true,
    "rules": [
     "RF-01",
-    "ML-01"
+    "ML-01",
+    "RISK-02",
+    "JET-01"
    ]
   },
   {
@@ -109,7 +112,8 @@
    "verified": true,
    "rules": [
     "ENG-01",
-    "INT-01"
+    "INT-01",
+    "PBC-01"
    ]
   },
   {
@@ -126,7 +130,11 @@
    "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
    "verified": true,
    "rules": [
-    "SCOPE-02"
+    "SCOPE-02",
+    "ANA-01",
+    "ANA-02",
+    "RISK-01",
+    "RISK-03"
    ]
   },
   {
@@ -163,7 +171,9 @@
    "verified": true,
    "rules": [
     "SCOPE-02",
-    "SAMP-01"
+    "SAMP-01",
+    "RISK-01",
+    "POP-01"
    ]
   },
   {
@@ -180,7 +190,8 @@
    "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
    "verified": true,
    "rules": [
-    "MIS-01"
+    "MIS-01",
+    "MIS-02"
    ]
   },
   {
@@ -199,7 +210,10 @@
    "rules": [
     "TB-CHK",
     "EVR-01",
-    "INT-01"
+    "INT-01",
+    "XCHK-01",
+    "JNL-01",
+    "POP-01"
    ]
   },
   {
@@ -230,7 +244,9 @@
    "status": "Effective",
    "source": "https://www.cicpa.org.cn/ztzl1/Professional_standards/xxzztx/zyzz/sjzz/",
    "verified": true,
-   "rules": []
+   "rules": [
+    "PBC-01"
+   ]
   },
   {
    "id": "CSA-1313",
@@ -245,7 +261,10 @@
    "status": "Effective",
    "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
    "verified": true,
-   "rules": []
+   "rules": [
+    "ANA-01",
+    "ANA-02"
+   ]
   },
   {
    "id": "CSA-1314",
@@ -262,7 +281,9 @@
    "verified": true,
    "rules": [
     "SAMP-01",
-    "SAMP-02"
+    "SAMP-02",
+    "POP-01",
+    "SAMP-03"
    ]
   },
   {
@@ -293,7 +314,10 @@
    "status": "Effective",
    "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
    "verified": true,
-   "rules": []
+   "rules": [
+    "RISK-01",
+    "JET-01"
+   ]
   },
   {
    "id": "CSA-1324",
@@ -308,7 +332,9 @@
    "status": "Effective",
    "source": "http://www.mof.gov.cn/gkml/caizhengwengao/wg2023/wg202301/202304/t20230424_3880750.htm",
    "verified": true,
-   "rules": []
+   "rules": [
+    "RISK-01"
+   ]
   },
   {
    "id": "CSA-1331",
@@ -380,7 +406,11 @@
    "rules": [
     "GRP-01",
     "GRP-02",
-    "SCOPE-01"
+    "SCOPE-01",
+    "SCOPE-03",
+    "SCOPE-04",
+    "XCHK-01",
+    "MIS-02"
    ]
   },
   {
@@ -595,7 +625,8 @@
    "source": "https://www.mof.gov.cn/",
    "verified": true,
    "rules": [
-    "GRP-03"
+    "GRP-03",
+    "FX-01"
    ]
   },
   {
@@ -736,7 +767,9 @@
    "rules": [
     "GRP-01",
     "GRP-02",
-    "GRP-03"
+    "GRP-03",
+    "FX-01",
+    "XCHK-01"
    ]
   },
   {
@@ -752,7 +785,9 @@
    "status": "Effective",
    "source": "https://kjs.mof.gov.cn/",
    "verified": false,
-   "rules": []
+   "rules": [
+    "XCHK-01"
+   ]
   }
  ],
  "rules": [
@@ -906,9 +941,10 @@
    "module": "3 集团财务数据",
    "kind": "数据检查",
    "basis": "实务做法",
-   "description": "记账本位币非人民币且未提供折算数据时，汇总结果标识为不完整",
+   "description": "记账本位币非人民币且尚未录入汇率时，不计入汇总并标识为不完整；录入汇率后按 FX-01 折算",
    "tests": [
-    "tests/test_group_structure.py::test_foreign_currency_entity_is_flagged"
+    "tests/test_group_structure.py::test_foreign_currency_entity_is_flagged",
+    "tests/test_demo_cn.py::test_foreign_entity_without_rates_is_flagged_not_summed"
    ]
   },
   {
@@ -946,11 +982,11 @@
   },
   {
    "id": "SCOPE-01",
-   "name": "组成部分范围建议（现有引擎，待按第1401号重构）",
+   "name": "报表项目测试范围建议（V3 引擎）",
    "module": "7 集团审计范围",
    "kind": "建议",
    "basis": "示例参数（事务所政策）",
-   "description": "现有阈值 15%/5% 为示例参数，不是第1401号的规定；P1 将改为重要组成部分（财务重大性/特别风险）两个维度",
+   "description": "现有阈值 15%/5% 为示例参数，不是第1401号的规定；保留为报表项目层面的测试范围建议供抽样使用，重要组成部分按 SCOPE-03 判断",
    "tests": [
     "tests/test_component_scoping.py"
    ]
@@ -1027,7 +1063,7 @@
    "module": "7 / 0",
    "kind": "记录 + 计算",
    "basis": "准则要求的系统支持",
-   "description": "审计调整单独保存，不覆盖客户原始余额；P1 扩展为完整错报管理",
+   "description": "V3 审计调整单独保存，不覆盖客户原始余额，用于重新确定范围；错报累积和评价见 MIS-02",
    "tests": [
     "tests/test_rescope.py"
    ]
@@ -1041,6 +1077,207 @@
    "description": "Excel 底稿含签字栏；不自动生成审计结论",
    "tests": [
     "tests/test_workpaper.py"
+   ]
+  },
+  {
+   "id": "FX-01",
+   "name": "外币报表折算",
+   "module": "3 集团财务数据",
+   "kind": "计算",
+   "basis": "准则要求的系统支持",
+   "description": "资产负债按期末汇率、所有者权益（未分配利润除外）按历史汇率、收入费用按平均汇率折算，差额列示于其他综合收益；汇率由审计人员录入并注明来源",
+   "tests": [
+    "tests/test_p1_engines.py::test_translation_rates_and_oci_difference",
+    "tests/test_p1_engines.py::test_translation_without_opening_re_is_flagged",
+    "tests/test_p1_demo.py::test_translation_follows_cas19",
+    "tests/test_p1_demo.py::test_fx_rates_need_a_source"
+   ]
+  },
+  {
+   "id": "XCHK-01",
+   "name": "跨资料勾稽（X-01 – X-07）",
+   "module": "2 数据校验及科目映射",
+   "kind": "数据检查",
+   "basis": "实务做法",
+   "description": "客户报表、科目组成明细、集团内部往来、外币折算与余额表及集团架构核对；差异作为向客户询问的事项并记录跟进，不作为结论",
+   "tests": [
+    "tests/test_p1_demo.py::test_cross_document_checks_find_the_planted_differences",
+    "tests/test_p1_demo.py::test_cross_check_followup_is_kept"
+   ]
+  },
+  {
+   "id": "JNL-01",
+   "name": "序时账导入及检查（J-01 – J-07）",
+   "module": "9 明细数据接收",
+   "kind": "数据检查",
+   "basis": "实务做法",
+   "description": "按凭证延续日期及凭证号、保留原始行号；凭证借贷平衡、编号连续、重复、期间、必需字段；与余额表发生额勾稽（X-02）",
+   "tests": [
+    "tests/test_p1_demo.py::test_journal_versions_and_line_provenance",
+    "tests/test_p1_demo.py::test_missing_voucher_gap_and_x02_difference",
+    "tests/test_p1_demo.py::test_reconciliation_rows_by_first_level_account",
+    "tests/test_p1_engines.py::test_voucher_balance_and_duplicates_are_voucher_level",
+    "tests/test_p1_engines.py::test_reconcile_to_tb_by_first_level_account"
+   ]
+  },
+  {
+   "id": "ANA-01",
+   "name": "初步分析程序",
+   "module": "4 初步分析程序",
+   "kind": "分析",
+   "basis": "准则要求的系统支持",
+   "description": "作为风险评估程序比较本期与上期或期初、计算比率、识别异常关系；不形成预期值，不构成实质性分析程序；缺少比较数据时说明而不计算",
+   "tests": [
+    "tests/test_p1_demo.py::test_analytics_compare_with_prior_and_say_what_is_missing",
+    "tests/test_p1_engines.py::test_pct_change_without_a_base"
+   ]
+  },
+  {
+   "id": "ANA-02",
+   "name": "初步分析阈值",
+   "module": "4 初步分析程序",
+   "kind": "参数",
+   "basis": "示例参数（事务所政策）",
+   "description": "变动比例 20%、比率变动 5 个百分点、应收增长超过收入 20 个百分点等阈值为示例参数，可按项目修改",
+   "tests": [
+    "tests/test_p1_demo.py::test_analytics_compare_with_prior_and_say_what_is_missing"
+   ]
+  },
+  {
+   "id": "RISK-01",
+   "name": "风险登记表及识别提示",
+   "module": "6 重大错报风险评估",
+   "kind": "记录 + 提示",
+   "basis": "准则要求的系统支持",
+   "description": "记录财务报表层次及认定层次风险、相关认定、固有风险和控制风险、特别风险及理由、应对；系统提示只供识别，由审计人员转为风险或记录不作为风险的理由",
+   "tests": [
+    "tests/test_p1_demo.py::test_prompt_to_risk_and_dismissal"
+   ]
+  },
+  {
+   "id": "RISK-02",
+   "name": "第1141号舞弊风险假定",
+   "module": "6 重大错报风险评估",
+   "kind": "检查",
+   "basis": "准则要求的系统支持",
+   "description": "管理层凌驾于控制之上的风险每项业务均需记录且不能关闭；收入确认舞弊风险假定如不适用须记录判断依据",
+   "tests": [
+    "tests/test_p1_demo.py::test_csa1141_presumptions_are_recorded_and_override_cannot_be_closed",
+    "tests/test_p1_demo.py::test_rebutting_revenue_presumption_needs_reasons",
+    "tests/test_p1_engines.py::test_presumptions"
+   ]
+  },
+  {
+   "id": "RISK-03",
+   "name": "风险识别提示阈值",
+   "module": "6 重大错报风险评估",
+   "kind": "参数",
+   "basis": "示例参数（事务所政策）",
+   "description": "收入增长 20%、毛利率变动 5 个百分点、占资产总额 10% 等提示阈值为示例参数",
+   "tests": [
+    "tests/test_p1_demo.py::test_prompt_to_risk_and_dismissal"
+   ]
+  },
+  {
+   "id": "SCOPE-03",
+   "name": "重要组成部分及工作类型（现行第1401号）",
+   "module": "7 集团审计范围",
+   "kind": "记录 + 检查",
+   "basis": "准则要求的系统支持",
+   "description": "财务重大性与特别风险分别判断并记录理由；集团项目组选择工作类型；组成部分重要性低于集团整体重要性；修改需记录依据并保留历史版本",
+   "tests": [
+    "tests/test_p1_demo.py::test_scope_decision_rules_and_versions",
+    "tests/test_p1_engines.py::test_significance_is_two_separate_judgements",
+    "tests/test_p1_engines.py::test_decision_validation"
+   ]
+  },
+  {
+   "id": "SCOPE-04",
+   "name": "财务重大性提示比例",
+   "module": "7 集团审计范围",
+   "kind": "参数",
+   "basis": "示例参数（事务所政策）",
+   "description": "单个组成部分收入、资产或利润总额占集团 15% 时提示可能具有财务重大性；比例为示例参数，判断由集团项目组作出",
+   "tests": [
+    "tests/test_p1_engines.py::test_pointer_is_an_example_parameter"
+   ]
+  },
+  {
+   "id": "PBC-01",
+   "name": "客户资料清单",
+   "module": "8 客户资料清单",
+   "kind": "建议 + 记录",
+   "basis": "实务做法",
+   "description": "根据缺失资料、未通过的检查、报表项目、实际执行的重要性、风险和审计范围建议资料需求并注明原因；状态与跟进记录按时间追加",
+   "tests": [
+    "tests/test_p1_demo.py::test_pbc_suggestions_have_reasons_and_requests_keep_a_log"
+   ]
+  },
+  {
+   "id": "POP-01",
+   "name": "抽样总体定义及完整性",
+   "module": "10.1 审计抽样",
+   "kind": "检查",
+   "basis": "准则要求的系统支持",
+   "description": "按审计目标定义总体及抽样单位，排除项目单独记录，抽样前将总体与余额表发生额核对",
+   "tests": [
+    "tests/test_p1_demo.py::test_population_is_reconciled_before_sampling",
+    "tests/test_p1_demo.py::test_population_needs_scoping_data_to_mark_for_testing"
+   ]
+  },
+  {
+   "id": "SAMP-03",
+   "name": "选样方式区分",
+   "module": "10.1 审计抽样",
+   "kind": "记录",
+   "basis": "准则要求的系统支持",
+   "description": "选取特定项目逐项测试，不属于审计抽样，不推断总体；剩余部分为非统计抽样或统计抽样（货币单元抽样）",
+   "tests": [
+    "tests/test_p1_engines.py::test_specific_items_are_not_sampling",
+    "tests/test_p1_demo.py::test_population_is_reconciled_before_sampling"
+   ]
+  },
+  {
+   "id": "JET-01",
+   "name": "会计分录测试（JE-01 – JE-13）",
+   "module": "10.2 异常交易提示",
+   "kind": "提示",
+   "basis": "实务做法",
+   "description": "以凭证为单位识别期末大额、期后冲回、非工作日、整数金额、缺少审核、制单审核同人、收入异常对方科目、拆分、集团往来、重复等分录；缺少字段的规则显示未运行；提示需审计人员处理并记录说明",
+   "tests": [
+    "tests/test_p1_demo.py::test_planted_journal_entries_are_flagged",
+    "tests/test_p1_demo.py::test_je_review_needs_a_note_and_survives_a_rerun",
+    "tests/test_p1_engines.py::test_je_rules_one_flag_per_voucher_and_missing_fields_not_run",
+    "tests/test_p1_engines.py::test_reversal_after_period_end_and_unusual_revenue_counterpart",
+    "tests/test_p1_engines.py::test_intercompany_entries_are_one_prompt_per_company_and_account"
+   ]
+  },
+  {
+   "id": "MIS-02",
+   "name": "审计错报累积和评价",
+   "module": "12 审计错报管理",
+   "kind": "记录 + 计算",
+   "basis": "准则要求的系统支持",
+   "description": "区分事实、判断、推断错报及调整、重分类、列报披露错报；未更正错报单项及汇总评价，正负抵销与绝对值分别列示，列报披露错报单独评价；编制人不能复核；调整后余额表不修改客户原始数据",
+   "tests": [
+    "tests/test_p1_demo.py::test_misstatement_summary_and_adjusted_tb",
+    "tests/test_p1_demo.py::test_reviewer_cannot_review_own_misstatement",
+    "tests/test_p1_demo.py::test_unbalanced_adjusting_entry_is_rejected",
+    "tests/test_p1_engines.py::test_effects_and_net_vs_gross",
+    "tests/test_p1_engines.py::test_disclosure_items_are_evaluated_separately",
+    "tests/test_p1_engines.py::test_entry_validation",
+    "tests/test_p1_engines.py::test_adjusted_tb_rolls_up_and_keeps_client_balance"
+   ]
+  },
+  {
+   "id": "WP-02",
+   "name": "计划及执行阶段底稿",
+   "module": "13 审计底稿及导出",
+   "kind": "导出",
+   "basis": "准则要求的系统支持",
+   "description": "跨资料勾稽、初步分析、风险评估、集团审计范围、组成部分重要性、资料清单、序时账、抽样总体、分录测试、调整分录、错报汇总、调整后余额表、未结事项工作表，复核前标注为草稿",
+   "tests": [
+    "tests/test_p1_demo.py::test_dashboard_status_and_workpaper_sheets"
    ]
   }
  ],

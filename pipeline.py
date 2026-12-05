@@ -344,9 +344,11 @@ def run_sampling(c, eid: int, te: float, nss_sample_size: int = 5,
                                 red_flag_scores=rf_scores, plans_out=acct_plans):
             s["entity_id"] = int(a["entity_id"])
             s["account_code"] = a["account_code"]
-            s.setdefault("book_amount", next(
-                (abs(float(t["amount"])) for t in pop
-                 if t["transaction_hash"] == s["transaction_hash"]), None))
+            src = next((t for t in pop if t["transaction_hash"] == s["transaction_hash"]),
+                       None)
+            s.setdefault("book_amount", abs(float(src["amount"])) if src else None)
+            pid = (src or {}).get("population_id")
+            s["population_id"] = int(pid) if pid is not None and pid == pid else None
             all_samples.append(s)
         for p in acct_plans:
             plans.append({**p, "entity_id": int(a["entity_id"]),
