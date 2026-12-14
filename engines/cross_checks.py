@@ -158,19 +158,23 @@ def ic_balances(entity: str, lines: list[dict], statement_lines_of: dict[str, st
 def intercompany(balances: list[dict], tol: float = TOL) -> dict:
     """balances: ic_balances of every entity. A's net with B + B's net with A = 0."""
     pair: dict[tuple[str, str], dict] = defaultdict(lambda: {"a": 0.0, "b": 0.0,
-                                                             "a_acc": [], "b_acc": []})
+                                                             "a_acc": [], "b_acc": [],
+                                                             "a_lines": [], "b_lines": []})
     for b in balances:
         a, c = b["entity"], b["counterparty"]
         key = tuple(sorted((a, c)))
         side = "a" if a == key[0] else "b"
         pair[key][side] += b["net"]
         pair[key][f"{side}_acc"].append(f"{b['account']} {b['net']:,.2f}")
+        if b.get("line") and b["line"] not in pair[key][f"{side}_lines"]:
+            pair[key][f"{side}_lines"].append(b["line"])
     rows, res = [], []
     for (a, c), v in sorted(pair.items()):
         diff = round(v["a"] + v["b"], 2)
         rows.append({"company_a": a, "a_records": round(v["a"], 2), "company_b": c,
                      "b_records": round(v["b"], 2), "difference": diff,
-                     "a_accounts": "；".join(v["a_acc"]), "b_accounts": "；".join(v["b_acc"])})
+                     "a_accounts": "；".join(v["a_acc"]), "b_accounts": "；".join(v["b_acc"]),
+                     "a_lines": v["a_lines"], "b_lines": v["b_lines"]})
         one_sided = not v["a_acc"] or not v["b_acc"]
         if abs(diff) > tol and one_sided:
             have, missing = (a, c) if v["a_acc"] else (c, a)

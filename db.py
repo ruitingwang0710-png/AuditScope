@@ -316,6 +316,31 @@ CREATE TABLE IF NOT EXISTS misstatement_lines (
     mis_id INTEGER, line_no INTEGER, account_code TEXT, account_name TEXT,
     fs_line TEXT, debit REAL, credit REAL, PRIMARY KEY (mis_id, line_no)
 );
+-- V4.2 (P2): the client's consolidation workpaper, entries and intercompany
+-- detail, each import a version (kind: workpaper / entries / ic_transaction /
+-- ic_balance); the client's figures are kept as read, never changed
+CREATE TABLE IF NOT EXISTS consol_datasets (
+    cds_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER, kind TEXT,
+    file_id INTEGER, sheets TEXT, version_no INTEGER, is_current INTEGER DEFAULT 1,
+    unit TEXT, config TEXT, row_count INTEGER, imported_by TEXT, imported_at TEXT,
+    note TEXT
+);
+CREATE TABLE IF NOT EXISTS consol_wp_lines (
+    cds_id INTEGER, row_id INTEGER, sheet TEXT, source_row INTEGER, label TEXT,
+    line TEXT, is_total INTEGER DEFAULT 0, entity_amounts TEXT, aggregate REAL,
+    adj_dr REAL, adj_cr REAL, elim_dr REAL, elim_cr REAL, consolidated REAL,
+    PRIMARY KEY (cds_id, row_id)
+);
+CREATE TABLE IF NOT EXISTS consol_entries (
+    cds_id INTEGER, row_id INTEGER, sheet TEXT, source_row INTEGER, entry_no TEXT,
+    entry_type TEXT, kind TEXT, category TEXT, description TEXT, label TEXT, line TEXT,
+    debit REAL, credit REAL, entities TEXT, PRIMARY KEY (cds_id, row_id)
+);
+CREATE TABLE IF NOT EXISTS ic_details (
+    cds_id INTEGER, row_id INTEGER, sheet TEXT, source_row INTEGER, kind TEXT,
+    company TEXT, counterparty TEXT, item TEXT, line TEXT, amount REAL, cost REAL,
+    unsold REAL, note TEXT, PRIMARY KEY (cds_id, row_id)
+);
 """
 
 

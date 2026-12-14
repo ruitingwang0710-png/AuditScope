@@ -234,9 +234,9 @@ def _ins(check_id: str, name: str, cause: str) -> dict:
 
 def run_cross_checks(c, eid: int, by: str | None = None) -> list[dict]:
     """
-    Run X-01, X-03, X-04, X-05 and X-06 on what has been received and save the
-    results (X-02 runs when a journal is confirmed, module 9). Each check that
-    cannot run says which document is missing.
+    Run X-01, X-03 to X-10 on what has been received and save the results
+    (X-02 runs when a journal is confirmed, module 9; X-07 to X-10 are in
+    consol.py). Each check that cannot run says which document is missing.
     """
     c.execute("DELETE FROM cross_check_results WHERE engagement_id=? AND scope='cross'", (eid,))
     files = _records(pd.read_sql("SELECT file_id, original_name, doc_type, doc_stage, "
@@ -327,6 +327,8 @@ def run_cross_checks(c, eid: int, by: str | None = None) -> list[dict]:
         tb = intake.lines(c, ds)
         bal += cross_checks.ic_balances(e["entity_name"], tb,
                                         fs_line_of_codes(c, eid, e["entity_id"], tb), names)
+    import consol                       # late import: consol imports this module
+    bal += consol.ic_detail_balances(c, eid, {(b["entity"], b["counterparty"]) for b in bal})
     ic = cross_checks.intercompany(bal)
     set_setting(c, eid, "ic_rows", ic["rows"], by, log=False)
     _save_results(c, eid, "cross", None, None, "集团", ic["results"], by, "各公司科目余额表")
@@ -379,12 +381,8 @@ def run_cross_checks(c, eid: int, by: str | None = None) -> list[dict]:
                         "cause": f"{len(ents)} 家公司"})
         _save_results(c, eid, "cross", None, None, "集团", res, by, "集团架构及子公司清单")
 
-    # consolidation workpaper: not built in P1 - stated, never shown as passed
-    if any(f["doc_type"] in ("合并报表底稿", "合并调整及抵销分录") for f in files):
-        _save_results(c, eid, "cross", None, None, "集团", [_ins(
-            "X-07", "合并底稿及抵销分录勾稽",
-            "已收到合并底稿资料；合并底稿的解析与勾稽尚未实现（后续版本），请人工核对")], by, "")
     db.log_change(c, eid, "cross_checks", "run", None, _now(), "运行跨文件勾稽", by)
+    consol.run_checks(c, eid, by)       # X-07 .. X-10 (V4.2)
     c.commit()
     return cross_results(c, eid).to_dict("records")
 
