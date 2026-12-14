@@ -637,3 +637,8 @@ See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
 > accounting standards, general audit concepts and simulated data. It does not use confidential client data or proprietary firm
 > methodology. All thresholds, rules and examples are for technical demonstration
 > only and do not constitute an audit opinion or methodology guidance.
+
+## License
+
+[MIT](LICENSE) © 2026 ruitingwang0710-png. Third-party packages listed in
+`requirements.txt` keep their own licenses. 本项目以 MIT 许可证开源。
