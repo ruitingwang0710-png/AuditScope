@@ -1,6 +1,6 @@
 """
-demo_cn.py - 华辰科技集团 simulated client files (P0, P1, P2)
-============================================================
+demo_cn.py - 华辰科技集团 simulated client files (P0, P1, P2, V4.3)
+===================================================================
 A fictitious Chinese group whose companies send their trial balances the way
 real clients do - from different finance systems, with different charts of
 accounts, units, header layouts and mistakes:
@@ -29,7 +29,12 @@ consolidation workpaper (the parent's column still on its first TB, the R&D
 company's imbalance carried in), nine adjustment and elimination entries (an
 intercompany balance and the unrealised profit not eliminated, NCI on share
 capital only, no NCI share of profit) and the intercompany transaction and
-balance details.
+balance details. V4.3 adds the sales company's expense claims to its journal
+(19 claims just under a 50,000 approval limit, for JE-14; closing balances
+unchanged) and its output e-invoices as 数电票 XML in a ZIP (38 simulated
+invoices, marked as demo data, with fictional tax IDs; an invoice without
+revenue, revenue without an invoice, a cut-off, an amount and a buyer that
+differ, a red-letter invoice with the revenue not reversed, split invoicing).
 
 Every figure is generated from double-entry postings, so the books balance
 unless a mistake is planted on purpose. Workbooks carry a fixed timestamp
@@ -39,6 +44,7 @@ All names, codes and amounts are invented.
 """
 from __future__ import annotations
 
+import calendar
 import csv
 import datetime as dt
 import io
@@ -252,6 +258,49 @@ def sales_ledger() -> Ledger:
     return L
 
 
+SALES_STAFF = ["赵磊", "孙婷", "周凯", "吴敏", "郑浩", "冯雪", "陈晨", "褚亮", "卫琳", "蒋涛",
+               "沈悦", "韩冰"]
+CLAIM_TYPES = ["差旅费", "业务招待费", "市内交通费", "办公费", "通讯费", "会议费", "展会费"]
+CLAIM_LIMIT = 50_000                    # a claim above this needs the general manager
+NEAR_LIMIT = {"赵磊": 12, "孙婷": 7}     # planted: claims just under the limit (JE-14)
+
+
+def expense_claims() -> list[dict]:
+    """
+    The sales company's 2026 expense claims (费用报销单), one 6601 line each in
+    a monthly voucher paid from the Bank of China account. Natural amounts are
+    log-normal and wide enough to follow Benford's law; 19 claims by two people
+    sit between 49,000 and 49,999, just under the limit above which the general
+    manager approves (planted, JE-14). Its own seed keeps every other demo
+    amount unchanged.
+    """
+    rng = random.Random(6601)
+    rows = []
+    while len(rows) < 1040:
+        a = round(10 ** rng.gauss(2.45, 0.75), 2)
+        if a < 10 or CLAIM_LIMIT - 1_000 <= a < CLAIM_LIMIT + 1_000:
+            continue
+        rows.append({"month": rng.randint(1, 12), "staff": rng.choice(SALES_STAFF),
+                     "type": rng.choice(CLAIM_TYPES), "amount": a})
+    for who, k in NEAR_LIMIT.items():
+        for i in range(k):
+            rows.append({"month": 2 + (i * 7 + len(who)) % 11, "staff": who,
+                         "type": "业务招待费", "amount": round(rng.uniform(49_050, 49_980), 2)})
+    rows.sort(key=lambda r: r["month"])
+    seq: dict[int, int] = defaultdict(int)
+    for r in rows:
+        seq[r["month"]] += 1
+        r["no"] = f"BX2026{r['month']:02d}{seq[r['month']]:03d}"
+    return rows
+
+
+CLAIMS = expense_claims()
+CLAIMS_TOTAL = round(sum(r["amount"] for r in CLAIMS), 2)
+# the claims came out of what was the sales salary accrual and the payroll payments,
+# so every closing balance of the sales company is what it was before V4.3
+SALES_SALARY = round(3_456_700 - CLAIMS_TOTAL, 2)
+SALES_PAYROLL = round(4_690_100 - CLAIMS_TOTAL, 2)
+
 # The sales company's year: every posting is also in its journal (销售子公司序时账).
 # P1 planted items: it paid the parent 24,300,000 (the parent recorded 24,100,000 - the
 # last 200,000 left on 31 Dec and reached the parent in January: X-04), and on 28 Dec
@@ -260,8 +309,9 @@ SALES_POSTINGS = [
     ("1122", "6001", 41_268_300), ("100201", "1122", 39_905_100),
     ("1405", "220201", 25_000_000), ("1405", "220202", 6_420_500),
     ("220201", "100201", 24_300_000), ("220202", "100202", 5_986_400),
-    ("6401", "1405", 30_854_200), ("6601", "2211", 3_456_700),
-    ("6602", "2211", 1_287_600), ("2211", "100201", 4_690_100),
+    ("6401", "1405", 30_854_200), ("6601", "2211", SALES_SALARY),
+    ("6602", "2211", 1_287_600), ("2211", "100201", SALES_PAYROLL),
+    ("6601", "100201", CLAIMS_TOTAL),
     ("6601", "1602", 380_000), ("6603", "100202", 45_300),
     ("6801", "2221", 1_311_200), ("2221", "100201", 1_256_900),
     ("100202", "2203", 312_000), ("220202", "6001", 300_000)]
@@ -284,7 +334,7 @@ def _split_amount(total: int, n: int, rng: random.Random, unit: int = 100) -> li
     """n positive parts of total in multiples of `unit` (deterministic for a seeded rng)."""
     w = [rng.uniform(0.6, 1.4) for _ in range(n)]
     parts = [int(total * x / sum(w) / unit) * unit for x in w]
-    parts[-1] = total - sum(parts[:-1])
+    parts[-1] = round(total - sum(parts[:-1]), 2)
     return parts
 
 
@@ -359,9 +409,9 @@ def sales_journal() -> tuple[list[dict], list[dict], list[dict]]:
           [("220202", 45_000, 0, SALES_SUPPLIERS[0]), ("100202", 0, 45_000, None)])
     # 7-12 monthly routine entries
     monthly = [("6401", "1405", 30_854_200, "结转销售成本"),
-               ("6601", "2211", 3_456_700, "计提销售人员工资"),
+               ("6601", "2211", SALES_SALARY, "计提销售人员工资"),
                ("6602", "2211", 1_287_600, "计提管理人员工资"),
-               ("2211", "100201", 4_690_100, "发放工资"),
+               ("2211", "100201", SALES_PAYROLL, "发放工资"),
                ("6601", "1602", 380_000, "计提折旧"),
                ("6603", "100202", 45_300, "银行手续费")]
     for dr, cr, total, desc in monthly:
@@ -380,6 +430,14 @@ def sales_journal() -> tuple[list[dict], list[dict], list[dict]]:
     v("2026-12-28", f"供应商货款抵减 {SALES_SUPPLIERS[2]}",
       [("220202", 300_000, 0, SALES_SUPPLIERS[2]), ("6001", 0, 300_000, SALES_SUPPLIERS[2])],
       preparer="刘洋", reviewer="刘洋", attach=0)
+    # expense claims: one voucher a month on its last working day (after every other
+    # voucher of the month, so earlier voucher numbers are unchanged), a line per claim
+    for m in range(1, 13):
+        cl = [r for r in CLAIMS if r["month"] == m]
+        total = round(sum(r["amount"] for r in cl), 2)
+        v(f"2026-{m:02d}-{calendar.monthrange(2026, m)[1]:02d}", f"支付{m}月费用报销款",
+          [("6601", r["amount"], 0, None, f"报销{r['type']} {r['staff']} {r['no']}") for r in cl]
+          + [("100201", 0, total, None)], attach=len(cl))
 
     def number(vouchers):
         vouchers.sort(key=lambda x: x["date"])
@@ -415,15 +473,16 @@ def _journal_sheet(vouchers: list[dict], entity: str, period: str):
                    "往来单位", "币别", "借方金额", "贷方金额", "制单", "审核", "过账", "附件数"])
         for x in vouchers:
             y, m = int(x["date"][:4]), int(x["date"][5:7])
-            for i, (code, dr, cr, cp) in enumerate(x["lines"]):
+            for i, (code, dr, cr, cp, *desc) in enumerate(x["lines"]):
                 ws.append([x["date"] if i == 0 else None, f"{y}年{m}期",
-                           f"记-{x['no']}" if i == 0 else None, i + 1, x["desc"], code,
+                           f"记-{x['no']}" if i == 0 else None, i + 1,
+                           desc[0] if desc else x["desc"], code,
                            SALES_NAMES_J[code], cp, "人民币", dr or None, cr or None,
                            x["preparer"], x["reviewer"], x["reviewer"] or None,
                            x["attach"] if i == 0 else None])
         ws.append([None, None, None, None, "合计", None, None, None, None,
-                   sum(dr for x in vouchers for _, dr, _, _ in x["lines"]),
-                   sum(cr for x in vouchers for _, _, cr, _ in x["lines"])])
+                   round(sum(ln[1] for x in vouchers for ln in x["lines"]), 2),
+                   round(sum(ln[2] for x in vouchers for ln in x["lines"]), 2)])
         ws.append(["制表：王芳", None, None, None, None, "审核：陈静"])
     return fill
 
@@ -493,6 +552,159 @@ def hk_ledger() -> Ledger:
             ("610000", "160900", 192_000), ("610000", "219000", 418_650),
             ("219000", "113100", 386_200), ("690000", "113100", 456_100)])
     return L
+
+
+# ----------------------------------------------------------------- e-invoices (V4.3)
+# Simulated 数电票 XML for the sales company's 2026 sales. Element names follow the
+# published 数电票 XML samples; every invoice says it is demo data. Planted (X-11):
+#   - no invoice for the 27 Dec cut-off sale (reversed in January) or for the 28 Dec
+#     revenue booked against a supplier payable;
+#   - an invoice for the October sale missing from the journal export (X-02);
+#   - the 12 Jan 2027 sale invoiced on 30 Dec 2026 (cut-off);
+#   - June: invoiced 24,000 below the revenue booked (discount on the invoice only);
+#   - April: invoice made out to another company of a similar name;
+#   - September: invoice fully reversed by a red-letter invoice, revenue kept;
+#   - August: one sale invoiced in two parts (agrees).
+SALES_USCC = "91310115MA1K8N5R2C"
+EINV_BUYERS = {"杭州明拓自动化有限公司": "91330106MA27XK3L2P",
+               "南京恒岳设备有限公司": "91320115MA1N8T4H6Q",
+               "成都蓝川科技有限公司": "91510100MA6C2R9W1M",
+               "武汉中瑞智能装备有限公司": "91420100MA4K7P2D8N",
+               "广州启航机电有限公司": "91440101MA5D3J6F9K",
+               "南京恒岳贸易有限公司": "91320106MA1R2W5X7T"}
+EINV_ITEMS = ["*专用设备*智能分拣设备", "*专用设备*自动化输送线", "*专用设备*工业视觉检测单元"]
+EINV_REMARK = "演示数据，非真实发票"
+EINV_DISCOUNT = 24_000
+EINV_OTHER_BUYER = "南京恒岳贸易有限公司"
+
+
+def _einv_items(ex: float, k: int) -> list[dict]:
+    parts = [ex] if ex < 1_000_000 else [round(ex * 0.7, -2), round(ex - round(ex * 0.7, -2), 2)]
+    out = []
+    for j, a in enumerate(parts):
+        q = next((q for q in (4, 3, 2) if round(a * 100) % q == 0), 1)
+        out.append({"name": EINV_ITEMS[(k + j) % len(EINV_ITEMS)], "spec": f"HC-{200 + 50 * j}",
+                    "unit": "台", "quantity": q, "price": round(a / q, 2), "amount": a,
+                    "rate": 0.13, "tax": round(a * 0.13, 2)})
+    return out
+
+
+def sales_invoices() -> list[dict]:
+    """Output invoices of the sales company (blue and red), in issue order."""
+    j26, j27, missing = sales_journal()
+
+    def sales(vs):
+        return [x for x in vs if x["desc"].startswith("销售设备") and "12月发货" not in x["desc"]]
+
+    by_month: dict[int, list[dict]] = defaultdict(list)
+    for x in sorted(sales(j26) + sales(missing), key=lambda x: x["date"]):
+        by_month[int(x["date"][5:7])].append(x)
+    plan = []                                   # (date, buyer, ex, remark, tag)
+    for m, vs in sorted(by_month.items()):
+        for j, x in enumerate(vs):
+            cust, amt = x["lines"][0][3], x["lines"][0][1]
+            if (m, j) == (6, 1):
+                plan.append((x["date"], cust, amt - EINV_DISCOUNT,
+                             f"合同约定折让 {EINV_DISCOUNT:,} 元", None))
+            elif (m, j) == (4, 2):
+                plan.append((x["date"], EINV_OTHER_BUYER, amt, None, None))
+            elif (m, j) == (8, 1):
+                a1 = round(amt * 0.6, -2)
+                d2 = (dt.date.fromisoformat(x["date"]) + dt.timedelta(days=5)).isoformat()
+                plan += [(x["date"], cust, a1, "第一次开票", None),
+                         (d2, cust, amt - a1, "第二次开票", None)]
+            elif (m, j) == (9, 0):
+                plan += [(x["date"], cust, amt, None, "blue"),
+                         ("2026-10-15", cust, -amt, "销售退回，开具红字发票", "red")]
+            else:
+                plan.append((x["date"], cust, amt, None, None))
+    nxt = next(x for x in j27 if x["desc"].startswith("销售设备"))
+    plan.append(("2026-12-30", nxt["lines"][0][3], nxt["lines"][0][1], None, None))
+    plan.sort(key=lambda p: p[0])
+    out, blue = [], None
+    for k, (date, buyer, ex, remark, tag) in enumerate(plan, 1):
+        num = f"26312{k:015d}"
+        items = _einv_items(abs(ex), k)
+        sign = -1 if ex < 0 else 1
+        for it in items:
+            for f in ("amount", "tax"):
+                it[f] = sign * it[f]
+            it["quantity"] = sign * it["quantity"]
+        tax = round(sum(it["tax"] for it in items), 2)
+        inv = {"invoice_number": num, "issue_time": f"{date} {9 + k % 8:02d}:{k * 7 % 60:02d}:"
+               f"{k * 13 % 60:02d}", "buyer_name": buyer, "buyer_tax_id": EINV_BUYERS[buyer],
+               "amount_ex_tax": ex, "tax": tax, "amount_inc_tax": round(ex + tax, 2),
+               "items": items, "remark": "；".join(x for x in (remark, EINV_REMARK) if x),
+               "original_number": blue["invoice_number"] if tag == "red" else None}
+        if tag == "blue":
+            blue = inv
+        out.append(inv)
+    return out
+
+
+def _einvoice_xml(inv: dict) -> bytes:
+    import xml.etree.ElementTree as ET
+
+    def sub(parent, tag, text=None):
+        el = ET.SubElement(parent, tag)
+        if text is not None:
+            el.text = text if isinstance(text, str) else (
+                f"{text:.2f}" if isinstance(text, float) else str(text))
+        return el
+
+    root = ET.Element("EInvoice")
+    h = sub(root, "Header")
+    sub(h, "EIid", inv["invoice_number"])
+    lab = sub(sub(h, "InherentLabel"), "GeneralOrSpecialVAT")
+    sub(lab, "LabelCode", "01")
+    sub(lab, "LabelName", "增值税专用发票")
+    d = sub(root, "EInvoiceData")
+    s = sub(d, "SellerInformation")
+    sub(s, "SellerIdNum", SALES_USCC)
+    sub(s, "SellerName", SALES)
+    b = sub(d, "BuyerInformation")
+    sub(b, "BuyerIdNum", inv["buyer_tax_id"])
+    sub(b, "BuyerName", inv["buyer_name"])
+    bi = sub(d, "BasicInformation")
+    sub(bi, "TotalAmWithoutTax", float(inv["amount_ex_tax"]))
+    sub(bi, "TotalTaxAm", float(inv["tax"]))
+    sub(bi, "TotalTax-includedAmount", float(inv["amount_inc_tax"]))
+    sub(bi, "Drawer", "王芳")
+    sub(bi, "RequestTime", inv["issue_time"])
+    for it in inv["items"]:
+        e = sub(d, "IssuItemInformation")
+        sub(e, "ItemName", it["name"])
+        sub(e, "SpecMod", it["spec"])
+        sub(e, "MeaUnits", it["unit"])
+        sub(e, "Quantity", str(it["quantity"]))
+        sub(e, "UnPrice", float(it["price"]))
+        sub(e, "Amount", float(it["amount"]))
+        sub(e, "TaxRate", "0.13")
+        sub(e, "ComTaxAm", float(it["tax"]))
+    ad = sub(d, "AdditionalInformation")
+    if inv["original_number"]:
+        sub(ad, "OriginalInvoiceNumber", inv["original_number"])
+    sub(ad, "Remark", inv["remark"])
+    t = sub(root, "TaxSupervisionInfo")
+    sub(t, "InvoiceNumber", inv["invoice_number"])
+    sub(t, "IssueTime", inv["issue_time"])
+    ET.indent(root)
+    return ET.tostring(root, encoding="UTF-8", xml_declaration=True)
+
+
+def _einvoice_zip(invoices: list[dict]) -> bytes:
+    import zipfile
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        def put(name, data):
+            info = zipfile.ZipInfo(name, date_time=BUILT.timetuple()[:6])
+            info.compress_type = zipfile.ZIP_DEFLATED
+            z.writestr(info, data)
+        put("说明.txt", ("本压缩包为演示用的模拟数电票 XML（元素名参考公开资料中的数电票 XML 样例），"
+                       "非真实发票。\n").encode("utf-8"))
+        for inv in invoices:
+            put(f"数电票_{inv['invoice_number']}.xml", _einvoice_xml(inv))
+    return out.getvalue()
 
 
 # ----------------------------------------------------------------- writers
@@ -973,6 +1185,7 @@ FILES = {
     "fs_draft": "2026年初步财务报表.xlsx",
     "schedules": "部分科目组成.xlsx",
     "journal": "销售子公司序时账.xlsx",
+    "einvoices": "销售子公司2026年销项数电票.zip",
     # P2: what the client's consolidation team prepared
     "consol_wp": "2026年合并报表工作底稿.xlsx",
     "consol_entries": "2026年合并调整及抵销分录.xlsx",
@@ -995,6 +1208,7 @@ MANIFEST = {
     "schedules": ("科目组成及明细", PARENT, None, None, None),
     "parent_v2": ("科目余额表", PARENT, "本期", "客户调整后", None),
     "journal": ("序时账", SALES, None, None, None),
+    "einvoices": ("电子发票（数电票）", SALES, None, None, None),
     "consol_wp": ("合并报表底稿", None, None, None, None),
     "consol_entries": ("合并调整及抵销分录", None, None, None, None),
     "ic_txn": ("集团内部交易明细", None, None, None, None),
@@ -1066,6 +1280,22 @@ EXPECTED = [
                                        "2,000,000，该组往来核对一致"),
     ("客户合并数与重算的合并数", "consol_wp", "六层数据：按现行余额表（母公司 v2）及已更正的 AJE-002 "
                                      "重算的合并数与客户合并数的差异逐项列示"),
+    # V4.3
+    ("报销金额集中在审批限额以下", "journal", "JE-14：6601 销售费用借方 1,083 行，前两位 49 共 27 行"
+                                   "（预期约 10 行，z = 5.5）；其中 19 笔在 49,000–49,999.99"
+                                   "（赵磊 12 笔、孙婷 7 笔），总经理审批线 50,000"),
+    ("收入无对应发票", "einvoices", "X-11：12月27日 2,800,000（期后冲回）及12月28日 300,000"
+                             "（以供应商货款抵减）没有销项发票"),
+    ("发票无对应收入", "einvoices", "X-11：10月23日开给成都蓝川的 186,000 发票，序时账没有收入"
+                             "（即导出时遗漏的凭证，X-02）"),
+    ("跨期开票", "einvoices", "X-11：2027年1月12日入账的 1,236,500 收入，发票于 2026年12月30日开具"),
+    ("发票金额与收入不一致", "einvoices", "X-11：6月成都蓝川收入 749,400，发票不含税 725,400"
+                                  "（发票按折让后金额开具），差 24,000"),
+    ("发票购买方与客户不一致", "einvoices", "X-11：4月南京恒岳设备的收入 1,321,700，发票开给"
+                                   "南京恒岳贸易有限公司"),
+    ("发票已红冲、收入未冲减", "einvoices", "X-11：9月广州启航 1,506,200 的发票于10月15日全额红冲，"
+                                   "收入未冲减"),
+    ("分次开票", "einvoices", "X-11：8月一笔收入分两张发票开具，合计一致，不作为差异"),
 ]
 
 
@@ -1097,6 +1327,7 @@ def build_files(out_dir: str = DEMO_DIR) -> dict[str, str]:
     j26, j27, _missing = sales_journal()
     data["journal"] = _xlsx([("2026年", _journal_sheet(j26, SALES, "2026年第1期 至 2026年第12期")),
                              ("2027年1月", _journal_sheet(j27, SALES, "2027年第1期"))])
+    data["einvoices"] = _einvoice_zip(sales_invoices())
     out = {}
     for k, content in data.items():
         path = os.path.join(out_dir, FILES[k])
@@ -1256,6 +1487,10 @@ def demo_p1(c, eid: int, by: str, files: dict[str, str], ids: dict[str, int], st
         jds[kind] = fieldwork.confirm_journal(c, eid, ids[SALES], fid, sh.name, res, kind=kind,
                                               period_start=period[0], period_end=period[1],
                                               unit="元", by=by, mapping=mapping)
+    import einvoice
+    fid, content = store("einvoices")
+    ev = einvoice.import_invoices(c, eid, ids[SALES], fid,
+                                  einvoice.read(content, FILES["einvoices"]), by)
     cross = planning.run_cross_checks(c, eid, by)
     je = fieldwork.run_je_flags(c, eid, ids[SALES], by)
     planning.run_analytics(c, eid, by)
@@ -1282,7 +1517,7 @@ def demo_p1(c, eid: int, by: str, files: dict[str, str], ids: dict[str, int], st
         "qualitative": 1, "qualitative_reason": "关联方交易披露，金额以外的性质因素",
         "status": "未更正", "found_by": "关联方识别程序"}, [], by))
     return {"journals": jds, "cross_checks": len(cross), "je_flags": len(je["flags"]),
-            "misstatements": mis}
+            "einvoices": ev["added"], "misstatements": mis}
 
 
 def demo_p2(c, eid: int, by: str, store) -> dict:

@@ -1,6 +1,6 @@
 # AuditScope - Data Model (ERD)
 
-**Database:** SQLite, one file per engagement plus a registry (V4.0: client data intake tables; V4.1: planning and fieldwork tables; V4.2: the client's consolidation - see those sections)
+**Database:** SQLite, one file per engagement plus a registry (V4.0: client data intake tables; V4.1: planning and fieldwork tables; V4.2: the client's consolidation; V4.3: e-invoices - see those sections)
 All amounts are stored as decimals; every table carries `created_at`.
 `transaction_hash` is the **business key** that threads through sampling, evidence
 and alerts.
@@ -610,6 +610,26 @@ consol_datasets 1──* ic_details                  (kind = ic_transaction / ic
 
 Migration from V4.1 is tested on `tests/fixtures/auditscope_v4_1.sql`
 (`test_p2_demo.py::test_v4_1_database_gets_the_p2_tables`).
+
+### E-invoices (V4.3)
+
+One table. Each 数电票 read from XML is kept as issued; the system never
+changes an invoice. The leading-digit test (JE-14) adds no table: its flags
+go to `je_flags` with the other JE rules. Results of X-11 go to
+`cross_check_results` (scope `cross`; one row per difference, keyed on the
+voucher, or the invoice number when there is no voucher, plus one summary row
+per company) with their follow-ups.
+
+```
+source_files 1──* einvoices (one file: an XML or a ZIP of XML; `member` is the file inside the ZIP)
+```
+
+| Table | Key | Columns (main) | Notes |
+|---|---|---|---|
+| einvoices | einv_id; unique (engagement_id, entity_id, invoice_number) | entity_id, file_id, member, direction (销项 / 进项), invoice_number, invoice_type, issue_date, seller_name / seller_tax_id, buyer_name / buyer_tax_id, amount_ex_tax, tax, amount_inc_tax, is_red, original_number (the blue invoice a red one reverses), remark, items (JSON), issues (JSON: what did not add up when read), imported_by/at | amounts as issued (negative on a red invoice); tax IDs upper-case with full-width characters folded; a duplicate number for the same company is skipped on import |
+
+Migration from V4.2 is tested on `tests/fixtures/auditscope_v4_2.sql`
+(`test_v43_demo.py::test_v4_2_database_gets_the_einvoice_table`).
 
 ### Reference data (files, not tables)
 

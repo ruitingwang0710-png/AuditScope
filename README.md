@@ -4,14 +4,15 @@
 
 `Python` · `Pandas` · `scikit-learn` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
-> **中文说明** - AuditScope V4.2 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
+> **中文说明** - AuditScope V4.3 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
 > 金蝶、NC、SAP 等财务软件导出的科目余额表（多行中文表头、万元、借贷方向、多级科目），完成标准化、
 > 14 项勾稽检查、中国会计科目映射、财务报表项目映射、集团架构（法律实体与审计组成部分分离）、
 > 外币报表折算、抵销前汇总和数据版本管理；在此基础上完成跨资料勾稽、初步分析程序、重大错报风险评估、
 > 按现行第1401号确定重要组成部分及工作类型、客户资料清单、序时账导入及与余额表勾稽、抽样总体定义、
 > 会计分录测试和审计错报管理；导入客户的合并报表底稿、合并调整及抵销分录和集团内部交易 / 往来明细后，
 > 检查客户编制的合并（单体数据、底稿运算、分录与底稿、抵销完整性，六层数据分开列示，系统不代为编制合并报表），
-> 并接入重要性、抽样、异常分析与证据复用。界面默认中文。
+> 并接入重要性、抽样、异常分析与证据复用；V4.3 增加首位数字检验（本福特定律，JE-14）及数电票 XML 导入，
+> 序时账中的全部收入凭证与销项发票逐笔核对（X-11）。界面默认中文。
 > 使用指南：[`docs/USER_GUIDE_CN.md`](docs/USER_GUIDE_CN.md) · 业务规则：
 > [`docs/AUDIT_RULES_CN.md`](docs/AUDIT_RULES_CN.md) · 审查结果与准则对应：
 > [`docs/CN_REFACTOR_REVIEW.md`](docs/CN_REFACTOR_REVIEW.md)
@@ -69,7 +70,18 @@ feeds the existing materiality and scoping engines. On top of that it:
     (X-08) and the entries against it (X-09), recomputes the eliminations the
     data calls for - investment vs equity, NCI, intercompany balances and
     sales, unrealised profit - against the client's entries (X-10), and
-    shows six layers from company data to the recomputed consolidated figures.
+    shows six layers from company data to the recomputed consolidated figures,
+12. (**V4.3**) adds two tests that are now common in practice: a
+    **leading-digit test (Benford's law)** - first and first-two digits, a
+    per-digit z test and MAD after Nigrini, with the MAD that noise alone
+    gives at that size - run as journal-entry rule **JE-14** per account and
+    side, which flags only the lines in the magnitude that holds the excess
+    (in the demo, 19 expense claims just under a 50,000 approval limit); and
+    **fully digital e-invoices (数电票)** read from their XML, with every
+    revenue voucher in the journal matched to the output invoices (**X-11**:
+    no invoice, invoice without revenue, cut-off, amount, buyer, red-letter
+    invoice with revenue not reversed), shown on each sample from a revenue
+    population and offered as evidence on module 11.
 
 > The core idea: **not just finding anomalous transactions, but systematising the
 > audit workflow** - every scope, sample, reuse and alert decision carries a reason.
@@ -140,9 +152,9 @@ The sidebar follows the PRC group-audit workflow (modules 0-14).
 | **6 重大错报风险评估 Risk Assessment** (V4.1) | Understanding of the entity (8 topics, group and each company); prompts the auditor turns into risks or dismisses with a reason; risk register (FS / assertion level, assertions, inherent and control risk, significant and fraud risks, response); CSA 1141 presumptions (override cannot be closed; rebuttal needs reasons) |
 | **7 集团审计范围 Group Scoping** | (V4.1) **CSA 1401 significant components**: shares and a pointer at an example %, significant risks from the register, financial significance and significant risk judged separately with a rationale, type of work, component materiality (below group PM), versioned decisions with change reasons, coverage as an indicator, component auditors; below it the V3 line-level testing scope (15% / 5% labelled as example parameters), **audit adjustments and re-scope**, scoping-run history |
 | **8 客户资料清单 Client Request List** (V4.1) | Suggested requests, each with its reason (missing documents, failed checks, large lines in detailed scope, risks); manual items by cycle; status and follow-up log, overdue, linked files; Chinese or bilingual Excel |
-| **9 明细数据接收 Detailed Data Intake** | (V4.1) the client's own **journal** (序时账): fields recognised, date and voucher number carried down a voucher, file rows kept, versions for the period and the subsequent period; J-01..J-07 and **reconciliation to TB movements (X-02)** by first-level account; the V3 CSV templates in an expander |
+| **9 明细数据接收 Detailed Data Intake** | (V4.1) the client's own **journal** (序时账): fields recognised, date and voucher number carried down a voucher, file rows kept, versions for the period and the subsequent period; J-01..J-07 and **reconciliation to TB movements (X-02)** by first-level account; (V4.3) **e-invoices (数电票)** read from XML or a ZIP of XML (no OCR; XML with entity declarations refused), each revenue voucher matched to the output invoices (**X-11**, all revenue, not a sample); the V3 CSV templates in an expander |
 | **10.1 审计抽样 Sampling** | (V4.1) **population definition** from the journal (line, side, sampling unit, exclusions recorded) **reconciled to the TB before sampling**; specific items (not sampling) + seeded NSS **or MUS** from the remainder, each sample labelled with its selection kind; MUS evaluation (UML vs TE); **sampling history** with run-to-run comparison |
-| **10.2 异常交易提示 Unusual Transactions** | (V4.1) **journal-entry testing** JE-01..JE-13 by voucher (period-end, reversed after year end, weekend, round, no reviewer, preparer = reviewer, unusual revenue counterpart, splits, intercompany, duplicates...), rules lacking fields shown as not run, reviewed outcomes kept across re-runs; V3: 8 rules with score, severity, description and recommended action; configurable thresholds; **ML anomaly ranking** with reasons and a rules-vs-model comparison; **review workflow** (Open / Under review / Cleared / Escalated, rationale required, logged); red flag -> target sample linkage |
+| **10.2 异常交易提示 Unusual Transactions** | (V4.1) **journal-entry testing** JE-01..JE-14 by voucher (period-end, reversed after year end, weekend, round, no reviewer, preparer = reviewer, unusual revenue counterpart, splits, intercompany, duplicates...), rules lacking fields shown as not run, reviewed outcomes kept across re-runs; (V4.3) **leading-digit test (Benford's law)** per account and side with a chart, per-digit z, MAD and the MAD expected from noise alone (JE-14); V3: 8 rules with score, severity, description and recommended action; configurable thresholds; **ML anomaly ranking** with reasons and a rules-vs-model comparison; **review workflow** (Open / Under review / Cleared / Escalated, rationale required, logged); red flag -> target sample linkage |
 | **10.3 模糊匹配 Fuzzy Matching** | Candidate pairs of differently-keyed postings that are probably the same transaction, with score and reasons; confirm or reject; confirmed links feed evidence reuse |
 | **11 审计证据及复用 Evidence & Reuse** | Reusable / Partially reusable / Not reusable per sample, the assertions still to perform, a test-recording form, editable assertion requirements, and estimated time saved |
 | **12 审计错报管理 Misstatements** (V4.1) | Factual / judgemental / projected; AJE / RJE / disclosure; effects on PBT, assets, liabilities; uncorrected evaluated individually and in aggregate (net and gross), disclosure items separately, qualitative flags; review by someone other than the preparer; **adjusted trial balance** beside the unchanged client TB |
@@ -401,6 +413,55 @@ An existing local workspace moves to OneDrive with **Publish to OneDrive**
 on module 14; teammates then pick the shared folder under **Change workspace**
 on the sign-in page.
 
+### Leading digits - Benford's law (V4.3)
+
+Amounts that arise naturally and span several orders of magnitude start with
+1 about 30.1% of the time and with 9 about 4.6%. Module 10.2 runs the
+first-digit and first-two-digits tests per account and side (amounts under 10
+left out) after M. Nigrini, *Forensic Analytics* (2nd ed.): a per-digit z test
+with the continuity correction and the mean absolute deviation (MAD) against
+Nigrini's ranges. Those ranges assume large data sets, so the page also shows
+the MAD that noise alone gives at that size (about 0.0024 for 1,000 amounts on
+the two-digit test, above the 0.0018 limit) and relies on the z test. With 90
+digit pairs, chance alone shows one spike at z ≥ 3.5 in about 4% of
+populations that follow the law (simulated; z ≥ 3.0 gives about 18%), so 3.5
+is the example default. **JE-14** flags only the lines in the magnitude that
+holds the excess: in the demo the 6601 debit lines (1,083) have 27 starting
+"49" against about 9.5 expected (z = 5.5); 19 of them are claims between
+49,000 and 49,999.99, against about 0.5 expected at that magnitude - claims
+just under a 50,000 approval limit. Natural amounts starting "49" (a 49-yuan
+fare) are not flagged. The open-source
+[benford_py](https://github.com/milcent/benford_py) (BSD-3) was used as a
+reference; the test is implemented here from the published formulas.
+
+### E-invoices (数电票) and X-11 (V4.3)
+
+Fully digital e-invoices are issued as data, and the XML downloaded from the
+e-invoice service platform carries the amounts, buyer and tax IDs as issued -
+no OCR. Module 9 reads XML, or a ZIP of XML, by element name with or without
+a namespace; element names follow published 数电票 XML samples, which are
+not an official schema, so a file that cannot be read is listed with the
+reason (PDF / OFD layout files are listed and not read). XML that declares a
+DOCTYPE or entities is refused, and file and archive sizes are capped. The
+direction (output / input) comes from the company's tax ID, then its name.
+
+**X-11** matches every revenue voucher in the period and subsequent journals
+to the output invoices, in order: the invoice number quoted on the voucher;
+same customer and amount; one voucher to 2-3 invoices of the same customer
+within 62 days; same amount, different buyer within 31 days; same customer,
+nearest date. Red-letter invoices are set against the blue invoice they name
+(or by buyer and amount); a reversal in the journal clears both. Results:
+agrees / split (Passed), cut-off across the period end, revenue without an
+invoice, invoice without revenue (with the advance-receipt line that may
+explain it), reversal without a red invoice (Warning), amount, buyer, red
+invoice with the revenue not reversed (Failed). Differences are matters to
+ask the client about, not conclusions. Samples from a revenue population show
+their voucher's outcome on 10.1, and module 11 offers the invoice as
+evidence. The open-source [cninvoice](https://pypi.org/project/cninvoice/)
+(MIT) also reads 数电票; it was not added as a dependency because the
+standard-library reader is enough for XML and adds no OCR models or
+downloads.
+
 ---
 
 ## Architecture
@@ -452,13 +513,15 @@ AuditScope/
 ├── pages_cn.py               # modules 1-3, benchmark picker, standards registry (V4)
 ├── pages_p1.py               # modules 4, 6, 8, 12 + P1 sections of 2, 3, 7, 9, 10.1, 10.2 (V4.1)
 ├── pages_p2.py               # module 3 consolidation tab: import, X-07..X-10, six layers (V4.2)
+├── pages_einvoice.py         # module 9 e-invoice tab: import, X-11, invoice list (V4.3)
 ├── intake.py                 # client data intake service (V4)
 ├── planning.py               # FX, cross checks, analytics, risks, CSA 1401 scope, PBC (V4.1)
 ├── fieldwork.py              # journals, JE testing, populations, misstatements (V4.1)
 ├── consol.py                 # the client's consolidation: import, checks, layers (V4.2)
+├── einvoice.py               # e-invoices: import, direction, X-11, samples (V4.3)
 ├── standards.py              # standards registry loader (V4)
 ├── demo_cn.py                # 华辰科技集团 demo client files + expected results (V4)
-├── ingest/                   # reader / header / amounts / trial_balance (V4), journal (V4.1), consolidation (V4.2)
+├── ingest/                   # reader / header / amounts / trial_balance (V4), journal (V4.1), consolidation (V4.2), einvoice XML (V4.3)
 ├── registry.py               # users, roles, engagements, access log
 ├── workspace.py              # where the data lives; OneDrive detection, publish
 ├── teamfolder.py             # check-out / check-in for a shared OneDrive folder
@@ -489,16 +552,18 @@ AuditScope/
 │   ├── tb_versions.py        #   V4: version differences
 │   ├── fx.py                 #   V4.1: CAS 19 translation
 │   ├── cross_checks.py       #   V4.1: X-01, X-03, X-04
-│   ├── journal_checks.py     #   V4.1: J-01..J-07, X-02, JE-01..JE-13
+│   ├── journal_checks.py     #   V4.1: J-01..J-07, X-02, JE-01..JE-13; V4.3: JE-14
 │   ├── analytics.py          #   V4.1: preliminary analytics
 │   ├── risk.py               #   V4.1: prompts, CSA 1141 presumptions
 │   ├── group_scoping.py      #   V4.1: CSA 1401 significant components, work types
 │   ├── pbc.py                #   V4.1: request suggestions
 │   ├── misstatements.py      #   V4.1: effects, evaluation, adjusted TB
-│   └── consolidation.py      #   V4.2: X-07..X-10, eliminations, six layers
-├── tests/                    # 320 unit + end-to-end tests (fixtures/: V3.11, V4.0 and V4.1 DB dumps)
+│   ├── consolidation.py      #   V4.2: X-07..X-10, eliminations, six layers
+│   ├── benford.py            #   V4.3: leading-digit test (Benford's law)
+│   └── einvoice_match.py     #   V4.3: X-11 revenue vs output invoices
+├── tests/                    # 355 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1 and V4.2 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
-├── data/demo_cn/             # 17 generated 华辰科技集团 client files incl. a journal and the consolidation (V4)
+├── data/demo_cn/             # 18 generated 华辰科技集团 client files incl. a journal, the consolidation and e-invoices (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
 ├── data/standards/           # cn_standards.json - standards registry and rules
 ├── docs/
@@ -521,7 +586,8 @@ trial balances (xlsx / xls / csv, any of the common PRC export layouts), the
 group structure list, financial statements and account schedules; from V4.1
 also the journal (序时账) on module 9; from V4.2 the client's consolidation
 workpaper, adjustment and elimination entries and intercompany transaction and
-balance details on module 3. The V3 CSV templates below remain as an
+balance details on module 3; from V4.3 e-invoices (数电票) as XML, or a ZIP of
+XML, on module 9. The V3 CSV templates below remain as an
 internal format and as development test data.
 
 | File | Required | Key columns |
@@ -550,8 +616,10 @@ lines, group structure, data versions, standards registry) and **V4.1 / P1**
 (cross-document checks, FX translation, preliminary analytics, risk
 assessment, CSA 1401 scope, PBC requests, journal import and X-02,
 populations, journal-entry testing, misstatements, Chinese V3 pages and
-sign-in) and **V4.2 / P2 part 1** (the client's consolidation workpaper and
-entries checked: X-07..X-10, reference eliminations, six layers) are delivered.
+sign-in), **V4.2 / P2 part 1** (the client's consolidation workpaper and
+entries checked: X-07..X-10, reference eliminations, six layers) and **V4.3**
+(leading-digit test JE-14; e-invoice XML import and revenue vs output
+invoices, X-11) are delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,

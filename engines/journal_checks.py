@@ -12,7 +12,9 @@ Three things over standardised journal lines (ingest.journal):
   je_flags           journal-entry testing rules (CSA 1141 asks for testing
                      journal entries and other adjustments). Each rule names
                      the fields it needs; a rule whose fields the file lacks
-                     is reported as not run, never as passed.
+                     is reported as not run, never as passed. JE-14 (V4.3)
+                     runs the first-two-digits test (Benford's law, see
+                     benford.py) within each account and side.
 
 A flag is a prompt for the auditor, not a finding of fraud or error.
 Thresholds are parameters (examples, firm policy), not standard requirements.
@@ -24,6 +26,7 @@ import datetime as dt
 import re
 from collections import defaultdict
 
+from . import benford
 from .account_tree import code_key
 from .tb_checks import FAILED, INSUFFICIENT, PASSED, WARNING
 
@@ -212,6 +215,7 @@ JE_RULES = {
     "JE-11": ("集团内部 / 关联方大额往来", ["counterparty"], "Low"),
     "JE-12": ("缺少附件", ["attachments"], "Low"),
     "JE-13": ("重复分录", [], "Medium"),
+    "JE-14": ("首位数字异常（本福特定律）", [], "Medium"),
 }
 JE_RULES_EN = {"JE-01": "Large period-end entries", "JE-02": "Reversed after period end",
                "JE-03": "Posted on a non-working day", "JE-04": "Large round amounts",
@@ -220,7 +224,8 @@ JE_RULES_EN = {"JE-01": "Large period-end entries", "JE-02": "Reversed after per
                "JE-08": "Revenue with an unusual counter-account",
                "JE-09": "Rarely used account", "JE-10": "Possible split transaction",
                "JE-11": "Large intercompany / related-party entry",
-               "JE-12": "No supporting attachments", "JE-13": "Duplicate entry"}
+               "JE-12": "No supporting attachments", "JE-13": "Duplicate entry",
+               "JE-14": "Leading-digit spike (Benford's law)"}
 DEFAULT_JE = {
     "threshold": 100_000.0,          # example parameter: usually set from TE
     "period_end_days": 5, "after_days": 31, "round_unit": 10_000.0,
@@ -230,6 +235,8 @@ DEFAULT_JE = {
     "revenue_counter_lines": ["应收账款", "应收票据", "应收款项融资", "货币资金", "合同负债",
                               "预收款项", "合同资产", "营业收入", "应交税费", "其他应收款"],
     "skip_closing": "结转|结账",
+    # JE-14: first-two-digits test per account and side (example parameters)
+    "benford_min_n": 1000, "benford_z": 3.5, "benford_min_excess": 5,
 }
 
 
@@ -261,6 +268,43 @@ def rule_availability(lines: list[dict]) -> dict[str, str | None]:
         miss = [f for f in need if f not in present]
         out[rule] = ("缺少字段：" + "、".join(miss)) if miss else None
     return out
+
+
+def benford_params(p: dict) -> dict:
+    return {"min_n_two": int(p["benford_min_n"]), "z_limit": float(p["benford_z"]),
+            "min_excess": int(p["benford_min_excess"])}
+
+
+def _benford_flags(live: list[dict], p: dict, is_closing) -> tuple[list[dict], str | None]:
+    """
+    JE-14: the first-two-digits test within each account and side (a
+    homogeneous population; closing entries left out). For each spike, the
+    lines in the order of magnitude that holds the excess are flagged (all
+    lines with those digits when the excess is spread thin) - a prompt to
+    look at those entries, never a finding by itself.
+    """
+    bp = benford_params(p)
+    flags, biggest = [], 0
+    for (code, side), ls in sorted(benford.journal_groups(live, is_closing).items()):
+        amts = [benford.line_amount(x) for x in ls]
+        res = benford.analyse(amts, 2, bp)
+        biggest = max(biggest, res["n"])
+        for s in res["spikes"]:
+            head = (f"{code} {ls[0].get('account_name') or ''}{side} {res['n']:,} 行中，前两位为 "
+                    f"{s['digit']} 的 {s['count']:,} 行，按本福特定律预期约 {s['expected_count']:.0f} 行"
+                    f"（z = {s['z']:.1f}）")
+            hit = [x for x in ls if benford.leading(benford.line_amount(x), 2) == s["digit"]]
+            bands = benford.spike_bands(amts, s["digit"], bp["min_excess"])
+            if not bands:
+                flags += [_flag("JE-14", x, head, benford.line_amount(x)) for x in hit]
+            for b in bands:
+                msg = (f"{head}；其中 {b['count']} 行在 {b['low']:,.0f} 至 {b['high'] - 0.01:,.2f} "
+                       f"之间，按该数量级的行数预期约 {b['expected']:.1f} 行")
+                flags += [_flag("JE-14", x, msg, benford.line_amount(x)) for x in hit
+                          if benford.magnitude(benford.line_amount(x)) == b["magnitude"]]
+    if biggest < bp["min_n_two"]:
+        return flags, f"没有科目的同方向分录行达到 {bp['min_n_two']:,} 行（最多 {biggest:,} 行）"
+    return flags, None
 
 
 def je_flags(lines: list[dict], period_end: str, params: dict | None = None,
@@ -413,6 +457,11 @@ def je_flags(lines: list[dict], period_end: str, params: dict | None = None,
                                        f"期后 {ss[0]['voucher_date']} {sk} "
                                        f"{'红字' if red else '反向'}冲回", total))
                     break
+    if "JE-14" not in not_run:
+        bf, why = _benford_flags(live, p, is_closing)
+        flags.extend(bf)
+        if why:
+            not_run["JE-14"] = why
     order = {"High": 0, "Medium": 1, "Low": 2}
     flags.sort(key=lambda f: (order[f["severity"]], f["rule"], -f["amount"]))
     uniq, keys = [], set()

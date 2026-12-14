@@ -128,12 +128,14 @@ def cross_checks_section(c, eid: int, ctx: dict) -> None:
     st.markdown(L("**跨资料勾稽**", "**Cross-document checks**"))
     st.caption(L("X-01 财务报表与映射结果、X-02 序时账与发生额（模块 9 导入时运行）、X-03 科目组成与余额表、"
                  "X-04 集团内部往来、X-05 外币折算、X-06 余额表与集团架构、X-07 至 X-10 客户合并底稿及抵销分录"
-                 "（在“3 集团财务数据”导入后运行）。差异是向客户询问的事项，不是结论。",
+                 "（在“3 集团财务数据”导入后运行）、X-11 序时账收入与销项数电票（模块 9 导入发票后运行）。"
+                 "差异是向客户询问的事项，不是结论。",
                  "X-01 statements vs mapped TB, X-02 journal vs movements (run in module 9), "
                  "X-03 schedules vs TB, X-04 intercompany, X-05 translation, X-06 TBs vs "
                  "structure, X-07 to X-10 the client's consolidation workpaper and entries "
-                 "(run when imported on page 3). A difference is a question for the client, "
-                 "not a conclusion."))
+                 "(run when imported on page 3), X-11 journal revenue vs output e-invoices "
+                 "(run when invoices are imported in module 9). A difference is a question "
+                 "for the client, not a conclusion."))
     summ = pd.DataFrame(intake.cross_document_checks(c, eid))
     st.dataframe(summ.assign(status=summ["status"].map(status_label)).rename(columns={
         "check_id": L("检查", "Check"), "check_name": L("名称", "Name"),
@@ -1003,11 +1005,15 @@ def journal_section(ctx: dict) -> None:
                  "and vouchers are kept, vouchers are checked and the journal is "
                  "reconciled to the TB movements (X-02). The sampling unit is chosen when "
                  "the population is defined (10.1)."))
-    tabs = st.tabs([L("导入序时账", "Import"), L("已导入序时账及勾稽", "Imported journals")])
+    tabs = st.tabs([L("导入序时账", "Import"), L("已导入序时账及勾稽", "Imported journals"),
+                    L("电子发票（数电票）", "E-invoices (数电票)")])
     with tabs[0]:
         _journal_import(c, eid, ctx)
     with tabs[1]:
         _journal_results(c, eid, ctx)
+    with tabs[2]:
+        import pages_einvoice           # late import: it imports helpers from this module
+        pages_einvoice.einvoice_tab(c, eid, ctx)
     c.close()
 
 
@@ -1327,6 +1333,16 @@ def je_section(ctx: dict) -> None:
         st.info(L("请先在“9 明细数据接收”导入本期序时账。", "Import a journal in module 9 first."))
         c.close()
         return
+    tabs = st.tabs([L("分录测试规则", "Journal-entry rules"),
+                    L("首位数字检验（本福特定律）", "Leading digits (Benford's law)")])
+    with tabs[0]:
+        _je_rules(c, eid, ctx, names)
+    with tabs[1]:
+        _benford_tab(c, eid, ctx, names)
+    c.close()
+
+
+def _je_rules(c, eid, ctx, names) -> None:
     p = fieldwork.je_params(c, eid)
     with st.expander(L("规则参数（示例参数）", "Rule parameters (examples)")):
         with st.form("je_params"):
@@ -1346,6 +1362,14 @@ def je_section(ctx: dict) -> None:
                                     float(p["split_limit"]), step=10000.0)
             rare = cc[2].number_input(L("不常使用科目（全年行数 ≤）", "Rare account (lines ≤)"),
                                       1, 50, int(p["rare_max_lines"]))
+            cc = st.columns(3)
+            bn = cc[0].number_input(L("JE-14 每个科目同方向最少行数", "JE-14 minimum lines per "
+                                      "account and side"), 100, 1_000_000,
+                                    int(p["benford_min_n"]), step=100)
+            bz = cc[1].number_input(L("JE-14 z 值阈值", "JE-14 z threshold"), 1.0, 10.0,
+                                    float(p["benford_z"]), step=0.5)
+            bx = cc[2].number_input(L("JE-14 最少超出预期行数", "JE-14 minimum excess lines"),
+                                    1, 1000, int(p["benford_min_excess"]))
             kw = st.text_input(L("异常摘要关键词（正则表达式）", "Unusual description keywords"),
                                p["keywords"])
             if p.get("threshold_basis"):
@@ -1354,7 +1378,8 @@ def je_section(ctx: dict) -> None:
                 planning.set_setting(c, eid, "je_params", {
                     "threshold": thr, "period_end_days": ped, "after_days": aft,
                     "round_unit": ru, "split_days": sd, "split_limit": sl,
-                    "rare_max_lines": rare, "keywords": kw}, ctx["me"])
+                    "rare_max_lines": rare, "keywords": kw, "benford_min_n": bn,
+                    "benford_z": bz, "benford_min_excess": bx}, ctx["me"])
                 st.rerun()
     cc = st.columns([2, 1])
     ent = cc[0].selectbox(L("公司", "Company"), list(names), format_func=names.get,
@@ -1379,7 +1404,6 @@ def je_section(ctx: dict) -> None:
                      "(recorded outcomes are kept by voucher)."))
     if not len(fl):
         st.info(L("尚无提示（或尚未运行）。", "No flags (or not run yet)."))
-        c.close()
         return
     fl = fl.assign(review_status=fl["review_status"].fillna("待处理"))
     f = st.columns(3)
@@ -1414,7 +1438,6 @@ def je_section(ctx: dict) -> None:
     keys = {r.flag_key: f"{r.rule} {r.voucher_key} {r.account_code} {r.amount:,.0f}"
             for r in v.itertuples()}
     if not keys:
-        c.close()
         return
     k = st.selectbox(L("处理提示", "Review a flag"), list(keys), format_func=keys.get,
                      key="je_key")
@@ -1433,7 +1456,167 @@ def je_section(ctx: dict) -> None:
                 st.rerun()
             except ValueError as err:
                 st.error(str(err))
-    c.close()
+
+
+BF_BLUE, BF_SPIKE, BF_INK = "#257de0", "#c8610f", "#344054"
+
+
+def _benford_chart(res: dict) -> None:
+    """Actual share per digit (spikes in amber, labelled) against the law's expectation."""
+    import altair as alt
+    two = res["digits"] == 2
+    spk = {x["digit"] for x in res["spikes"]}
+    act, hi, exp = (L("实际占比", "Actual share"), L("显著高于预期", "Significantly above"),
+                    L("本福特定律预期", "Benford expectation"))
+    df = pd.DataFrame(res["rows"])
+    df["d"] = df["digit"].astype(str)
+    df["kind"] = df["digit"].map(lambda d: hi if d in spk else act)
+    df["series"] = exp
+    df["mark"] = df["digit"].map(lambda d: f"▲ {d}" if d in spk else "")
+    order = list(df["d"])
+    x = alt.X("d:O", sort=order, title=L("前两位数字", "first two digits") if two else
+              L("首位数字", "first digit"),
+              axis=alt.Axis(labelAngle=0, values=[str(v) for v in range(10, 100, 10)]
+                            if two else None),
+              scale=alt.Scale(paddingInner=0.25 if two else 0.35))
+    cscale = alt.Scale(domain=[act, hi, exp], range=[BF_BLUE, BF_SPIKE, BF_INK])
+    color = alt.Color("kind:N", title=None, legend=alt.Legend(orient="top"), scale=cscale)
+    tip = [alt.Tooltip("d:N", title=L("数字", "digits")),
+           alt.Tooltip("count:Q", title=L("实际行数", "count"), format=","),
+           alt.Tooltip("actual:Q", title=L("实际占比", "actual"), format=".2%"),
+           alt.Tooltip("expected:Q", title=L("预期占比", "expected"), format=".2%"),
+           alt.Tooltip("expected_count:Q", title=L("预期行数", "expected count"), format=",.1f"),
+           alt.Tooltip("z:Q", title="z", format=".2f")]
+    bars = alt.Chart(df).mark_bar(cornerRadiusEnd=2 if two else 4).encode(
+        x=x, y=alt.Y("actual:Q", title=None, axis=alt.Axis(format="%", grid=True,
+                                                            gridColor="#e7ebf0")),
+        color=color, tooltip=tip)
+    line = alt.Chart(df).mark_line(strokeWidth=2, point=alt.OverlayMarkDef(
+        size=0 if two else 64, filled=True, stroke="white", strokeWidth=2)).encode(
+        x=x, y="expected:Q", color=alt.Color("series:N", scale=cscale, title=None,
+                                             legend=alt.Legend(orient="top")), tooltip=tip)
+    labels = alt.Chart(df[df["mark"] != ""]).mark_text(dy=-8, color=BF_INK, fontSize=11).encode(
+        x=x, y="actual:Q", text="mark:N")
+    st.altair_chart((bars + line + labels).resolve_scale(color="shared").properties(height=260),
+                    width="stretch")
+
+
+def _benford_tab(c, eid, ctx, names) -> None:
+    from engines import benford
+    st.caption(L("本福特定律：自然形成、跨越几个数量级的金额，首位数字为 1 的约占 30.1%，为 9 的约占 4.6%。某个数字"
+                 "或数字组合明显偏多（例如报销金额集中在审批限额以下）是查看这些分录的提示，不代表存在舞弊或错报。"
+                 "方法参照 Nigrini《Forensic Analytics》（第 2 版）：首位数字、前两位数字检验，逐个数字的 z 检验"
+                 "（连续性校正）及平均绝对偏差（MAD）；开源工具 benford_py（BSD-3）作参照，本系统按公式自行实现。"
+                 "编号、单价、受限额约束的金额本身不服从该定律；小于 10 的金额不计入。前两位数字有 90 个组合，"
+                 "即使金额完全服从该定律，按默认阈值（z ≥ 3.5）约 4% 的总体也会因随机波动出现一个提示（模拟测算）。"
+                 "分录测试规则 JE-14 对每个科目同方向的分录行运行前两位数字检验。",
+                 "Benford's law: amounts that arise naturally and span several orders of "
+                 "magnitude start with 1 about 30.1% of the time and with 9 about 4.6%. A "
+                 "digit (or pair) far above expectation - e.g. claims just under an approval "
+                 "limit - is a prompt to look at those entries, not a finding. Method after "
+                 "Nigrini, Forensic Analytics (2nd ed.): first-digit and first-two-digits "
+                 "tests, per-digit z with continuity correction, mean absolute deviation "
+                 "(MAD); benford_py (BSD-3) was the reference, the formulas are implemented "
+                 "here. Assigned numbers, prices and capped amounts do not follow the law; "
+                 "amounts under 10 are left out. With 90 digit pairs, about 4% of "
+                 "populations that follow the law exactly still show one spike by chance at "
+                 "the default z ≥ 3.5 (simulated). Rule JE-14 runs the first-two-digits "
+                 "test per account and side."))
+    cc = st.columns([2, 3, 2])
+    ent = cc[0].selectbox(L("公司", "Company"), list(names), format_func=names.get,
+                          key="bf_ent")
+    groups = [g for g in fieldwork.benford_groups(c, eid, ent) if g["n"]]
+    if not groups:
+        st.info(L("序时账中没有可检验的金额。", "No amounts to test in the journal."))
+        return
+    side_en = {"借方": "debits", "贷方": "credits"}
+
+    def label(g):
+        if g["account_code"] == fieldwork.ALL_LINES:
+            return L(f"全部分录行 · {g['side']} · {g['n']:,} 行",
+                     f"All lines · {side_en[g['side']]} · {g['n']:,}")
+        return L(f"{g['account_code']} {g['account_name']} · {g['side']} · {g['n']:,} 行",
+                 f"{g['account_code']} {g['account_name']} · {side_en[g['side']]} · {g['n']:,}")
+
+    by_key = {g["key"]: g for g in groups}
+    key = cc[1].selectbox(L("总体（科目及方向）", "Population (account and side)"), list(by_key),
+                          format_func=lambda k: label(by_key[k]), key=f"bf_pop_{ent}")
+    g = by_key[key]
+    digits = cc[2].radio(L("检验", "Test"), [2, 1], horizontal=True,
+                         index=0 if g["n"] >= 1000 else 1, key=f"bf_d_{ent}_{key}",
+                         format_func=lambda d: L("前两位数字", "First two") if d == 2
+                         else L("首位数字", "First digit"))
+    p = fieldwork.je_params(c, eid)
+    res = fieldwork.benford_analysis(g, digits, p)
+    conf = res["conformity"]
+    m = st.columns(4)
+    m[0].metric(L("参与检验的金额", "Amounts tested"), f"{res['n']:,}",
+                help=L(f"小于 10 的 {res['n_small']} 行不计入", f"{res['n_small']} under 10 "
+                       f"left out"))
+    m[1].metric("MAD", f"{res['mad']:.4f}")
+    m[2].metric(L("仅随机误差时的预期 MAD", "MAD from noise alone"),
+                f"{res['mad_noise']:.4f}" if res["mad_noise"] else "—")
+    m[3].metric(L("符合程度（Nigrini 区间）", "Conformity (Nigrini)"),
+                L(benford.CONFORMITY[conf], benford.CONFORMITY_EN[conf]))
+    if res["n"] < res["min_n"]:
+        st.warning(L(f"金额不足 {res['min_n']:,} 个，不判断符合程度，也不提示异常数字；图表仅供参考。",
+                     f"Fewer than {res['min_n']:,} amounts: no conformity and no spikes; "
+                     f"the chart is for reference only."))
+    else:
+        ub = benford.MAD_RANGES[digits][1][0]
+        if res["mad_noise"] > ub * 0.8:
+            st.caption(L(f"按此数量，即使金额完全服从本福特定律，随机误差也会使 MAD 约为 {res['mad_noise']:.4f}"
+                         f"（“可接受”上限 {ub}）。Nigrini 的 MAD 区间按大量数据设定，金额较少时以逐个数字的 z 检验为主。",
+                         f"With this many amounts, noise alone gives a MAD of about "
+                         f"{res['mad_noise']:.4f} (acceptable up to {ub}). Nigrini's MAD "
+                         f"ranges assume large data sets; rely on the per-digit z test."))
+    _benford_chart(res)
+    with st.expander(L("逐个数字的结果（表格）", "Per-digit results (table)")):
+        t = pd.DataFrame(res["rows"]).rename(columns={
+            "digit": L("数字", "Digits"), "count": L("实际行数", "Count"),
+            "actual": L("实际占比", "Actual"), "expected": L("预期占比", "Expected"),
+            "expected_count": L("预期行数", "Expected count"), "excess": L("超出行数", "Excess"),
+            "z": "z"})
+        st.dataframe(t, hide_index=True, width="stretch", height=280, column_config={
+            L("实际占比", "Actual"): st.column_config.NumberColumn(format="percent"),
+            L("预期占比", "Expected"): st.column_config.NumberColumn(format="percent"),
+            L("预期行数", "Expected count"): st.column_config.NumberColumn(format="%.1f"),
+            L("超出行数", "Excess"): st.column_config.NumberColumn(format="%.1f"),
+            "z": st.column_config.NumberColumn(format="%.2f")})
+    if not res["spikes"]:
+        if res["n"] >= res["min_n"]:
+            st.success(L(f"没有数字显著高于预期（z ≥ {p['benford_z']}，且至少超出 "
+                         f"{p['benford_min_excess']} 行）。",
+                         f"No digit significantly above expectation (z ≥ {p['benford_z']} "
+                         f"and at least {p['benford_min_excess']} more lines)."))
+        return
+    st.markdown(L("**显著高于预期的数字**", "**Digits significantly above expectation**"))
+    for s in res["spikes"]:
+        where = "；".join(L(f"其中 {b['count']} 行在 {b['low']:,.0f} 至 {b['high'] - 0.01:,.2f}"
+                           f"（按该数量级行数预期约 {b['expected']:.1f} 行）",
+                           f"{b['count']} between {b['low']:,.0f} and {b['high'] - 0.01:,.2f} "
+                           f"(about {b['expected']:.1f} expected at that magnitude)")
+                         for b in s["bands"])
+        with st.expander(L(f"▲ {s['digit']}：实际 {s['count']} 行，预期约 {s['expected_count']:.1f} 行，"
+                           f"z = {s['z']:.2f}", f"▲ {s['digit']}: {s['count']} lines, about "
+                           f"{s['expected_count']:.1f} expected, z = {s['z']:.2f}")
+                         + (f" — {where}" if where else "")):
+            ls = pd.DataFrame(s["lines"])
+            ls["amount"] = ls.apply(benford.line_amount, axis=1)
+            cols = ["voucher_key", "voucher_date", "account_code", "description", "counterparty",
+                    "amount", "source_row"]
+            out = ls[cols].sort_values("amount", ascending=False).rename(columns={
+                "voucher_key": L("凭证", "Voucher"), "voucher_date": L("日期", "Date"),
+                "account_code": L("科目", "Account"), "description": L("摘要", "Description"),
+                "counterparty": L("往来单位", "Counterparty"), "amount": L("金额", "Amount"),
+                "source_row": L("原始行号", "File row")})
+            st.dataframe(out, hide_index=True, width="stretch", height=min(38 + 35 * len(out), 320),
+                         column_config=_money(out, [L("金额", "Amount")]))
+    st.caption(L("每个科目同方向的分录行达到 JE-14 最少行数时，分录测试规则会把集中数量级内的分录列为提示，"
+                 "在“分录测试规则”中逐条处理。",
+                 "When an account and side has at least JE-14's minimum lines, the lines in "
+                 "the magnitude holding the excess are listed as JE-14 flags under "
+                 "Journal-entry rules, to be reviewed one by one."))
 
 
 # ============================================================ module 12: misstatements

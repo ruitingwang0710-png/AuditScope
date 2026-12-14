@@ -341,6 +341,19 @@ CREATE TABLE IF NOT EXISTS ic_details (
     company TEXT, counterparty TEXT, item TEXT, line TEXT, amount REAL, cost REAL,
     unsold REAL, note TEXT, PRIMARY KEY (cds_id, row_id)
 );
+-- V4.3: fully digital e-invoices (数电票) read from their XML, one row per invoice
+-- and company (an intercompany invoice is one company's output and another's
+-- input); the figures are kept as read
+CREATE TABLE IF NOT EXISTS einvoices (
+    einv_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER, entity_id INTEGER,
+    file_id INTEGER, member TEXT, direction TEXT, invoice_number TEXT, invoice_type TEXT,
+    issue_date TEXT, seller_name TEXT, seller_tax_id TEXT, buyer_name TEXT,
+    buyer_tax_id TEXT, amount_ex_tax REAL, tax REAL, amount_inc_tax REAL,
+    is_red INTEGER DEFAULT 0, original_number TEXT, remark TEXT, items TEXT, issues TEXT,
+    imported_by TEXT, imported_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_einvoices ON einvoices (engagement_id, entity_id,
+                                                             invoice_number);
 """
 
 

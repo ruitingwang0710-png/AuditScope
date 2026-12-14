@@ -94,7 +94,8 @@
     "RF-01",
     "ML-01",
     "RISK-02",
-    "JET-01"
+    "JET-01",
+    "JET-02"
    ]
   },
   {
@@ -212,6 +213,7 @@
     "EVR-01",
     "INT-01",
     "XCHK-01",
+    "XCHK-02",
     "JNL-01",
     "POP-01"
    ]
@@ -1106,6 +1108,21 @@
    ]
   },
   {
+   "id": "XCHK-02",
+   "name": "序时账收入与销项数电票核对（X-11）",
+   "module": "9 明细数据接收",
+   "kind": "数据检查",
+   "basis": "实务做法",
+   "description": "读取数电票 XML（按公开资料中的元素名，不是官方规范；拒绝含实体声明的 XML），序时账全部收入凭证与销项发票逐笔核对：发票号码、客户及金额、分次开票、购买方、红字发票；列出跨期、收入无发票、发票无收入、金额或购买方不一致；差异作为向客户询问的事项，不作为结论",
+   "tests": [
+    "tests/test_v43_engines.py::test_entity_declarations_are_refused",
+    "tests/test_v43_engines.py::test_matching_rules_and_their_basis",
+    "tests/test_v43_engines.py::test_red_letter_invoice_with_and_without_the_revenue_reversed",
+    "tests/test_v43_engines.py::test_cut_off_across_the_period_end_and_subsequent_revenue",
+    "tests/test_v43_demo.py::test_x11_finds_every_planted_difference"
+   ]
+  },
+  {
    "id": "JNL-01",
    "name": "序时账导入及检查（J-01 – J-07）",
    "module": "9 明细数据接收",
@@ -1250,6 +1267,20 @@
     "tests/test_p1_engines.py::test_je_rules_one_flag_per_voucher_and_missing_fields_not_run",
     "tests/test_p1_engines.py::test_reversal_after_period_end_and_unusual_revenue_counterpart",
     "tests/test_p1_engines.py::test_intercompany_entries_are_one_prompt_per_company_and_account"
+   ]
+  },
+  {
+   "id": "JET-02",
+   "name": "首位数字检验（本福特定律，JE-14）",
+   "module": "10.2 异常交易提示",
+   "kind": "提示",
+   "basis": "实务做法",
+   "description": "按科目及借贷方向对分录行金额做首位数字、前两位数字检验（参照 Nigrini：逐个数字 z 检验及平均绝对偏差 MAD，并显示仅由随机误差产生的预期 MAD）；行数达到最少行数时，JE-14 只提示显著偏高数字所在数量级内的分录行；z 阈值、最少行数为示例参数；提示不代表舞弊或错报",
+   "tests": [
+    "tests/test_v43_engines.py::test_planted_amounts_under_a_limit_are_a_spike_in_their_band",
+    "tests/test_v43_engines.py::test_je14_flags_the_band_not_every_line_with_the_digits",
+    "tests/test_v43_engines.py::test_je14_not_run_when_no_account_has_enough_lines",
+    "tests/test_v43_demo.py::test_je14_flags_the_claims_just_under_the_approval_limit"
    ]
   },
   {

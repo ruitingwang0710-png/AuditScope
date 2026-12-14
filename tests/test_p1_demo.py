@@ -43,7 +43,7 @@ def test_journal_versions_and_line_provenance(demo):
     c, eid, sales = demo["c"], demo["eid"], demo["ids"][D.SALES]
     ds = fieldwork.journal_datasets(c, eid)
     cur = ds[(ds["doc_kind"] == "本期序时账") & (ds["is_current"] == 1)].iloc[0]
-    assert cur["entity_id"] == sales and cur["n_vouchers"] == 191
+    assert cur["entity_id"] == sales and cur["n_vouchers"] == 203
     assert cur["total_debit"] == pytest.approx(cur["total_credit"])
     sub = ds[ds["doc_kind"] == "期后序时账"].iloc[0]
     assert sub["n_vouchers"] == 3
@@ -88,8 +88,9 @@ def test_planted_journal_entries_are_flagged(demo):
             ("JE-10", "2026-11 记-8")} <= got
     je11 = fl[fl["rule"] == "JE-11"]
     assert len(je11) == 1 and "23 笔" in je11.iloc[0]["message"]
-    # one flag per voucher and rule, on the voucher's largest line
-    assert not fl.duplicated(["rule", "voucher_key"]).any()
+    # one flag per voucher and rule, on the voucher's largest line (JE-14 flags
+    # lines: each claim in a monthly expense voucher is its own amount)
+    assert not fl[fl["rule"] != "JE-14"].duplicated(["rule", "voucher_key"]).any()
 
 
 def test_je_review_needs_a_note_and_survives_a_rerun(demo):

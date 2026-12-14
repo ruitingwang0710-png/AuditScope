@@ -234,6 +234,24 @@ Deliverables:
       with Streamlit AppTest, module 3 imports and re-runs driven in AppTest;
       modules 0 and 3 checked in the browser
 
+### V4.3 - leading digits (Benford's law) and e-invoices (数电票) (done)
+- [x] `engines/benford.py`: first and first-two digits tests, per-digit z,
+      MAD with Nigrini's ranges and the noise-only MAD, spikes located by
+      magnitude; JE-14 in `engines/journal_checks.py` (default z >= 3.5,
+      chosen by simulation)
+- [x] `ingest/einvoice.py` standard-library XML / ZIP reader with an entity
+      guard and size limits; `engines/einvoice_match.py` X-11; `einvoice.py`
+      service; `einvoices` table, additive migration tested on a V4.2 database
+- [x] Module 10.2 leading-digit tab with a chart; module 9 e-invoice tab;
+      sample outcome on 10.1 and evidence prefill on 11; dashboard open items;
+      two draft working-paper sheets; two rules in the standards registry
+- [x] 华辰科技集团 demo: 1,059 expense claims with 19 planted near a limit;
+      38 simulated output invoices with 7 planted differences; 53 planted
+      issues in total; demo files rebuilt byte for byte
+- [x] 35 more tests (355 in total); modules 0, 2, 9, 10.1, 10.2 and 11
+      opened in zh and en with Streamlit AppTest; modules 9 and 10.2 checked
+      in the browser
+
 ---
 
 ## Milestones

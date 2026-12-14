@@ -234,9 +234,10 @@ def _ins(check_id: str, name: str, cause: str) -> dict:
 
 def run_cross_checks(c, eid: int, by: str | None = None) -> list[dict]:
     """
-    Run X-01, X-03 to X-10 on what has been received and save the results
+    Run X-01, X-03 to X-11 on what has been received and save the results
     (X-02 runs when a journal is confirmed, module 9; X-07 to X-10 are in
-    consol.py). Each check that cannot run says which document is missing.
+    consol.py, X-11 in einvoice.py). Each check that cannot run says which
+    document is missing.
     """
     c.execute("DELETE FROM cross_check_results WHERE engagement_id=? AND scope='cross'", (eid,))
     files = _records(pd.read_sql("SELECT file_id, original_name, doc_type, doc_stage, "
@@ -383,6 +384,8 @@ def run_cross_checks(c, eid: int, by: str | None = None) -> list[dict]:
 
     db.log_change(c, eid, "cross_checks", "run", None, _now(), "运行跨文件勾稽", by)
     consol.run_checks(c, eid, by)       # X-07 .. X-10 (V4.2)
+    import einvoice                     # X-11 (V4.3); late import: it imports this module
+    einvoice.run_check(c, eid, by)
     c.commit()
     return cross_results(c, eid).to_dict("records")
 

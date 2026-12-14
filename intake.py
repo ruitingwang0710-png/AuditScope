@@ -47,7 +47,7 @@ DOC_TYPES = ["科目余额表", "集团架构及子公司清单", "财务报表"
              "上年度审计报告", "合并报表底稿", "合并调整及抵销分录", "关联方清单", "会计政策",
              "企业基本情况介绍", "营业执照", "公司章程", "组织架构", "业务流程说明",
              "内部控制制度", "重大合同清单", "董事会及股东会会议纪要", "序时账",
-             "集团内部往来明细", "集团内部交易明细", "其他客户资料"]
+             "集团内部往来明细", "集团内部交易明细", "电子发票（数电票）", "其他客户资料"]
 FS_STAGES = ["客户原始报表", "客户更新报表", "审计调整前报表", "审计调整后报表", "最终报表"]
 CORE_DOCS = ["科目余额表", "集团架构及子公司清单", "科目组成及明细", "财务报表"]
 OPTIONAL_DOCS = ["会计科目表", "上年度审计报告", "合并报表底稿", "关联方清单", "会计政策",
@@ -149,7 +149,7 @@ def store_file(c, eid: int, content: bytes, name: str, doc_type: str, by: str,
     """Keep the original file and its hash. Returns (file_id, name of identical file)."""
     ext = os.path.splitext(name)[1].lower().lstrip(".")
     if ext not in ("xlsx", "xlsm", "xls", "csv", "txt", "pdf", "docx", "doc", "png", "jpg",
-                   "jpeg"):
+                   "jpeg", "zip", "xml"):
         raise ValueError(f"不支持的文件类型 .{ext}")
     h = reader.file_hash(content)
     dup = c.execute("SELECT original_name FROM source_files WHERE engagement_id=? AND "
@@ -438,7 +438,8 @@ def cross_document_checks(c, eid: int) -> list[dict]:
             ("X-07", "单体数据与合并底稿勾稽", "合并报表底稿"),
             ("X-08", "合并底稿内部勾稽", "合并报表底稿"),
             ("X-09", "合并调整及抵销分录勾稽", "合并调整及抵销分录"),
-            ("X-10", "内部往来、交易及权益抵销完整性", "合并调整及抵销分录")]
+            ("X-10", "内部往来、交易及权益抵销完整性", "合并调整及抵销分录"),
+            ("X-11", "序时账收入与销项发票核对", "电子发票（数电票）")]
     out = []
     for cid, name, doc in need:
         got = stored[stored["check_id"] == cid]
@@ -459,6 +460,7 @@ def cross_document_checks(c, eid: int) -> list[dict]:
                         "cause": "序时账已收到，尚未在模块 9 确认导入" if cid == "X-02" else
                         "资料已收到，尚未在“3 集团财务数据”导入" if cid in ("X-07", "X-08", "X-09",
                                                                     "X-10") else
+                        "数电票已收到，尚未在模块 9 导入" if cid == "X-11" else
                         "资料已收到，尚未运行勾稽"})
     return out
 

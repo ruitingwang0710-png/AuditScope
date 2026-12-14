@@ -113,7 +113,7 @@ standards and the full done / not-done list: [`CN_REFACTOR_REVIEW.md`](CN_REFACT
 | 5 | Journal import (序时账): field recognition, voucher carry-down, file rows kept, versions; J-01..J-07 and reconciliation to TB movements (X-02) | 9 | done |
 | 6 | Cross-document checks X-01, X-03..X-06 with follow-ups and an intercompany pair table (X-07..X-10 in V4.2) | 2 | done |
 | 7 | Populations defined and reconciled before sampling; exclusions recorded; specific items vs statistical / non-statistical sampling labelled (CSA 1314) | 10.1 | done |
-| 8 | Journal-entry testing JE-01..JE-13 by voucher; rules lacking fields shown as not run; reviewed outcomes kept across re-runs | 10.2 | done |
+| 8 | Journal-entry testing JE-01..JE-13 by voucher; rules lacking fields shown as not run; reviewed outcomes kept across re-runs (JE-14 in V4.3) | 10.2 | done |
 | 9 | Misstatements (CSA 1251): AJE / RJE / DIS, effects, net vs gross, disclosure items evaluated separately, review by someone else, adjusted TB beside the client TB | 12 | done |
 | 10 | Foreign-currency translation (CAS 19) with rates and their source; translated entities included in aggregate, benchmarks and scope | 3 | done |
 | 11 | Dashboard planning and fieldwork metrics and open items | 0 | done |
@@ -137,13 +137,35 @@ The system checks the consolidation the client prepared; it does not prepare one
 | 10 | Dashboard open items routed to module 3; working-paper sheets 合并抵销分析 and 合并六层数据 | 0, 13 | done |
 | 11 | Demo: workpaper, 9 entries, intercompany details; 9 planted consolidation issues, each with a test; demo files rebuilt byte for byte | 1, 3 | done |
 
+### V4.3 - leading digits and e-invoices (done)
+Two analyses now common in practice. Method after Nigrini, *Forensic
+Analytics* (2nd ed.); benford_py (BSD-3) used as a reference, the test
+implemented from the formulas. cninvoice (MIT) also reads 数电票 but was not
+added as a dependency: the standard-library XML reader needs no OCR models.
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | Leading-digit test (Benford's law) per account and side: first and first-two digits, per-digit z with continuity correction, MAD vs Nigrini's ranges and the MAD noise alone gives at that size; no conformity call when there are too few amounts | 10.2 | done |
+| 2 | JE-14: flags only the lines in the magnitude holding the excess (e.g. 49,000 to 49,999.99); default z >= 3.5 (simulated: about 4% of conforming populations show a chance spike, 18% at 3.0) | 10.2 | done |
+| 3 | Chart (actual share, spike in a second colour, expected line), per-digit table and the lines behind each spike | 10.2 | done |
+| 4 | 数电票 XML / ZIP reader: element names with or without a namespace (published samples, not an official schema), full-width digits, red-letter invoices, items; DOCTYPE / entity declarations refused; size limits; PDF / OFD listed with the reason | 9 | done |
+| 5 | Import: output / input by tax ID then name, other companies' invoices refused, duplicates skipped; new document type, module 1 takes ZIP / XML | 1, 9 | done |
+| 6 | X-11 every revenue voucher vs the output invoices, five matching steps stated per pair: cut-off, revenue without invoice, invoice without revenue (with a possible advance-receipt line), reversal without red invoice, amount, buyer, red invoice with revenue not reversed | 9 | done |
+| 7 | X-11 saved with the cross-document checks and follow-ups; re-run on a new journal and with the cross-document checks; stale flag | 2, 9 | done |
+| 8 | Samples show their voucher's X-11 outcome; module 11 prefills the invoice as evidence and an exception when it does not agree | 10.1, 11 | done |
+| 9 | Dashboard open items routed to module 9; working-paper sheets 首位数字检验 and 收入与发票核对 | 0, 13 | done |
+| 10 | Demo: 1,059 expense claims (19 just under a 50,000 limit, closing balances unchanged); 38 simulated output invoices marked as demo data with fictional tax IDs, 7 planted differences; 8 more expected results (53 in total); files rebuilt byte for byte | 1, 9, 10.2 | done |
+| 11 | V4.2 database migration (einvoices table) | - | done |
+
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at
 acquisition and goodwill, dividends and investment income, opening retained
 earnings, deferred tax on unrealised profit, upstream sales, consolidated cash
 flow statement); cross-account and cross-file matching; evidence-transaction-
 assertion-procedure model; prior-year income statement from last year's financial statements; aging and
-cash-flow analytics; group instruction letters; Chinese text for the
+cash-flow analytics; input invoices against purchases and expenses; reading
+数电票 PDF / OFD and invoice verification results; delivery notes for cut-off;
+group instruction letters; Chinese text for the
 messages the V3 engines generate (red-flag descriptions, scope reasons, activity
 feed); one record for the module 7 adjustments and module 12 misstatements; full
 working-paper set; preparer / reviewer workflow; finer permissions; the 2026

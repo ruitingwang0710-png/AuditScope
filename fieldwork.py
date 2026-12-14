@@ -14,12 +14,15 @@ definition before sampling), 10.2 (journal-entry testing flags) and 12
                 transactions table the existing sampling engines read
   je flags      journal-entry rules (engines.journal_checks); a flag is a
                 prompt, reviewed by the auditor
+  leading digits  Benford's law per account and side (engines.benford, V4.3):
+                the analysis behind JE-14, shown for any population
   misstatements entries with debit / credit lines; the client's trial balance
                 is never changed - the adjusted TB is a separate view
 """
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict
 
 import pandas as pd
@@ -27,7 +30,7 @@ import pandas as pd
 import db
 import intake
 import planning
-from engines import journal_checks, misstatements, sampling, tb_checks
+from engines import benford, journal_checks, misstatements, sampling, tb_checks
 from ingest import header as hdr
 from ingest import journal as jn
 from ingest import reader
@@ -98,6 +101,9 @@ def confirm_journal(c, eid: int, entity_id: int, file_id: int, sheet: str, resul
     c.commit()
     if kind == DOC_KINDS[0]:
         run_journal_checks(c, eid, jds, by)
+    import einvoice                     # late import: einvoice imports this module
+    if entity_id in einvoice.entities_with_invoices(c, eid):
+        einvoice.run_check(c, eid, by)  # X-11 follows the journal it reads
     return int(jds)
 
 
@@ -252,6 +258,53 @@ def je_flags(c, eid: int) -> pd.DataFrame:
                        "r.flag_key=f.flag_key WHERE f.engagement_id=? ORDER BY "
                        "CASE f.severity WHEN 'High' THEN 0 WHEN 'Medium' THEN 1 ELSE 2 END, "
                        "f.rule, f.amount DESC", c, params=(eid,))
+
+
+ALL_LINES = "全部"
+
+
+def benford_groups(c, eid: int, entity_id: int) -> list[dict]:
+    """
+    Populations for the leading-digit test, largest first: each account and
+    side of the current journal (closing entries left out), then all debit
+    lines and all credit lines.
+    """
+    jds = current_journal(c, eid, entity_id)
+    if not jds:
+        return []
+    p = je_params(c, eid)
+    closing = re.compile(p["skip_closing"]) if p.get("skip_closing") else None
+
+    def skip(ln):
+        return bool(closing and ln.get("description") and closing.search(ln["description"]))
+
+    lines = journal_lines(c, jds)
+    groups = benford.journal_groups(lines, skip)
+    out = [{"key": f"{code}|{side}", "account_code": code,
+            "account_name": ls[0].get("account_name") or "", "side": side, "lines": ls,
+            "n": sum(1 for x in ls if benford.leading(benford.line_amount(x), 1))}
+           for (code, side), ls in groups.items()]
+    out.sort(key=lambda g: (-g["n"], g["account_code"], g["side"]))
+    for side in ("借方", "贷方"):
+        ls = [x for g in out if g["side"] == side for x in g["lines"]]
+        out.append({"key": f"{ALL_LINES}|{side}", "account_code": ALL_LINES, "account_name": "",
+                    "side": side, "lines": ls,
+                    "n": sum(1 for x in ls if benford.leading(benford.line_amount(x), 1))})
+    return out
+
+
+def benford_analysis(group: dict, digits: int, params: dict | None = None) -> dict:
+    """The leading-digit test on one population, with the lines behind each spike."""
+    p = {**journal_checks.DEFAULT_JE, **(params or {})}
+    bp = {**journal_checks.benford_params(p), "min_n_first": 500}
+    amts = [benford.line_amount(x) for x in group["lines"]]
+    res = benford.analyse(amts, digits, bp)
+    for s in res["spikes"]:
+        s["lines"] = [x for x in group["lines"]
+                      if benford.leading(benford.line_amount(x), digits) == s["digit"]]
+        s["bands"] = benford.spike_bands(amts, s["digit"], bp["min_excess"]) if digits == 2 \
+            else []
+    return res
 
 
 def je_not_run(c, eid: int, entity_id: int) -> dict:
@@ -590,7 +643,8 @@ _AREA_EN = {"跨资料勾稽": "Cross-document checks", "合并勾稽": "Consoli
             "初步分析": "Preliminary analytics",
             "风险评估": "Risk assessment", "集团审计范围": "Group scoping",
             "客户资料": "Client requests", "抽样总体": "Populations",
-            "分录测试": "Journal-entry testing", "错报": "Misstatements"}
+            "分录测试": "Journal-entry testing", "错报": "Misstatements",
+            "收入与发票核对": "Revenue vs e-invoices"}
 
 
 def p1_status(c, eid: int) -> dict:
@@ -609,15 +663,27 @@ def p1_status(c, eid: int) -> dict:
     # cross-document checks
     xs = intake.cross_document_checks(c, eid)
     x_bad = [x for x in xs if x["status"] in (tb_checks.FAILED, tb_checks.WARNING)]
-    import consol                       # late import: consol imports this module
+    import consol                       # late imports: both import this module
+    import einvoice
     for x in x_bad:
         cs = x["check_id"] in consol.CHECK_IDS
+        ev = x["check_id"] == "X-11"
         item("High" if x["status"] == tb_checks.FAILED else "Medium",
-             "合并勾稽" if cs else "跨资料勾稽",
+             "合并勾稽" if cs else "收入与发票核对" if ev else "跨资料勾稽",
              f"{x['check_id']} {x['check_name']}：{x['cause'] or x['status']}",
-             9 if x["check_id"] == "X-02" else 3 if cs else 2,
+             9 if x["check_id"] in ("X-02", "X-11") else 3 if cs else 2,
              f"{x['check_id']} {'consolidation' if cs else 'cross-document'} check "
              f"{x['status']}: {x['cause'] or x['status']}")
+
+    # e-invoices (V4.3)
+    ev_st = einvoice.status(c, eid)
+    if ev_st["files"] and not ev_st["invoices"]:
+        item("Medium", "收入与发票核对", "已收到数电票，尚未导入", 9,
+             "E-invoices received, not imported")
+    ev_changed = einvoice.stale(c, eid)
+    if ev_changed:
+        item("Medium", "收入与发票核对", "发票核对之后序时账有变化，需重新运行：" + "；".join(ev_changed),
+             9, "The journal changed after X-11 ran - re-run it: " + "; ".join(ev_changed))
 
     # the client's consolidation (P2)
     cst = consol.status(c, eid)
@@ -722,6 +788,11 @@ def p1_status(c, eid: int) -> dict:
             "consol_imported": sum(v["imported"] for v in cst.values()),
             "consol_issues": sum(1 for x in x_bad if x["check_id"] in consol.CHECK_IDS),
             "consol_stale": bool(changed),
+            "einvoices": ev_st["invoices"],
+            "einvoice_issues": int(c.execute(
+                "SELECT COUNT(*) FROM cross_check_results WHERE engagement_id=? AND "
+                "scope='cross' AND check_id='X-11' AND status IN (?,?)",
+                (eid, tb_checks.FAILED, tb_checks.WARNING)).fetchone()[0]),
             "analytics_open": len(an_open), "analytics_run": bool(last),
             "risks": len(rk), "risks_to_assess": to_assess, "significant_risks": sig,
             "components": len(comps), "components_decided": decided,

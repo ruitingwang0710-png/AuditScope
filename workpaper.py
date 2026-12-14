@@ -23,7 +23,7 @@ V4 adds Chinese sheets after the intake sheets, each marked 底稿状态：草�
 reviewed: 跨资料勾稽, 合并抵销分析 and 合并六层数据 (V4.2, when the client's
 consolidation data is imported), 初步分析, 风险评估, 了解被审计单位, 集团审计范围,
 组成部分重要性, 组成部分注册会计师, 客户资料清单, 序时账, 抽样总体, 分录测试,
-AJE审计调整分录, RJE重分类分录, 错报汇总SUM, 调整后余额表, 未结事项.
+首位数字检验 and 收入与发票核对 (V4.3), AJE审计调整分录, RJE重分类分录, 错报汇总SUM, 调整后余额表, 未结事项.
 
     python pipeline.py --export auditscope_wp.xlsx
 """
@@ -55,7 +55,8 @@ AMOUNT_COLS = {"revenue", "pbt", "assets", "liabilities", "prior_year_adjustment
                "debit", "credit", "client", "corrected_adj", "adjusted", "uncorrected",
                "pl_before_tax", "disclosure_amount", "component_materiality",
                "component_te", "reporting_threshold", "raw", "audit_adj", "pre_elim",
-               "consol_adj", "elim", "consolidated"}
+               "consol_adj", "elim", "consolidated", "invoice_ex_tax",
+               "invoice_tax", "invoice_inc_tax"}
 PCT_COLS = {"percentage", "te_percentage", "sad_percentage", "progress"}
 WRAP_COLS = {"scope_reason", "testing_reason", "selection_reason", "reuse_reason",
              "description", "recommended_action", "review_note", "note", "cause",
@@ -367,6 +368,42 @@ def _p1_sheets(wb, con, eid: int) -> None:
            "account_code", "account_name", "counterparty", "description", "amount",
            "source_row", "message", "review_status", "review_note", "reviewed_by",
            "reviewed_at"])
+
+    # V4.3: the first-two-digits test behind JE-14, and revenue vs output e-invoices
+    from engines import benford
+    p = fieldwork.je_params(con, eid)
+    bf = []
+    for e in intake_entities(con, eid):
+        for g in fieldwork.benford_groups(con, eid, e["entity_id"]):
+            if g["account_code"] == fieldwork.ALL_LINES or g["n"] < int(p["benford_min_n"]):
+                continue
+            res = fieldwork.benford_analysis(g, 2, p)
+            spk = {x["digit"] for x in res["spikes"]}
+            bf += [{"公司": e["entity_name"], "科目": g["account_code"],
+                    "科目名称": g["account_name"], "方向": g["side"], "金额个数": res["n"],
+                    "MAD": round(res["mad"], 5), "随机误差预期MAD": round(res["mad_noise"], 5),
+                    "符合程度": benford.CONFORMITY[res["conformity"]], "前两位数字": r["digit"],
+                    "实际行数": r["count"], "实际占比": round(r["actual"], 5),
+                    "预期占比": round(r["expected"], 5),
+                    "预期行数": round(r["expected_count"], 1), "z": round(r["z"], 2),
+                    "显著偏高": "是" if r["digit"] in spk else ""} for r in res["rows"]]
+    sheet("首位数字检验", pd.DataFrame(bf),
+          "JE-14 的依据：每个科目同方向分录行的前两位数字检验（本福特定律，Nigrini 方法）。显著偏高是查看"
+          "相关分录的提示，不代表存在舞弊或错报；金额较少时 MAD 区间偏严，以 z 检验为主。")
+    import einvoice
+    ev = []
+    for ent in einvoice.entities_with_invoices(con, eid):
+        r = einvoice.reconcile(con, eid, ent)
+        if r:
+            name = next((e["entity_name"] for e in intake_entities(con, eid)
+                         if e["entity_id"] == ent), "")
+            ev += [{"entity_name": name, **x} for x in r["rows"]]
+    sheet("收入与发票核对", pd.DataFrame(ev),
+          "X-11：序时账每一笔收入凭证与销项数电票核对（全部收入，不是抽样）；收入与发票不含税金额比较，"
+          "匹配依据逐行列示。差异是向客户询问的事项，不是结论。",
+          ["entity_name", "status", "kind_name", "voucher_key", "voucher_date", "journal",
+           "customer", "revenue", "invoice_numbers", "invoice_date", "buyer", "invoice_ex_tax",
+           "invoice_tax", "invoice_inc_tax", "difference", "basis", "cause", "source_row"])
 
     items = fieldwork.misstatement_items(con, eid)
     for kind, title in (("审计调整分录", "AJE审计调整分录"), ("审计重分类分录", "RJE重分类分录")):

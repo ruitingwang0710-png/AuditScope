@@ -457,6 +457,53 @@ Choices made without asking:
 | X-10 reference amounts kept simple (book equity, stock × margin) and labelled as such | fair-value adjustments, deferred tax and prior-year items need data the client has not given; stated as not done |
 | Demo workbooks written with a fixed timestamp | rebuilding the demo does not show 17 changed binary files in git |
 
+## 5d. Architecture (V4.3 - leading digits and e-invoices)
+
+Two analyses that are now common in practice, added in the same layers:
+
+```
+UI          pages_p1.py       module 10.2 tab "首位数字检验（本福特定律）": company,
+                              population and test pickers, chart, per-digit table,
+                              the lines behind each spike
+            pages_einvoice.py module 9 tab "电子发票（数电票）": import, X-11 table
+                              with follow-ups, invoice list
+            app.py            sample outcome on 10.1, evidence prefill on 11
+Service     fieldwork.py      populations for the test, spike lines, dashboard items
+            einvoice.py       direction by tax ID, import, X-11 per company,
+                              stale flag, the invoice behind a sample
+Engines     benford           probabilities, z, MAD, noise-only MAD, spikes by
+                              magnitude                   (pure functions, no I/O)
+            journal_checks    JE-14 on top of the benford engine
+            einvoice_match    revenue vouchers, five matching steps, red-letter
+                              links, cut-off, X-11 results
+Ingest      ingest/einvoice.py   standard-library XML / ZIP reader with a guard
+Output      workpaper.py      "首位数字检验" and "收入与发票核对" draft sheets
+```
+
+How it connects to what was there:
+
+- **JE-14** is one more JE rule: its flags go through the same review outcomes,
+  not-run reasons and parameters as JE-01..JE-13. It flags lines, not vouchers,
+  because the excess is in individual amounts.
+- **X-11** results are rows in `cross_check_results`, so module 2, follow-ups,
+  the dashboard and the working paper pick them up; the dashboard routes them
+  to module 9. Confirming a journal and running the cross-document checks
+  re-run X-11; otherwise a newer journal marks it stale.
+- **Samples** link to X-11 through `transaction_hash` -> population line ->
+  voucher, so the outcome follows the sample without a new link table.
+
+Choices made without asking:
+
+| Choice | Reason |
+|---|---|
+| Standard-library XML reader instead of cninvoice (MIT) | XML is structured, so no OCR is needed; cninvoice is a young third-party package with model downloads; fewer dependencies to vet |
+| Element names from published samples, many aliases, with or without namespace | no official schema was found; unreadable files are listed with the reason rather than guessed |
+| DOCTYPE / ENTITY refused, size and member limits | client files are untrusted input; refusing declarations blocks entity expansion and external entities without a new dependency |
+| JE-14 default z >= 3.5 (two digits, at least 1,000 lines per account and side) | simulated on conforming data: chance spikes in about 4% of populations at 3.5 vs 18% at 3.0; at fewer lines the noise-only MAD already exceeds Nigrini's ranges |
+| Noise-only MAD shown beside Nigrini's ranges | the ranges assume large data sets; without it a normal 1,000-line account reads as "nonconformity" |
+| Revenue compared with the invoice amount net of VAT; matching steps in a fixed order, each stated | revenue is booked net; a stated rule lets the auditor judge each pair |
+| Demo invoices marked "演示数据，非真实发票" with fictional tax IDs | simulated data must not look like a real invoice |
+
 ## 6. V1 MVP implementation boundary
 
 **In:** Modules 1-7 + Module 9 lite dashboard; exact-match hash; SQLite
