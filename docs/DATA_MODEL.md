@@ -1,6 +1,6 @@
 # AuditScope - Data Model (ERD)
 
-**Database:** SQLite, one file per engagement plus a registry (V4.0: client data intake tables; V4.1: planning and fieldwork tables - see those sections)
+**Database:** SQLite, one file per engagement plus a registry (V4.0: client data intake tables; V4.1: planning and fieldwork tables; V4.2: the client's consolidation - see those sections)
 All amounts are stored as decimals; every table carries `created_at`.
 `transaction_hash` is the **business key** that threads through sampling, evidence
 and alerts.
@@ -546,7 +546,7 @@ and a re-import creates a new version.
 
 ```
 legal_entities 1──* fx_rates                     (rates + source per foreign entity)
-engagement 1──* cross_check_results              (X-01..X-07, J-01..J-07; scope cross / journal)
+engagement 1──* cross_check_results              (X-01..X-10, J-01..J-07; scope cross / journal)
 legal_entities 1──* journal_datasets 1──* journal_lines ──> transactions (population rows)
 journal_datasets 1──* je_flags ──1 je_flag_reviews (by flag_key: survives a re-run)
 journal_datasets 1──* populations 1──* transactions 1──* samples (population_id)
@@ -585,6 +585,31 @@ engagement 1──* misstatements 1──* misstatement_lines ──> risks
 
 Migration from V4.0 is tested on `tests/fixtures/auditscope_v4_0.sql`
 (`test_p1_demo.py::test_v4_0_database_gets_p1_tables_and_columns`).
+
+### The client's consolidation (V4.2, P2)
+
+Four tables. The client's consolidation workpaper, entries and intercompany
+details are kept as read; the system checks them and never changes them. Each
+confirmed import is a version (`is_current` marks the one in use; older ones
+stay). Results of X-07..X-10 go to `cross_check_results` (scope `cross`) with
+their follow-ups.
+
+```
+source_files 1──* consol_datasets (kind: workpaper / entries / ic_transaction / ic_balance)
+consol_datasets 1──* consol_wp_lines             (kind = workpaper)
+consol_datasets 1──* consol_entries              (kind = entries)
+consol_datasets 1──* ic_details                  (kind = ic_transaction / ic_balance)
+```
+
+| Table | Key | Columns (main) | Notes |
+|---|---|---|---|
+| consol_datasets | cds_id | engagement_id, kind, file_id, sheets (JSON), version_no, is_current, unit, config (JSON: column roles or field map per sheet), row_count, imported_by/at, note | one row per confirmed import; `source_files` of the file is set to 已导入 with the version |
+| consol_wp_lines | cds_id + row_id | sheet, source_row, label (as in the file), line (matched statement line), is_total, entity_amounts (JSON {company: amount}), aggregate, adj_dr, adj_cr, elim_dr, elim_cr, consolidated | amounts in RMB yuan as presented (positive for liabilities, equity and revenue); total and subtotal rows kept but not matched to a line |
+| consol_entries | cds_id + row_id | sheet, source_row, entry_no, entry_type (as the client wrote it), kind (合并调整 / 合并抵销), category, description, label, line, debit, credit, entities | number, type, description and companies carried down from an entry's first row |
+| ic_details | cds_id + row_id | sheet, source_row, kind (transaction / balance), company (seller), counterparty (buyer), item, line, amount, cost, unsold, note | intercompany sales with the seller's cost and the buyer's unsold stock; intercompany balances per company and line |
+
+Migration from V4.1 is tested on `tests/fixtures/auditscope_v4_1.sql`
+(`test_p2_demo.py::test_v4_1_database_gets_the_p2_tables`).
 
 ### Reference data (files, not tables)
 

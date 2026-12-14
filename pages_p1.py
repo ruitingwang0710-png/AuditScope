@@ -60,13 +60,29 @@ def _date(s: str | None, default: dt.date) -> dt.date:
         return default
 
 
+GROUP_CHECKS = {"X-04", "X-07", "X-08", "X-09", "X-10"}       # run on the group, no one company
+
+
+def _text(v) -> str:
+    return v if isinstance(v, str) else ""
+
+
+def _who(check_id: str, entity_name) -> str:
+    """The company a result is about; the group for the group-level checks."""
+    return _text(entity_name) or (L("集团", "Group") if check_id in GROUP_CHECKS else "")
+
+
 def _followup_form(c, eid, df: pd.DataFrame, key: str, ctx: dict) -> None:
     """Management explanation / auditor response on a check result (validation_followups)."""
     if not len(df):
         return
     with st.form(key):
-        items = {r.item_key: f"{r.check_id} {r.entity_name or ''} {r.account_code or ''} "
-                             f"{r.field or ''}".strip() for r in df.itertuples()}
+        items = {}
+        for r in df.itertuples():
+            item, field = _text(r.account_code), _text(r.field)
+            items[r.item_key] = " ".join(x for x in (
+                r.check_id, _who(r.check_id, r.entity_name), item,
+                field if field not in item else "") if x)
         k = st.selectbox(L("记录跟进", "Record follow-up"), list(items), format_func=items.get)
         row = df[df["item_key"] == k].iloc[0]
         mg = st.text_area(L("管理层解释", "Management explanation"),
@@ -86,6 +102,9 @@ def _results_table(df: pd.DataFrame) -> None:
     if not len(df):
         return
     view = df.assign(status=df["status"].map(status_label))
+    if "entity_name" in view.columns:
+        view["entity_name"] = [_who(k, n) for k, n in zip(view["check_id"],
+                                                          view["entity_name"])]
     cols = [x for x in ["entity_name", "check_id", "check_name", "status", "account_code",
                         "expected", "actual", "difference", "method", "cause", "source_ref",
                         "mgmt_explanation", "auditor_response", "follow_up_status"]
@@ -108,10 +127,13 @@ def _results_table(df: pd.DataFrame) -> None:
 def cross_checks_section(c, eid: int, ctx: dict) -> None:
     st.markdown(L("**跨资料勾稽**", "**Cross-document checks**"))
     st.caption(L("X-01 财务报表与映射结果、X-02 序时账与发生额（模块 9 导入时运行）、X-03 科目组成与余额表、"
-                 "X-04 集团内部往来、X-05 外币折算、X-06 余额表与集团架构。差异是向客户询问的事项，不是结论。",
+                 "X-04 集团内部往来、X-05 外币折算、X-06 余额表与集团架构、X-07 至 X-10 客户合并底稿及抵销分录"
+                 "（在“3 集团财务数据”导入后运行）。差异是向客户询问的事项，不是结论。",
                  "X-01 statements vs mapped TB, X-02 journal vs movements (run in module 9), "
                  "X-03 schedules vs TB, X-04 intercompany, X-05 translation, X-06 TBs vs "
-                 "structure. A difference is a question for the client, not a conclusion."))
+                 "structure, X-07 to X-10 the client's consolidation workpaper and entries "
+                 "(run when imported on page 3). A difference is a question for the client, "
+                 "not a conclusion."))
     summ = pd.DataFrame(intake.cross_document_checks(c, eid))
     st.dataframe(summ.assign(status=summ["status"].map(status_label)).rename(columns={
         "check_id": L("检查", "Check"), "check_name": L("名称", "Name"),
@@ -132,7 +154,8 @@ def cross_checks_section(c, eid: int, ctx: dict) -> None:
     ic = planning.ic_rows(c, eid)
     if ic:
         with st.expander(L("集团内部往来余额对照（X-04）", "Intercompany balances (X-04)")):
-            df = pd.DataFrame(ic).rename(columns={
+            df = pd.DataFrame(ic).drop(columns=["a_lines", "b_lines"], errors="ignore")
+            df = df.rename(columns={
                 "company_a": L("公司 A", "Company A"), "a_records": L("A 记录", "A records"),
                 "company_b": L("公司 B", "Company B"), "b_records": L("B 记录", "B records"),
                 "difference": L("差额", "Difference"), "a_accounts": L("A 科目", "A accounts"),

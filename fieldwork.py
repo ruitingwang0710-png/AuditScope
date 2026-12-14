@@ -586,7 +586,8 @@ def selection_kind(sample_type: str | None) -> str:
 
 
 # ----------------------------------------------------------------- dashboard (spec 6.2)
-_AREA_EN = {"跨资料勾稽": "Cross-document checks", "初步分析": "Preliminary analytics",
+_AREA_EN = {"跨资料勾稽": "Cross-document checks", "合并勾稽": "Consolidation checks",
+            "初步分析": "Preliminary analytics",
             "风险评估": "Risk assessment", "集团审计范围": "Group scoping",
             "客户资料": "Client requests", "抽样总体": "Populations",
             "分录测试": "Journal-entry testing", "错报": "Misstatements"}
@@ -608,12 +609,27 @@ def p1_status(c, eid: int) -> dict:
     # cross-document checks
     xs = intake.cross_document_checks(c, eid)
     x_bad = [x for x in xs if x["status"] in (tb_checks.FAILED, tb_checks.WARNING)]
+    import consol                       # late import: consol imports this module
     for x in x_bad:
-        item("High" if x["status"] == tb_checks.FAILED else "Medium", "跨资料勾稽",
+        cs = x["check_id"] in consol.CHECK_IDS
+        item("High" if x["status"] == tb_checks.FAILED else "Medium",
+             "合并勾稽" if cs else "跨资料勾稽",
              f"{x['check_id']} {x['check_name']}：{x['cause'] or x['status']}",
-             9 if x["check_id"] == "X-02" else 2,
-             f"{x['check_id']} cross-document check {x['status']}: "
-             f"{x['cause'] or x['status']}")
+             9 if x["check_id"] == "X-02" else 3 if cs else 2,
+             f"{x['check_id']} {'consolidation' if cs else 'cross-document'} check "
+             f"{x['status']}: {x['cause'] or x['status']}")
+
+    # the client's consolidation (P2)
+    cst = consol.status(c, eid)
+    waiting = [k for k, v in cst.items() if v["received"] and not v["imported"]]
+    if waiting:
+        item("Medium", "合并勾稽", "已收到尚未导入：" + "、".join(consol.KINDS[k] for k in waiting),
+             3, "Received, not imported: " + ", ".join(consol.KINDS_EN[k] for k in waiting))
+    changed = consol.stale(c, eid)
+    if changed:
+        item("Medium", "合并勾稽", "合并勾稽之后数据有变化，需重新运行：" + "；".join(changed), 3,
+             "Data changed after the consolidation checks ran - re-run them: "
+             + "; ".join(changed))
 
     # analytics
     last = planning.get_setting(c, eid, "analytics_findings")
@@ -703,6 +719,9 @@ def p1_status(c, eid: int) -> dict:
     return {
         "metrics": {
             "cross_issues": len(x_bad), "analytics_items": len(an_items),
+            "consol_imported": sum(v["imported"] for v in cst.values()),
+            "consol_issues": sum(1 for x in x_bad if x["check_id"] in consol.CHECK_IDS),
+            "consol_stale": bool(changed),
             "analytics_open": len(an_open), "analytics_run": bool(last),
             "risks": len(rk), "risks_to_assess": to_assess, "significant_risks": sig,
             "components": len(comps), "components_decided": decided,

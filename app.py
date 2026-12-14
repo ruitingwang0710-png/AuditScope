@@ -50,7 +50,7 @@ TPL = os.path.join(HERE, "data", "templates")
 
 st.set_page_config(page_title="AuditScope", page_icon=":material/fact_check:",
                    layout="wide")
-APP_VERSION = "4.1"
+APP_VERSION = "4.2"
 
 # ============================================================ Language + display labels
 LANGS = {"zh": "中文", "en": "English"}
@@ -746,11 +746,14 @@ if page == "0":
             st.caption(L(f"序时账已导入 {pm_['entities_with_journal']}/{pm_['entities']} 家公司；"
                          f"抽样总体 {pm_['populations']} 个（与余额表存在差异 "
                          f"{pm_['populations_with_difference']} 个）；跨资料勾稽未通过或警告 "
-                         f"{pm_['cross_issues']} 项。",
+                         f"{pm_['cross_issues']} 项（其中合并勾稽 {pm_['consol_issues']} 项）；"
+                         f"客户合并资料已导入 {pm_['consol_imported']}/4 份。",
                          f"Journals for {pm_['entities_with_journal']}/{pm_['entities']} "
                          f"companies; {pm_['populations']} populations "
                          f"({pm_['populations_with_difference']} not reconciled); "
-                         f"{pm_['cross_issues']} cross-checks failed or warned."))
+                         f"{pm_['cross_issues']} cross-checks failed or warned "
+                         f"({pm_['consol_issues']} on the consolidation); "
+                         f"{pm_['consol_imported']}/4 consolidation files imported."))
 
         st.subheader(L("工作流程", "Workflow"))
         sdf = pd.DataFrame(dash["stages"])

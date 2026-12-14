@@ -411,6 +411,52 @@ Choices made without asking (ordinary technical questions):
 | P1 sheets only for engagements with intake data | legacy V3 CSV engagements keep their original workbook |
 | Demo journal dates moved off weekends unless planted | so JE-03 shows the planted Sunday entry, not noise |
 
+## 5c. Architecture (V4.2 - the client's consolidation, checked; P2 part 1)
+
+The system **checks** the consolidation the client's team prepared; it does not
+prepare one (CSA 1401 asks the group team to understand the consolidation
+process and perform procedures on consolidation adjustments). Same layering:
+
+```
+UI          pages_p2.py  module 3 tab "合并底稿及抵销": import (column roles and
+                         field maps editable), check results with follow-ups,
+                         eliminations, six layers, the client's entries
+            pages_cn.py  module 3 in four tabs: pre-elimination sum, translation,
+                         consolidation, scoping data
+Service     consol.py    files received per kind, parse, confirm a version, run
+                         X-07..X-10, company figures from the TBs (translated),
+                         elimination analysis, six layers, stale results
+Engines     consolidation   X-07..X-10, entry effects, expected eliminations,
+                            six layers                   (pure functions, no I/O)
+Ingest      ingest/consolidation.py  workpaper (two-row headers, company
+                         columns), entries (carry-down), intercompany details
+Output      workpaper.py "合并抵销分析" and "合并六层数据" draft sheets
+```
+
+How it connects to what was there:
+
+- **Company figures** come from the same place as the pre-elimination sum
+  (current TB, mapped lines, translated with the auditor's rates, after
+  corrected audit adjustments for layer ②), so X-07 compares the client's
+  workpaper with exactly what the auditor received.
+- **X-04** (P1) now takes the intercompany balance detail for a company whose
+  TB has no counterparty sub-ledger; `engines/cross_checks.intercompany`
+  returns the lines on each side so X-10 can look for their elimination.
+- **Results** are rows in `cross_check_results` (scope `cross`), so module 2's
+  cross-document list, follow-ups, the dashboard and the working paper pick
+  them up without new plumbing; the dashboard routes X-07..X-10 to module 3.
+- **Staleness**: the last run time is compared with TB confirmations, rate
+  changes and misstatement changes; the checks are not re-run silently.
+
+Choices made without asking:
+
+| Choice | Reason |
+|---|---|
+| The client's entry type decides adjustment vs elimination; description only gives a category for filtering | the client's own classification is what the workpaper columns follow |
+| Lines missing from the client's workpaper compared as 0 | a line the client left out is itself a difference to ask about |
+| X-10 reference amounts kept simple (book equity, stock × margin) and labelled as such | fair-value adjustments, deferred tax and prior-year items need data the client has not given; stated as not done |
+| Demo workbooks written with a fixed timestamp | rebuilding the demo does not show 17 changed binary files in git |
+
 ## 6. V1 MVP implementation boundary
 
 **In:** Modules 1-7 + Module 9 lite dashboard; exact-match hash; SQLite

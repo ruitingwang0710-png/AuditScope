@@ -111,7 +111,7 @@ standards and the full done / not-done list: [`CN_REFACTOR_REVIEW.md`](CN_REFACT
 | 3 | CSA 1401 significant components: financial significance and significant risk judged separately with reasons, type of work, component materiality below group PM, versioned decisions, coverage as an indicator, component auditors; 15% pointer and 15% / 5% line suggestion kept as example parameters | 7 | done |
 | 4 | Client request list (PBC): suggestions with a reason, manual items, status and follow-up log, linked files, Chinese / bilingual Excel | 8 | done |
 | 5 | Journal import (序时账): field recognition, voucher carry-down, file rows kept, versions; J-01..J-07 and reconciliation to TB movements (X-02) | 9 | done |
-| 6 | Cross-document checks X-01, X-03..X-06 with follow-ups and an intercompany pair table; X-07 reported as insufficient data | 2 | done (X-07 not built) |
+| 6 | Cross-document checks X-01, X-03..X-06 with follow-ups and an intercompany pair table (X-07..X-10 in V4.2) | 2 | done |
 | 7 | Populations defined and reconciled before sampling; exclusions recorded; specific items vs statistical / non-statistical sampling labelled (CSA 1314) | 10.1 | done |
 | 8 | Journal-entry testing JE-01..JE-13 by voucher; rules lacking fields shown as not run; reviewed outcomes kept across re-runs | 10.2 | done |
 | 9 | Misstatements (CSA 1251): AJE / RJE / DIS, effects, net vs gross, disclosure items evaluated separately, review by someone else, adjusted TB beside the client TB | 12 | done |
@@ -120,10 +120,29 @@ standards and the full done / not-done list: [`CN_REFACTOR_REVIEW.md`](CN_REFACT
 | 12 | Working paper: 16 draft sheets (analytics, risks, scope, component materiality, PBC, journals, populations, JE testing, AJE / RJE, SUM, adjusted TB, open items) | 13 | done |
 | 13 | Chinese text for the bodies of the V3 pages, setup and sign-in (language switch before sign-in), dashboard stages and open items; stored values unchanged | all | done (engine-generated V3 texts such as red-flag descriptions stay English: P2) |
 
-### P2 - advanced (not started)
-Cross-account and cross-file matching; evidence-transaction-assertion-procedure
-model; consolidation eliminations and parsing the consolidation workpaper (X-07);
-prior-year income statement from last year's financial statements; aging and
+### P2, part 1 - the client's consolidation, checked (V4.2, done)
+The system checks the consolidation the client prepared; it does not prepare one.
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | Read the client's consolidation workpaper: two-row headers (adjustment / elimination debit and credit), company columns by full name, short name or 母公司, units, total and signature rows skipped; column roles editable | 3 | done |
+| 2 | Read adjustment and elimination entries (number, type, description and companies carried down from the first row) and intercompany transaction and balance details; two new document types | 3 | done |
+| 3 | X-07 company columns vs each company's current TB (translated with the auditor's rates), naming an older TB version that agrees | 3 | done |
+| 4 | X-08 workpaper arithmetic and balance, naming the unbalanced company column | 3 | done |
+| 5 | X-09 entries balance and agree to the workpaper's adjustment and elimination columns | 3 | done |
+| 6 | X-10 reference eliminations from the client's own data vs the client's entries: investment vs equity, NCI and NCI profit, intercompany balances per side, intercompany sales, unrealised profit in inventory; insufficient data stated | 3 | done |
+| 7 | X-04 uses the intercompany balance detail when a TB has no counterparty | 2 | done |
+| 8 | Six layers kept apart: as received, after corrected audit adjustments, pre-elimination sum, consolidation adjustments, eliminations, recomputed consolidated figures vs the client's | 3 | done |
+| 9 | Versions per import; stale results flagged after new TBs, rates or misstatements; re-run | 3 | done |
+| 10 | Dashboard open items routed to module 3; working-paper sheets 合并抵销分析 and 合并六层数据 | 0, 13 | done |
+| 11 | Demo: workpaper, 9 entries, intercompany details; 9 planted consolidation issues, each with a test; demo files rebuilt byte for byte | 1, 3 | done |
+
+### P2 - still to do
+Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at
+acquisition and goodwill, dividends and investment income, opening retained
+earnings, deferred tax on unrealised profit, upstream sales, consolidated cash
+flow statement); cross-account and cross-file matching; evidence-transaction-
+assertion-procedure model; prior-year income statement from last year's financial statements; aging and
 cash-flow analytics; group instruction letters; Chinese text for the
 messages the V3 engines generate (red-flag descriptions, scope reasons, activity
 feed); one record for the module 7 adjustments and module 12 misstatements; full

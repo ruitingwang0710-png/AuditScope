@@ -20,7 +20,8 @@ Builds one .xlsx working paper for an engagement from the SQLite database:
   Review log     every review decision (who / when / from / to / why)
 
 V4 adds Chinese sheets after the intake sheets, each marked 底稿状态：草稿 until
-reviewed: 跨资料勾稽, 初步分析, 风险评估, 了解被审计单位, 集团审计范围,
+reviewed: 跨资料勾稽, 合并抵销分析 and 合并六层数据 (V4.2, when the client's
+consolidation data is imported), 初步分析, 风险评估, 了解被审计单位, 集团审计范围,
 组成部分重要性, 组成部分注册会计师, 客户资料清单, 序时账, 抽样总体, 分录测试,
 AJE审计调整分录, RJE重分类分录, 错报汇总SUM, 调整后余额表, 未结事项.
 
@@ -53,7 +54,8 @@ AMOUNT_COLS = {"revenue", "pbt", "assets", "liabilities", "prior_year_adjustment
                "difference", "total_debit", "total_credit", "excluded_amount", "tb_amount",
                "debit", "credit", "client", "corrected_adj", "adjusted", "uncorrected",
                "pl_before_tax", "disclosure_amount", "component_materiality",
-               "component_te", "reporting_threshold"}
+               "component_te", "reporting_threshold", "raw", "audit_adj", "pre_elim",
+               "consol_adj", "elim", "consolidated"}
 PCT_COLS = {"percentage", "te_percentage", "sad_percentage", "progress"}
 WRAP_COLS = {"scope_reason", "testing_reason", "selection_reason", "reuse_reason",
              "description", "recommended_action", "review_note", "note", "cause",
@@ -279,6 +281,23 @@ def _p1_sheets(wb, con, eid: int) -> None:
           ["check_id", "check_name", "entity_name", "status", "account_code", "field",
            "method", "expected", "actual", "difference", "source_ref", "cause",
            "mgmt_explanation", "auditor_response", "follow_up_status", "run_by", "run_at"])
+
+    import consol                       # V4.2: the client's consolidation, checked
+    if consol.current(con, eid, "entries") is not None:
+        sheet("合并抵销分析", pd.DataFrame(consol.elimination_analysis(con, eid)["rows"]),
+              "X-10：按客户资料计算的参考金额与客户分录比较。参考金额为简化计算（如少数股东权益未考虑"
+              "购买日公允价值调整），是向客户询问的依据，不是审计结论。",
+              ["item", "who", "line", "basis", "expected", "client", "difference", "status",
+               "cause"])
+    if any(v["imported"] for v in consol.status(con, eid).values()):
+        lay = consol.layers(con, eid)
+        sheet("合并六层数据", pd.DataFrame(lay["rows"]),
+              "raw ① 单体原始数；audit_adj ② 已更正的审计调整；pre_elim ③ 抵销前汇总数；consol_adj "
+              "④ 合并调整；elim ⑤ 合并抵销；consolidated ⑥ 按客户分录重算的合并数（不是系统编制的合并"
+              "财务报表）；client 客户底稿合并数；difference = client − consolidated。"
+              + ("集团数据不完整：" + "；".join(lay["missing"]) if lay["missing"] else ""),
+              ["statement", "line", "raw", "audit_adj", "pre_elim", "consol_adj", "elim",
+               "consolidated", "client", "difference"])
 
     last = planning.get_setting(con, eid, "analytics_findings")
     if last and last.get("items"):

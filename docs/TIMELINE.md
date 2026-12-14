@@ -218,6 +218,22 @@ Deliverables:
 - [x] 41 more tests (287 in total); every module opened in zh
       and en with Streamlit AppTest; checked in the browser
 
+### V4.2 - PRC group audit, P2 part 1: the client's consolidation, checked (done)
+- [x] `ingest/consolidation.py` readers for the client's consolidation
+      workpaper (two-row headers), adjustment and elimination entries and
+      intercompany transaction and balance details
+- [x] `engines/consolidation.py`: X-07..X-10 and the six layers; `consol.py`
+      service; 4 new tables, additive migration tested on a V4.1 database
+- [x] Module 3 in four tabs (pre-elimination sum, translation, consolidation,
+      scoping data); consolidation import, check results, eliminations, six
+      layers and the client's entries; stale results flagged
+- [x] Dashboard open items routed to module 3; two draft working-paper sheets
+- [x] 华辰科技集团 demo: consolidation workpaper, 9 entries, intercompany
+      details; 45 planted issues in total; demo files rebuilt byte for byte
+- [x] 33 more tests (320 in total); modules 0, 2, 3 and 13 opened in zh and en
+      with Streamlit AppTest, module 3 imports and re-runs driven in AppTest;
+      modules 0 and 3 checked in the browser
+
 ---
 
 ## Milestones

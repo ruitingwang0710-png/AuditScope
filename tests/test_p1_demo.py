@@ -26,7 +26,7 @@ def demo(tmp_path_factory):
     path = str(tmp / "demo.db")
     db.init_db(path)
     c = db.connect(path)
-    res = D.import_demo(c, "tester", files)
+    res = D.import_demo(c, "tester", files, with_p2=False)
     eid = res["engagement_id"]
     ids = {e["entity_name"]: e["entity_id"] for e in intake.entities(c, eid)}
     yield {"c": c, "eid": eid, "ids": ids, "res": res, "path": path}

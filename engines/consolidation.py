@@ -94,12 +94,17 @@ def sign(line: str, meta: dict[str, dict]) -> int:
     return int((meta.get(line) or {}).get("sign") or 1)
 
 
+def _z(x: float) -> float:
+    """Rounded to the cent, without a negative zero ('-0.00' on screen)."""
+    return round(x, 2) + 0.0
+
+
 def to_net(line: str, amount: float, meta: dict) -> float:
-    return round(amount * sign(line, meta), 2)
+    return _z(amount * sign(line, meta))
 
 
 def to_amount(line: str, net: float, meta: dict) -> float:
-    return round(net * sign(line, meta), 2)
+    return _z(net * sign(line, meta))
 
 
 def _is_pl(line: str, meta: dict) -> bool:
@@ -151,13 +156,13 @@ def statement_totals(net_by_line: dict[str, float], meta: dict) -> dict:
     assets = s(lambda m: m.get("statement") == "BS" and m.get("category") == "Asset")
     liab = -s(lambda m: m.get("statement") == "BS" and m.get("category") == "Liability")
     equity = -s(lambda m: m.get("statement") == "BS" and m.get("category") == "Equity")
-    nci = -round(net_by_line.get(NCI_LINE, 0.0), 2)
+    nci = _z(-net_by_line.get(NCI_LINE, 0.0))
     op = -s(lambda m: m.get("statement") == "IS" and m.get("section") in
             ("营业收入", "营业成本及费用", "其他收益及损失"))
     pbt = op - s(lambda m: m.get("statement") == "IS" and m.get("section") == "营业外收支")
     tax = s(lambda m: m.get("statement") == "IS" and m.get("section") == "所得税")
     np_ = round(pbt - tax, 2)
-    nci_pl = round(net_by_line.get(NCI_PL_LINE, 0.0), 2)
+    nci_pl = _z(net_by_line.get(NCI_PL_LINE, 0.0))
     return {"资产总计": assets, "负债合计": liab, "所有者权益合计": equity,
             "其中：少数股东权益": nci, "归属于母公司所有者权益合计": round(equity - nci, 2),
             "资产负债差额": round(assets - liab - equity, 2), "利润总额": round(pbt, 2),
@@ -232,17 +237,17 @@ def check_entity_columns(rows: list[dict], meta: dict, system: dict[str, dict],
                 diffs.append((line, to_amount(line, b, meta), to_amount(line, a, meta)))
         if not diffs:
             out.append(_r("X-07", PASSED, f"单体列 vs {sys_['label']}", account_code=ent,
-                          cause=f"{ent}：{len(nets)} 个报表项目与{sys_['label']}一致"))
+                          cause=f"{ent}：{len(nets)} 个报表项目与“{sys_['label']}”一致"))
             continue
         match = next((lab for lab, n in older.get(ent, [])
                       if all(abs(nets.get(k, 0.0) - n.get(k, 0.0)) <= tol
                              for k in set(nets) | set(n))), None)
-        note = (f"；底稿该列与{match}一致，可能按旧版余额表编制" if match else "")
+        note = (f"；底稿该列与“{match}”一致，可能按旧版余额表编制" if match else "")
         for line, exp, act in diffs:
             out.append(_r("X-07", FAILED, f"单体列 vs {sys_['label']}",
                           account_code=f"{ent} / {line}", field=line, expected=exp, actual=act,
                           difference=round(act - exp, 2),
-                          cause=f"{ent} {line}：合并底稿 {act:,.2f}，{sys_['label']} {exp:,.2f}"
+                          cause=f"{ent} {line}：合并底稿 {act:,.2f}，“{sys_['label']}” {exp:,.2f}"
                                 + note))
     return out
 
@@ -372,7 +377,8 @@ def layers(raw: dict[str, dict[str, float]], adjusted: dict[str, dict[str, float
     for k in sorted(keys, key=lambda x: ((meta.get(x) or {}).get("statement", "Z"),
                                           (meta.get(x) or {}).get("order", 9999))):
         m = meta.get(k) or {}
-        cli = (client_consolidated or {}).get(k)
+        # a line the client's workpaper does not show is zero in its 合并数
+        cli = (None if client_consolidated is None else client_consolidated.get(k, 0.0))
         row = {"statement": m.get("statement", "?"), "line": k, "order": m.get("order", 9999),
                "raw": to_amount(k, sum1.get(k, 0.0), meta),
                "audit_adj": to_amount(k, sum2.get(k, 0.0) - sum1.get(k, 0.0), meta),
@@ -382,7 +388,7 @@ def layers(raw: dict[str, dict[str, float]], adjusted: dict[str, dict[str, float
                "consolidated": to_amount(k, cons.get(k, 0.0), meta),
                "client": None if cli is None else to_amount(k, cli, meta)}
         row["difference"] = (None if cli is None else
-                             round(row["client"] - row["consolidated"], 2))
+                             _z(row["client"] - row["consolidated"]))
         if any(abs(v or 0) > 0.005 for kk, v in row.items()
                if kk not in ("statement", "line", "order")):
             rows.append(row)
@@ -424,7 +430,7 @@ def expected_eliminations(*, parent: str, subsidiaries: list[dict],
         return round(sum(float(e.get(side) or 0) for e in es if e.get("line") == line), 2)
 
     def add(item, basis, expected, client, why_missing, who, line):
-        diff = round(client - expected, 2)
+        diff = _z(client - expected)
         status = (PASSED if abs(diff) <= tol else FAILED)
         cause = (f"{item}：按客户资料应为 {expected:,.2f}，客户分录 {client:,.2f}"
                  + (f"，差额 {diff:,.2f}" if status == FAILED else ""))

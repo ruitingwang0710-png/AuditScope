@@ -201,12 +201,14 @@ def _demo_box(c, ctx) -> None:
     import demo_cn
     with st.expander(L("演示数据：华辰科技集团（模拟客户资料）",
                        "Demo: 华辰科技集团 (simulated client files)")):
-        st.write(L("6 家公司、5 种财务系统导出格式的科目余额表，含预设的数据问题（不平衡、上年期末不符、"
-                   "遗漏下级科目、万元单位、外币、49% 纳入合并等）。可以下载后按页面逐步上传，"
-                   "也可以一键导入到当前空项目。",
-                   "Six companies' trial balances in five system formats with planted "
-                   "issues. Download them and upload step by step, or import in one click "
-                   "into an empty engagement."))
+        st.write(L("6 家公司、5 种财务系统导出格式的科目余额表，以及序时账、客户的合并报表底稿、合并调整及"
+                   "抵销分录和集团内部交易 / 往来明细，含预设的数据问题（不平衡、上年期末不符、遗漏下级科目、"
+                   "万元单位、外币、49% 纳入合并、合并底稿按旧版余额表编制、漏抵销等）。可以下载后按页面"
+                   "逐步上传，也可以一键导入到当前空项目。",
+                   "Six companies' trial balances in five system formats, a journal, and "
+                   "the client's consolidation workpaper, entries and intercompany detail, "
+                   "with planted issues. Download them and upload step by step, or import "
+                   "in one click into an empty engagement."))
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             for name in demo_cn.FILES.values():
@@ -945,78 +947,86 @@ def page_group(ctx: dict) -> None:
                   "Set up the group structure and trial balances on page 1 first."))
         c.close()
         return
-    by = st.radio(L("汇总口径", "Aggregate by"), ["entity", "component", "segment"],
-                  horizontal=True, format_func=lambda k: {
-                      "entity": L("法律实体", "Legal entity"),
-                      "component": L("审计组成部分", "Audit component"),
-                      "segment": L("业务板块", "Segment")}[k])
-    agg = intake.group_aggregate(c, eid, by)
-    st.info(L("口径：", "Basis: ") + agg["basis"] + L("。这不是合并财务报表。",
-                                                   ". This is not a consolidation."))
-    for f in agg["flags"]:
-        st.warning(f"{f['entity']}：{f['message']}")
-    if agg["rows"]:
-        df = pd.DataFrame(agg["rows"])
-        piv = df.pivot_table(index=["statement", "order", "line"], columns="group",
-                             values="amount", aggfunc="sum", fill_value=0.0)
-        piv[L("合计", "Total")] = piv.sum(axis=1)
-        piv = piv.reset_index().sort_values(["statement", "order"]).drop(columns="order")
-        piv["statement"] = piv["statement"].map(lambda k: L(*STATEMENT.get(k, (k, k))))
-        piv = piv.rename(columns={"statement": L("报表", "Statement"),
-                                  "line": L("项目", "Line")})
-        st.dataframe(piv, hide_index=True, width="stretch", height=480,
-                     column_config={k: st.column_config.NumberColumn(k, format="localized")
-                                    for k in piv.columns
-                                    if k not in (L("报表", "Statement"), L("项目", "Line"))})
-    rows = []
-    for e in intake.entities(c, eid):
-        st_ = intake.statements(c, eid, e["entity_id"])
-        prog = intake.mapping_progress(c, eid, e["entity_id"])
-        t = st_["totals"] if st_ else {}
-        rows.append({L("公司", "Company"): e["entity_name"],
-                     L("币种", "Currency"): e.get("functional_currency") or "CNY",
-                     L("营业收入", "Revenue"): t.get("营业收入"),
-                     L("利润总额", "PBT"): t.get("利润总额"),
-                     L("资产总计", "Total assets"): t.get("资产总计"),
-                     L("映射确认", "Mapping confirmed"):
-                         f"{prog['confirmed']}/{prog['total']}" if prog["total"] else "—",
-                     L("状态", "Status"): L("未导入", "No TB") if not st_ else
-                     (L("映射未全部确认", "Mapping open") if prog["confirmed"] < prog["total"]
-                      else L("已映射", "Mapped"))})
-    st.markdown(L("**各公司关键数据**（单体，未抵销、未调整）", "**Per company** (unadjusted)"))
-    pdf = pd.DataFrame(rows)
-    st.dataframe(pdf, hide_index=True, width="stretch",
-                 column_config=_num(pdf, [L("营业收入", "Revenue"), L("利润总额", "PBT"),
-                                          L("资产总计", "Total assets")]))
+    import pages_p1                     # late imports: both import this module
+    import pages_p2
+    tabs = st.tabs([L("抵销前汇总", "Pre-elimination sum"),
+                    L("外币报表折算", "Translation"),
+                    L("合并底稿及抵销", "Consolidation"),
+                    L("范围确定数据", "Scoping data")])
+    with tabs[0]:
+        by = st.radio(L("汇总口径", "Aggregate by"), ["entity", "component", "segment"],
+                      horizontal=True, format_func=lambda k: {
+                          "entity": L("法律实体", "Legal entity"),
+                          "component": L("审计组成部分", "Audit component"),
+                          "segment": L("业务板块", "Segment")}[k])
+        agg = intake.group_aggregate(c, eid, by)
+        st.info(L("口径：", "Basis: ") + agg["basis"] + L("。这不是合并财务报表。",
+                                                       ". This is not a consolidation."))
+        for f in agg["flags"]:
+            st.warning(f"{f['entity']}：{f['message']}")
+        if agg["rows"]:
+            df = pd.DataFrame(agg["rows"])
+            piv = df.pivot_table(index=["statement", "order", "line"], columns="group",
+                                 values="amount", aggfunc="sum", fill_value=0.0)
+            piv[L("合计", "Total")] = piv.sum(axis=1)
+            piv = piv.reset_index().sort_values(["statement", "order"]).drop(columns="order")
+            piv["statement"] = piv["statement"].map(lambda k: L(*STATEMENT.get(k, (k, k))))
+            piv = piv.rename(columns={"statement": L("报表", "Statement"),
+                                      "line": L("项目", "Line")})
+            st.dataframe(piv, hide_index=True, width="stretch", height=480,
+                         column_config={k: st.column_config.NumberColumn(k, format="localized")
+                                        for k in piv.columns
+                                        if k not in (L("报表", "Statement"), L("项目", "Line"))})
+        rows = []
+        for e in intake.entities(c, eid):
+            st_ = intake.statements(c, eid, e["entity_id"])
+            prog = intake.mapping_progress(c, eid, e["entity_id"])
+            t = st_["totals"] if st_ else {}
+            rows.append({L("公司", "Company"): e["entity_name"],
+                         L("币种", "Currency"): e.get("functional_currency") or "CNY",
+                         L("营业收入", "Revenue"): t.get("营业收入"),
+                         L("利润总额", "PBT"): t.get("利润总额"),
+                         L("资产总计", "Total assets"): t.get("资产总计"),
+                         L("映射确认", "Mapping confirmed"):
+                             f"{prog['confirmed']}/{prog['total']}" if prog["total"] else "—",
+                         L("状态", "Status"): L("未导入", "No TB") if not st_ else
+                         (L("映射未全部确认", "Mapping open") if prog["confirmed"] < prog["total"]
+                          else L("已映射", "Mapped"))})
+        st.markdown(L("**各公司关键数据**（单体，未抵销、未调整）", "**Per company** (unadjusted)"))
+        pdf = pd.DataFrame(rows)
+        st.dataframe(pdf, hide_index=True, width="stretch",
+                     column_config=_num(pdf, [L("营业收入", "Revenue"), L("利润总额", "PBT"),
+                                              L("资产总计", "Total assets")]))
 
-    import pages_p1                     # late import: pages_p1 imports this module
-    pages_p1.fx_section(c, eid, ctx)
-
-    st.divider()
-    st.markdown(L("**生成范围确定数据**", "**Prepare scoping data**"))
-    st.write(L("按已确认的审计组成部分，把映射后的报表项目写入“5 重要性水平”和“7 集团审计范围”使用的"
-               "组成部分及报表项目数据。已录入的风险评级会保留。未确认的组成部分、尚未录入汇率的外币公司"
-               "不包含在内；已录入汇率的外币公司按折算后人民币金额写入。",
-               "Writes the mapped statement lines of confirmed components into the data "
-               "used by pages 5 and 7. Risk ratings already entered are kept."))
-    last = intake.last_prepared(c, eid)
-    if last:
-        st.caption(L(f"上次生成：{last}", f"Last prepared: {last}"))
-    legacy = c.execute("SELECT COUNT(*) FROM components WHERE source IS NULL OR "
-                       "source!='tb'").fetchone()[0]
-    rep = False
-    if legacy:
-        rep = st.checkbox(L(f"替换通过 CSV 模板导入的 {legacy} 个组成部分数据",
-                            f"Replace {legacy} components imported from CSV templates"))
-    if st.button(L("生成 / 更新范围确定数据", "Prepare scoping data"), type="primary"):
-        try:
-            r = intake.prepare_scoping(c, eid, ctx["me"], replace_legacy=rep)
-            st.success(L(f"已写入 {r['components']} 个组成部分、{r['accounts']} 个报表项目行。",
-                         f"{r['components']} components, {r['accounts']} rows written."))
-            if r["skipped"]:
-                st.warning(L("未包含：", "Not included: ") + "、".join(r["skipped"]))
-        except ValueError as err:
-            st.error(str(err))
+    with tabs[1]:
+        pages_p1.fx_section(c, eid, ctx)
+    with tabs[2]:
+        pages_p2.consolidation_section(c, eid, ctx)
+    with tabs[3]:
+        st.markdown(L("**生成范围确定数据**", "**Prepare scoping data**"))
+        st.write(L("按已确认的审计组成部分，把映射后的报表项目写入“5 重要性水平”和“7 集团审计范围”使用的"
+                   "组成部分及报表项目数据。已录入的风险评级会保留。未确认的组成部分、尚未录入汇率的外币公司"
+                   "不包含在内；已录入汇率的外币公司按折算后人民币金额写入。",
+                   "Writes the mapped statement lines of confirmed components into the data "
+                   "used by pages 5 and 7. Risk ratings already entered are kept."))
+        last = intake.last_prepared(c, eid)
+        if last:
+            st.caption(L(f"上次生成：{last}", f"Last prepared: {last}"))
+        legacy = c.execute("SELECT COUNT(*) FROM components WHERE source IS NULL OR "
+                           "source!='tb'").fetchone()[0]
+        rep = False
+        if legacy:
+            rep = st.checkbox(L(f"替换通过 CSV 模板导入的 {legacy} 个组成部分数据",
+                                f"Replace {legacy} components imported from CSV templates"))
+        if st.button(L("生成 / 更新范围确定数据", "Prepare scoping data"), type="primary"):
+            try:
+                r = intake.prepare_scoping(c, eid, ctx["me"], replace_legacy=rep)
+                st.success(L(f"已写入 {r['components']} 个组成部分、{r['accounts']} 个报表项目行。",
+                             f"{r['components']} components, {r['accounts']} rows written."))
+                if r["skipped"]:
+                    st.warning(L("未包含：", "Not included: ") + "、".join(r["skipped"]))
+            except ValueError as err:
+                st.error(str(err))
     c.close()
 
 

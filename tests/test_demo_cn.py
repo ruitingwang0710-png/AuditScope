@@ -19,7 +19,7 @@ def demo(tmp_path_factory):
     path = str(tmp / "demo.db")
     db.init_db(path)
     c = db.connect(path)
-    res = D.import_demo(c, "tester", files)
+    res = D.import_demo(c, "tester", files, with_p2=False)
     eid = res["engagement_id"]
     ids = {e["entity_name"]: e["entity_id"] for e in intake.entities(c, eid)}
     vt = intake.validation_table(c, eid)
@@ -117,7 +117,7 @@ def test_foreign_entity_without_rates_is_flagged_not_summed(tmp_path):
     path = str(tmp_path / "demo.db")
     db.init_db(path)
     c = db.connect(path)
-    eid = D.import_demo(c, "tester", files, with_p1=False)["engagement_id"]
+    eid = D.import_demo(c, "tester", files, with_p1=False, with_p2=False)["engagement_id"]
     hk = next(e["entity_id"] for e in intake.entities(c, eid) if e["entity_name"] == D.HK)
     c.execute("DELETE FROM fx_rates WHERE engagement_id=? AND entity_id=?", (eid, hk))
     agg = intake.group_aggregate(c, eid)

@@ -177,6 +177,10 @@ def confirm(c, eid: int, kind: str, file_id: int, sheets: list[dict], by: str,
             [(cds, i, r["sheet"], r["source_row"], r["kind"], r["company"], r["counterparty"],
               r["item"], r["line"], r["amount"], r["cost"], r["unsold"], r["note"])
              for i, r in enumerate(rows, 1)])
+    c.execute("UPDATE source_files SET amount_unit=?, data_version=?, status='已导入', "
+              "parsing_config=? WHERE file_id=?",
+              (unit or "元", v, json.dumps({"kind": kind, "sheets": cfg}, ensure_ascii=False,
+                                         default=str), file_id))
     db.log_change(c, eid, "consolidation", KINDS[kind], None, f"v{v}（{len(rows)} 行）",
                   note or "导入客户合并资料", by)
     c.commit()
@@ -441,6 +445,37 @@ def layers(c, eid: int) -> dict:
     out["has_workpaper"] = wp is not None
     out["per_entity"] = {k: {"raw": raw[k], "adjusted": adj.get(k, {})} for k in raw}
     out["meta"] = m
+    return out
+
+
+def last_run(c, eid: int) -> str | None:
+    """When X-07 to X-10 last ran."""
+    return c.execute("SELECT MAX(run_at) FROM cross_check_results WHERE engagement_id=? AND "
+                     f"scope='cross' AND check_id IN ({','.join('?' * len(CHECK_IDS))})",
+                     (eid, *CHECK_IDS)).fetchone()[0]
+
+
+def stale(c, eid: int) -> list[str]:
+    """
+    What changed after X-07 to X-10 last ran and may change their results: a
+    newer trial balance version, translation rates, or audit adjustments.
+    """
+    last = last_run(c, eid)
+    if not last:
+        return []
+    out = [f"{n} 本期科目余额表 v{v}（{at} 导入）" for n, v, at in c.execute(
+        "SELECT e.entity_name, d.version_no, d.confirmed_at FROM tb_datasets d JOIN "
+        "legal_entities e ON e.entity_id=d.entity_id WHERE d.engagement_id=? AND "
+        "d.is_current=1 AND d.tb_kind='本期' AND d.confirmed_at > ? ORDER BY d.confirmed_at",
+        (eid, last))]
+    out += [f"{n} 折算汇率（{at} 更新）" for n, at in c.execute(
+        "SELECT e.entity_name, f.updated_at FROM fx_rates f JOIN legal_entities e ON "
+        "e.entity_id=f.entity_id WHERE f.engagement_id=? AND f.updated_at > ?", (eid, last))]
+    n, at = c.execute("SELECT COUNT(*), MAX(COALESCE(updated_at, created_at)) FROM "
+                      "misstatements WHERE engagement_id=? AND COALESCE(updated_at, created_at)"
+                      " > ?", (eid, last)).fetchone()
+    if n:
+        out.append(f"{n} 项审计错报（最近 {at} 修改）")
     return out
 
 

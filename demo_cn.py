@@ -1,6 +1,6 @@
 """
-demo_cn.py - 华辰科技集团 simulated client files (P0)
-====================================================
+demo_cn.py - 华辰科技集团 simulated client files (P0, P1, P2)
+============================================================
 A fictitious Chinese group whose companies send their trial balances the way
 real clients do - from different finance systems, with different charts of
 accounts, units, header layouts and mistakes:
@@ -23,8 +23,17 @@ accounts, units, header layouts and mistakes:
   华辰科技（香港）有限公司         SAP style in English, HKD, signed balances,
                                  six-digit codes
 
+P1 adds the sales company's journal, example FX rates and three
+misstatements; P2 adds what the client's consolidation team sends: the
+consolidation workpaper (the parent's column still on its first TB, the R&D
+company's imbalance carried in), nine adjustment and elimination entries (an
+intercompany balance and the unrealised profit not eliminated, NCI on share
+capital only, no NCI share of profit) and the intercompany transaction and
+balance details.
+
 Every figure is generated from double-entry postings, so the books balance
-unless a mistake is planted on purpose. `EXPECTED` lists each planted issue
+unless a mistake is planted on purpose. Workbooks carry a fixed timestamp
+(BUILT), so rebuilding gives the same bytes. `EXPECTED` lists each planted issue
 and the result the system must report (tests/test_demo_cn.py).
 All names, codes and amounts are invented.
 """
@@ -487,15 +496,42 @@ def hk_ledger() -> Ledger:
 
 
 # ----------------------------------------------------------------- writers
+BUILT = dt.datetime(2026, 12, 1, 9, 0, 0)
+
+
 def _xlsx(sheets: list[tuple[str, callable]]) -> bytes:
     from openpyxl import Workbook
     wb = Workbook()
     wb.remove(wb.active)
     for title, fill in sheets:
         fill(wb.create_sheet(title))
+    wb.properties.created = wb.properties.modified = BUILT
     buf = io.BytesIO()
     wb.save(buf)
-    return buf.getvalue()
+    return _fixed_zip(buf.getvalue())
+
+
+def _fixed_zip(content: bytes) -> bytes:
+    """
+    The same workbook bytes on every build: openpyxl stamps the save time on the
+    zip entries and on docProps/core.xml, so both are set to BUILT.
+    """
+    import re
+    import zipfile
+    stamp = BUILT.strftime("%Y-%m-%dT%H:%M:%SZ").encode()
+    src = zipfile.ZipFile(io.BytesIO(content))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for info in src.infolist():
+            data = src.read(info.filename)
+            if info.filename == "docProps/core.xml":
+                data = re.sub(rb"(<dcterms:(?:created|modified)[^>]*>)[^<]*", rb"\g<1>" + stamp,
+                              data)
+            fixed = zipfile.ZipInfo(info.filename, date_time=BUILT.timetuple()[:6])
+            fixed.compress_type = zipfile.ZIP_DEFLATED
+            fixed.external_attr = info.external_attr
+            z.writestr(fixed, data)
+    return out.getvalue()
 
 
 def _u8_sheet(rows, entity, period, unit="元"):
@@ -685,6 +721,244 @@ def _nature(code: str) -> str:
     return CAS_NATURE.get(code[0], "借")
 
 
+# ----------------------------------------------------------------- P2: consolidation
+# What the client's consolidation team prepared, from the trial balances it had.
+# Planted (EXPECTED, P2):
+#   X-07  the parent's column was taken from its first trial balance (v1): 营业收入,
+#         合同负债, 货币资金, 营业外收入 and 未分配利润 differ from the current v2
+#   X-08  研发科技's trial balance is out by 5,000; its column and the consolidated
+#         balance sheet carry the difference
+#   X-10  the 2,000,000 parent ↔ 研发科技 balance is not eliminated; the unrealised
+#         profit in the sales company's stock (4,000,000 at the parent's 25% margin =
+#         1,000,000) is not eliminated; 数字服务's non-controlling interest is booked
+#         on share capital only (51% × 10,000,000 = 5,100,000 instead of 51% × equity
+#         9,151,800 = 4,667,418) and no 少数股东损益 (51% × 3,208,300 = 1,636,233)
+#   right the 200,000 the sales company paid on 31 Dec (received in January) is
+#         adjusted (TZ-01) before the 4,300,000 balance is eliminated (DX-06)
+IC_SALE, IC_COST, IC_UNSOLD = 25_000_000, 18_750_000, 4_000_000     # parent's margin 25%
+SVC_SERVICE = 1_200_000
+WP_COLUMNS = [(PARENT, "母公司"), (MFG, "智能制造"), (SALES, "销售公司"), (RND, "研发科技"),
+              (SVC, "数字服务"), (HK, "香港公司（折算后）")]
+CONSOL_ENTRIES = [  # (no., type, 摘要, companies, [(line, debit, credit)])
+    ("TZ-01", "合并调整", "销售公司12月31日支付母公司货款，母公司2027年1月收到（在途款）",
+     "华辰集团、销售公司", [("货币资金", 200_000, 0), ("应收账款", 0, 200_000)]),
+    ("DX-01", "合并抵销", "长期股权投资与子公司所有者权益抵销", "华辰集团、智能制造",
+     [("实收资本", 60_000_000, 0), ("长期股权投资", 0, 60_000_000)]),
+    ("DX-02", "合并抵销", "长期股权投资与子公司所有者权益抵销", "华辰集团、销售公司",
+     [("实收资本", 20_000_000, 0), ("长期股权投资", 0, 20_000_000)]),
+    ("DX-03", "合并抵销", "长期股权投资与子公司所有者权益抵销", "华辰集团、研发科技",
+     [("实收资本", 10_000_000, 0), ("长期股权投资", 0, 10_000_000)]),
+    ("DX-04", "合并抵销", "长期股权投资与子公司所有者权益抵销，确认少数股东权益（持股49%）",
+     "华辰集团、数字服务", [("实收资本", 10_000_000, 0), ("长期股权投资", 0, 4_900_000),
+                      ("少数股东权益", 0, 5_100_000)]),
+    ("DX-05", "合并抵销", "长期股权投资与子公司所有者权益抵销，确认商誉", "华辰集团、香港公司",
+     [("实收资本", 10_380_000, 0), ("商誉", 5_220_000, 0), ("长期股权投资", 0, 15_600_000)]),
+    ("DX-06", "合并抵销", "内部往来抵销：母公司应收销售公司货款", "华辰集团、销售公司",
+     [("应付账款", 4_300_000, 0), ("应收账款", 0, 4_300_000)]),
+    ("DX-07", "合并抵销", "内部交易抵销：母公司向销售公司销售智能装备", "华辰集团、销售公司",
+     [("营业收入", IC_SALE, 0), ("营业成本", 0, IC_SALE)]),
+    ("DX-08", "合并抵销", "内部交易抵销：数字服务向母公司提供运维服务", "数字服务、华辰集团",
+     [("营业收入", SVC_SERVICE, 0), ("管理费用", 0, SVC_SERVICE)]),
+]
+_P2_CACHE: dict[str, bytes] = {}
+
+
+def _group_figures(files: dict[str, str]) -> dict[str, dict[str, float]]:
+    """
+    Each consolidated company's statement lines (net, RMB) as the system reads the
+    demo trial balances - 香港公司 at the example rates - with the parent's first
+    version, which the client's consolidation team used.
+    """
+    import tempfile
+
+    import consol
+    import db
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "build.db")
+        db.init_db(path)
+        c = db.connect(path)
+        try:
+            eid = import_demo(c, "demo", files, with_p1=False, with_p2=False)["engagement_id"]
+            fig = consol.company_figures(c, eid)
+        finally:
+            c.close()
+    nets = {k: dict(v["nets"]) for k, v in fig["current"].items()}
+    nets[PARENT] = dict(dict(fig["older"][PARENT])["本期科目余额表 v1"])
+    return nets
+
+
+def _wp_sheets(nets: dict[str, dict[str, float]]):
+    """The consolidation workpaper: balance sheet and income statement sheets."""
+    import consol
+    from engines import consolidation as cons
+    m = consol.meta()
+    gross: dict[tuple[str, str], float] = defaultdict(float)    # (line, adj_dr ...) -> sum
+    for _no, typ, _desc, _who, ls in CONSOL_ENTRIES:
+        k = "adj" if typ == "合并调整" else "elim"
+        link = 0.0
+        for label, dr, cr in ls:
+            line = cons.match_line(label, m)
+            gross[(line, f"{k}_dr")] += dr
+            gross[(line, f"{k}_cr")] += cr
+            if m[line]["statement"] == "IS":
+                link += dr - cr
+        gross[(cons.RE_LINE, f"{k}_dr" if link > 0 else f"{k}_cr")] += abs(link)
+    cols = [n for n, _ in WP_COLUMNS]
+    lines = {k for n in cols for k, v in nets[n].items() if abs(v) > 0.005}
+    lines |= {ln for ln, _ in gross} | {cons.NCI_LINE, cons.NCI_PL_LINE}
+
+    def net(col, line):
+        if col in cols:
+            return nets[col].get(line, 0.0)
+        agg = sum(nets[n].get(line, 0.0) for n in cols)
+        if col == "aggregate":
+            return agg
+        return agg + sum(gross[(line, f"{k}_dr")] - gross[(line, f"{k}_cr")]
+                         for k in ("adj", "elim"))
+
+    amount_cols = cols + ["aggregate", "consolidated"]
+
+    def amounts(line):
+        return {col: round(cons.to_amount(line, net(col, line), m), 2) for col in amount_cols}
+
+    def row(label, vals, dr_cr=None):
+        out = [label] + [vals.get(n) for n in cols] + [vals.get("aggregate")]
+        out += [dr_cr.get(k) or None for k in ("adj_dr", "adj_cr", "elim_dr", "elim_cr")] \
+            if dr_cr else [None] * 4
+        return out + [vals.get("consolidated")]
+
+    def line_row(line, label=None):
+        a = amounts(line)
+        if line == cons.NCI_LINE or line == cons.NCI_PL_LINE:     # no company figure
+            a = {k: (v if k == "consolidated" else None) for k, v in a.items()}
+        return row(label or line, a, {k: gross[(line, k)] for k in
+                                      ("adj_dr", "adj_cr", "elim_dr", "elim_cr")})
+
+    def total(label, members, sign=1):
+        return row(label, {col: round(sign * sum(amounts(x)[col] or 0 for x in members), 2)
+                           for col in amount_cols})
+
+    def ordered(pred):
+        return sorted((x for x in lines if pred(m.get(x) or {})), key=lambda x: m[x]["order"])
+
+    def header(ws, title):
+        ws.append([title])
+        ws.append([f"编制单位：{PARENT}", None, None, None, "2026年12月31日", None, None, None,
+                   None, None, None, None, "单位：元"])
+        ws.append(["项目"] + [h for _, h in WP_COLUMNS] + ["汇总数", "合并调整", None, "合并抵销",
+                                                          None, "合并数"])
+        ws.append([None] * (len(cols) + 2) + ["借方", "贷方", "借方", "贷方", None])
+
+    def bs(ws):
+        header(ws, "合并资产负债表工作底稿")
+        groups = {}
+        for sec in ("流动资产", "非流动资产", "流动负债", "非流动负债"):
+            ls = ordered(lambda x, s=sec: x.get("section") == s)
+            groups[sec] = ls
+            ws.append([f"{sec}："])
+            for x in ls:
+                ws.append(line_row(x))
+            ws.append(total(f"{sec}合计", ls))
+            if sec == "非流动资产":
+                ws.append(total("资产总计", groups["流动资产"] + ls))
+            if sec == "非流动负债":
+                ws.append(total("负债合计", groups["流动负债"] + ls))
+        eq = ordered(lambda x: x.get("section") == "所有者权益" and x.get("line") != cons.NCI_LINE)
+        ws.append(["所有者权益："])
+        for x in eq:
+            ws.append(line_row(x))
+        ws.append(total("归属于母公司所有者权益合计", eq))
+        ws.append(line_row(cons.NCI_LINE))
+        ws.append(total("所有者权益合计", eq + [cons.NCI_LINE]))
+        ws.append(total("负债和所有者权益总计",
+                        groups["流动负债"] + groups["非流动负债"] + eq + [cons.NCI_LINE]))
+        ws.append([])
+        ws.append(["编制人：刘洋（集团合并组）", None, None, None, "复核人：周倩（财务经理）"])
+
+    def is_(ws):
+        header(ws, "合并利润表工作底稿")
+        pl = ordered(lambda x: x.get("statement") == "IS" and x.get("line") != cons.NCI_PL_LINE)
+
+        def sec(*names):
+            return [x for x in pl if m[x]["section"] in names]
+        prefix = {"营业收入": "一、", "营业成本": "减：", "营业外收入": "加：", "营业外支出": "减：",
+                  "所得税费用": "减："}
+        first_other = next(iter(sec("其他收益及损失")), None)
+        for x in sec("营业收入", "营业成本及费用", "其他收益及损失"):
+            ws.append(line_row(x, (prefix.get(x) or ("加：" if x == first_other else "  ")) + x))
+        op = sec("营业收入", "营业成本及费用", "其他收益及损失")
+        ws.append(_pl_total("二、营业利润", op, net, amount_cols, m, row))
+        for x in sec("营业外收支"):
+            ws.append(line_row(x, prefix.get(x, "  ") + x))
+        pbt = op + sec("营业外收支")
+        ws.append(_pl_total("三、利润总额", pbt, net, amount_cols, m, row))
+        for x in sec("所得税"):
+            ws.append(line_row(x, prefix.get(x, "  ") + x))
+        ws.append(_pl_total("四、净利润", pl, net, amount_cols, m, row))
+        nci = line_row(cons.NCI_PL_LINE, "其中：少数股东损益")
+        ws.append(_pl_total("其中：归属于母公司所有者的净利润", pl + [cons.NCI_PL_LINE], net,
+                            amount_cols, m, row))
+        ws.append(nci)
+        ws.append([])
+        ws.append(["编制人：刘洋（集团合并组）", None, None, None, "复核人：周倩（财务经理）"])
+
+    return [("合并资产负债表", bs), ("合并利润表", is_)]
+
+
+def _pl_total(label, members, net, amount_cols, m, row):
+    """Profit to that point: minus the net of the income-statement lines above it."""
+    return row(label, {col: round(-sum(net(col, x) for x in members), 2) for col in amount_cols})
+
+
+def _entries_sheet(ws):
+    ws.append(["2026年度合并调整及抵销分录"])
+    ws.append([f"编制单位：{PARENT}", None, None, None, None, "单位：元"])
+    ws.append(["分录编号", "分录类型", "摘要", "报表项目", "借方金额", "贷方金额", "涉及公司"])
+    tdr = tcr = 0
+    for no, typ, desc, who, ls in CONSOL_ENTRIES:
+        for i, (label, dr, cr) in enumerate(ls):     # number, type, 摘要: first row only
+            ws.append([no if i == 0 else None, typ if i == 0 else None,
+                       desc if i == 0 else None, label, dr or None, cr or None,
+                       who if i == 0 else None])
+            tdr, tcr = tdr + dr, tcr + cr
+    ws.append(["合计", None, None, None, tdr, tcr])
+    ws.append([])
+    ws.append(["编制人：刘洋（集团合并组）", None, None, "复核人：周倩（财务经理）"])
+
+
+def _ic_txn_sheet(ws):
+    ws.append(["2026年度集团内部交易明细"])
+    ws.append([f"编制单位：{PARENT}", None, None, None, None, "单位：元"])
+    ws.append(["销售方", "购买方", "交易内容", "交易金额（不含税）", "销售方成本",
+               "期末购买方结存（未对外销售）", "备注"])
+    ws.append(["华辰集团", "销售公司", "智能装备整机", IC_SALE, IC_COST, IC_UNSOLD,
+               "销售公司期末库存中尚有 4,000,000 未对外销售"])
+    ws.append(["数字服务", "华辰集团", "信息系统运维服务", SVC_SERVICE, None, None,
+               "服务已于当年耗用"])
+
+
+def _ic_bal_sheet(ws):
+    ws.append(["2026年12月31日集团内部往来明细"])
+    ws.append([f"编制单位：{PARENT}", None, None, "单位：元"])
+    ws.append(["本公司", "往来单位", "报表项目", "期末余额", "备注"])
+    ws.append(["华辰集团", "销售公司", "应收账款", 4_500_000, None])
+    ws.append(["销售公司", "华辰集团", "应付账款", 4_300_000,
+               "12月31日支付 200,000，母公司2027年1月收到"])
+    ws.append(["华辰集团", "研发科技", "其他应收款", 2_000_000, "借给研发科技的开办资金"])
+    ws.append(["研发科技", "华辰集团", "其他应付款", 2_000_000, "研发科技账上未按往来单位核算"])
+
+
+def _p2_files(files: dict[str, str]) -> dict[str, bytes]:
+    """The four consolidation files; the workpaper needs the companies' figures."""
+    if not _P2_CACHE:
+        nets = _group_figures(files)
+        _P2_CACHE["consol_wp"] = _xlsx(_wp_sheets(nets))
+        _P2_CACHE["consol_entries"] = _xlsx([("抵销分录", _entries_sheet)])
+        _P2_CACHE["ic_txn"] = _xlsx([("内部交易", _ic_txn_sheet)])
+        _P2_CACHE["ic_bal"] = _xlsx([("内部往来", _ic_bal_sheet)])
+    return dict(_P2_CACHE)
+
+
 FILES = {
     "parent": "母公司2026年科目余额表.xlsx",
     "parent_v2": "母公司2026年科目余额表（更新版）.xlsx",
@@ -699,6 +973,11 @@ FILES = {
     "fs_draft": "2026年初步财务报表.xlsx",
     "schedules": "部分科目组成.xlsx",
     "journal": "销售子公司序时账.xlsx",
+    # P2: what the client's consolidation team prepared
+    "consol_wp": "2026年合并报表工作底稿.xlsx",
+    "consol_entries": "2026年合并调整及抵销分录.xlsx",
+    "ic_txn": "2026年集团内部交易明细.xlsx",
+    "ic_bal": "2026年集团内部往来明细.xlsx",
 }
 
 # file key -> (doc type, entity, tb kind, stage, sheet)
@@ -716,6 +995,10 @@ MANIFEST = {
     "schedules": ("科目组成及明细", PARENT, None, None, None),
     "parent_v2": ("科目余额表", PARENT, "本期", "客户调整后", None),
     "journal": ("序时账", SALES, None, None, None),
+    "consol_wp": ("合并报表底稿", None, None, None, None),
+    "consol_entries": ("合并调整及抵销分录", None, None, None, None),
+    "ic_txn": ("集团内部交易明细", None, None, None, None),
+    "ic_bal": ("集团内部往来明细", None, None, None, None),
 }
 
 EXPECTED = [
@@ -755,7 +1038,7 @@ EXPECTED = [
     ("集团内部往来差异", "sales", "X-04 未通过：母公司应收华辰销售 4,500,000，华辰销售应付母公司 "
                               "4,300,000，差额 200,000（12月31日在途款）"),
     ("内部往来只有一方注明单位", "rnd", "X-04 警告：母公司其他应收款-研发科技 2,000,000，研发子公司"
-                                  "其他应付款未注明单位，需人工核对"),
+                                  "其他应付款未注明单位，需人工核对（导入往来明细后见 P2）"),
     ("科目组成与余额表不一致", "schedules", "X-03：北京星衡明细多 200,000；明细表按 v1 编制，"
                                       "深圳拓维与 v2 相差 1,500,000"),
     ("初步报表与更新版余额表不一致", "fs_draft", "X-01 未通过：初步报表按 v1 编制且未重分类明细"
@@ -766,6 +1049,23 @@ EXPECTED = [
                                    "与 X-04 对照"),
     ("已更正及未更正错报", "journal", "AJE-002 已更正；AJE-001 及 DIS-001 未更正，汇总评价并提示"
                                   "性质上可能重大的事项"),
+    # P2
+    ("合并底稿母公司列按旧版余额表编制", "consol_wp", "X-07 未通过：母公司 货币资金、合同负债、未分配利润、"
+                                          "营业收入、营业外收入与 v2 不一致，提示该列与 v1 一致"),
+    ("单体报表不平衡带入合并报表", "consol_wp", "X-08 未通过：合并资产负债表差 5,000，来自研发科技列"),
+    ("分录编号、类型、摘要只在分录第一行", "consol_entries", "按分录延续编号、类型、摘要及涉及公司；"
+                                               "X-09 通过（9 笔分录，与底稿调整及抵销列一致）"),
+    ("内部往来未抵销", "consol_entries", "X-10 未通过：母公司其他应收款—研发科技 2,000,000 及研发科技"
+                                    "其他应付款 2,000,000 缺少抵销分录"),
+    ("内部交易未实现利润未抵销", "ic_txn", "X-10 未通过：期末结存 4,000,000 × 毛利率 25% = 1,000,000"),
+    ("少数股东权益按实收资本计算", "consol_entries", "X-10 未通过：少数股东权益应为 51% × 9,151,800 = "
+                                          "4,667,418，客户 5,100,000；少数股东损益 1,636,233 未确认"),
+    ("在途款先调整再抵销", "consol_entries", "TZ-01 调整 200,000 后与 DX-06 合计：母公司应收 4,500,000、"
+                                       "销售公司应付 4,300,000 均已抵销"),
+    ("往来明细补足未注明单位的一方", "ic_bal", "X-04：研发科技其他应付款按往来明细识别为应付母公司 "
+                                       "2,000,000，该组往来核对一致"),
+    ("客户合并数与重算的合并数", "consol_wp", "六层数据：按现行余额表（母公司 v2）及已更正的 AJE-002 "
+                                     "重算的合并数与客户合并数的差异逐项列示"),
 ]
 
 
@@ -803,6 +1103,11 @@ def build_files(out_dir: str = DEMO_DIR) -> dict[str, str]:
         with open(path, "wb") as f:
             f.write(content)
         out[k] = path
+    for k, content in _p2_files(out).items():
+        path = os.path.join(out_dir, FILES[k])
+        with open(path, "wb") as f:
+            f.write(content)
+        out[k] = path
     return out
 
 
@@ -812,7 +1117,7 @@ HK_RATES = {"closing": 0.9120, "average": 0.9165, "historical": 0.8650, "opening
 
 
 def import_demo(c, by: str, files: dict[str, str] | None = None,
-                with_update: bool = True, with_p1: bool = True) -> dict:
+                with_update: bool = True, with_p1: bool = True, with_p2: bool = True) -> dict:
     """
     Run the intake on the demo files with the system's own recognition:
     engagement, group structure, components, trial balances, prior year,
@@ -820,7 +1125,8 @@ def import_demo(c, by: str, files: dict[str, str] | None = None,
     the bulk button), example FX rates for the Hong Kong company, scoping
     inputs, materiality from the group PBT, and the client's updated parent
     trial balance as version 2. with_p1 then imports the sales journal and
-    runs the P1 checks (see demo_p1).
+    runs the P1 checks (see demo_p1); with_p2 imports the client's
+    consolidation workpaper, entries and intercompany detail (see demo_p2).
     """
     import intake
     import pipeline
@@ -921,6 +1227,8 @@ def import_demo(c, by: str, files: dict[str, str] | None = None,
     out = {"engagement_id": eid, "entities": len(ids), "confirmed": n_conf, "scoping": prep}
     if with_p1:
         out["p1"] = demo_p1(c, eid, by, files, ids, store)
+    if with_p2:
+        out["p2"] = demo_p2(c, eid, by, store)
     return out
 
 
@@ -975,6 +1283,28 @@ def demo_p1(c, eid: int, by: str, files: dict[str, str], ids: dict[str, int], st
         "status": "未更正", "found_by": "关联方识别程序"}, [], by))
     return {"journals": jds, "cross_checks": len(cross), "je_flags": len(je["flags"]),
             "misstatements": mis}
+
+
+def demo_p2(c, eid: int, by: str, store) -> dict:
+    """
+    P2 on the demo: the client's intercompany balances and transactions, its
+    consolidation workpaper and its adjustment and elimination entries, each
+    imported with the columns the system recognised (as a user who accepts
+    them would). Every import re-runs X-07 to X-10; the balances also re-run
+    X-04. Nothing is concluded: the differences are questions for the client.
+    """
+    import consol
+
+    out = {}
+    for key, kind in (("ic_bal", "ic_balance"), ("ic_txn", "ic_transaction"),
+                      ("consol_wp", "workpaper"), ("consol_entries", "entries")):
+        fid, _content = store(key)
+        cfg = "columns" if kind == "workpaper" else "fields"
+        sheets = [{"sheet": x["sheet"], "parsed": x["parsed"], cfg: x["parsed"][cfg]}
+                  for x in consol.parse_file(c, eid, fid, kind) if x["parsed"]["found"]]
+        out[kind] = consol.confirm(c, eid, kind, fid, sheets, by,
+                                   note="演示：按系统识别的列导入，未作修改")
+    return out
 
 
 if __name__ == "__main__":
