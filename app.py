@@ -24,11 +24,13 @@ import pandas as pd
 import streamlit as st
 
 import db
+import bank
 import einvoice
 import fieldwork
 import intake
 import pages_cn
 import pages_p1
+import pages_bank
 import pages_einvoice
 import pipeline
 from pages_cn import L
@@ -53,7 +55,7 @@ TPL = os.path.join(HERE, "data", "templates")
 
 st.set_page_config(page_title="AuditScope", page_icon=":material/fact_check:",
                    layout="wide")
-APP_VERSION = "4.3"
+APP_VERSION = "4.4"
 
 # ============================================================ Language + display labels
 LANGS = {"zh": "中文", "en": "English"}
@@ -751,7 +753,9 @@ if page == "0":
                          f"{pm_['populations_with_difference']} 个）；跨资料勾稽未通过或警告 "
                          f"{pm_['cross_issues']} 项（其中合并勾稽 {pm_['consol_issues']} 项）；"
                          f"客户合并资料已导入 {pm_['consol_imported']}/4 份；数电票已导入 "
-                         f"{pm_['einvoices']} 张（收入与发票核对差异 {pm_['einvoice_issues']} 项）。",
+                         f"{pm_['einvoices']} 张（收入与发票核对差异 {pm_['einvoice_issues']} 项）；"
+                         f"银行流水已导入 {pm_['bank_accounts']} 个账户、{pm_['bank_txns']} 笔（核对差异 "
+                         f"{pm_['bank_issues']} 项，资金流水提示未处理 {pm_['bank_flags_open']} 条）。",
                          f"Journals for {pm_['entities_with_journal']}/{pm_['entities']} "
                          f"companies; {pm_['populations']} populations "
                          f"({pm_['populations_with_difference']} not reconciled); "
@@ -759,7 +763,9 @@ if page == "0":
                          f"({pm_['consol_issues']} on the consolidation); "
                          f"{pm_['consol_imported']}/4 consolidation files imported; "
                          f"{pm_['einvoices']} e-invoices ({pm_['einvoice_issues']} revenue vs "
-                         f"invoice differences)."))
+                         f"invoice differences); {pm_['bank_accounts']} bank accounts, "
+                         f"{pm_['bank_txns']} transactions ({pm_['bank_issues']} exceptions, "
+                         f"{pm_['bank_flags_open']} fund-flow prompts open)."))
 
         st.subheader(L("工作流程", "Workflow"))
         sdf = pd.DataFrame(dash["stages"])
@@ -1795,15 +1801,21 @@ elif page == "10.1":
         if inv:                     # V4.3: the sample's output invoice (X-11)
             sv["invoice"] = sv["transaction_hash"].map(inv).fillna("")
             scols.append("invoice")
+        bkl = pages_bank.sample_status(c, first_engagement_id(c), samples)
+        if bkl:                     # V4.4: the sample's bank line (X-12)
+            sv["bank_line"] = sv["transaction_hash"].map(bkl).fillna("")
+            scols.append("bank_line")
         st.dataframe(sv[scols].rename(columns={
                          "selection_kind": L("选样方式", "Selection"),
-                         "invoice": L("销项发票核对（X-11）", "Output invoice (X-11)")}),
+                         "invoice": L("销项发票核对（X-11）", "Output invoice (X-11)"),
+                         "bank_line": L("银行流水核对（X-12）", "Bank line (X-12)")}),
                      width="stretch", hide_index=True, column_config=col_labels(scols))
-        if inv:
-            st.caption(L("取自序时账总体的样本，按凭证显示收入与销项数电票的核对结果；在“11 审计证据及复用”"
-                         "记录测试时可将发票作为证据。",
+        if inv or bkl:
+            st.caption(L("取自序时账总体的样本，按凭证显示收入与销项数电票、银行存款分录与银行流水的核对结果；"
+                         "在“11 审计证据及复用”记录测试时可将发票、银行流水作为证据。",
                          "Samples drawn from a journal population show their voucher's "
-                         "X-11 outcome; record the invoice as evidence in module 11."))
+                         "X-11 and X-12 outcomes; record the invoice or bank line as "
+                         "evidence in module 11."))
         st.caption(L("选取特定项目逐项测试，不属于审计抽样，其结果不推断至总体；对剩余总体的统计或非统计抽样"
                      "结果需推断错报并与可容忍错报比较。",
                      "Specific items are tested in full and are not sampling - their "
@@ -1943,6 +1955,13 @@ elif page == "11":
             if evr["cause"]:
                 msg += L(f"。{evr['cause']}", f". {evr['cause']}")
             (st.success if evr["status"] == "Passed" else st.warning)(msg)
+        # V4.4: the bank line(s) behind the sampled voucher (X-12)
+        bkr = bank.sample_rows(c, first_engagement_id(c), samples).get(
+            srow["transaction_hash"])
+        if bkr:
+            bad = any(x["status"] != "Passed" for x in bkr)
+            (st.warning if bad else st.success)(
+                L("银行流水核对（X-12）：", "Bank statement (X-12): ") + bank.evidence_text(bkr))
         atype = atypes.get((int(srow["entity_id"]), str(srow["account_code"])), "")
         req = required_assertions(atype, reqs)
         st.caption(L(f"科目类型：{tr(atype) or '未知'} - 要求的认定："
@@ -1954,15 +1973,18 @@ elif page == "11":
             chosen = st.multiselect(L("已测试的认定", "Assertions tested"), ASSERTIONS,
                                     default=todo or req, format_func=tr)
             cc = st.columns(3)
+            kinds = [k for k, on in ((L("电子发票（数电票）", "E-invoice (数电票)"), evr),
+                                     (L("银行流水", "Bank statement"), bkr)) if on]
             etype = cc[0].text_input(L("证据类型", "Evidence type"),
-                                     L("电子发票（数电票）", "E-invoice (数电票)") if evr
-                                     else L("发票", "Invoice"))
+                                     "、".join(kinds) or L("发票", "Invoice"))
+            refs = ([evr["invoice_numbers"]] if evr and evr["invoice_numbers"] else []) + \
+                [x["serial"] for x in bkr or [] if x.get("serial")]
             eref = cc[1].text_input(L("底稿索引", "Working-paper reference"),
-                                    evr["invoice_numbers"] if evr and evr["invoice_numbers"]
-                                    else "WP-")
+                                    "；".join(dict.fromkeys(refs)) or "WP-")
+            exc = (evr and evr["status"] != "Passed") or \
+                any(x["status"] != "Passed" for x in bkr or [])
             result = cc[2].selectbox(L("测试结果", "Result"), ["Pass", "Exception"],
-                                     index=1 if evr and evr["status"] != "Passed" else 0,
-                                     format_func=tr)
+                                     index=1 if exc else 0, format_func=tr)
             cc2 = st.columns(3)
             prep = cc2[0].text_input(L("编制人", "Prepared by"), ME)
             rev = cc2[1].text_input(L("复核人", "Reviewed by"), "")

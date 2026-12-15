@@ -1,6 +1,6 @@
 # AuditScope - Data Model (ERD)
 
-**Database:** SQLite, one file per engagement plus a registry (V4.0: client data intake tables; V4.1: planning and fieldwork tables; V4.2: the client's consolidation; V4.3: e-invoices - see those sections)
+**Database:** SQLite, one file per engagement plus a registry (V4.0: client data intake tables; V4.1: planning and fieldwork tables; V4.2: the client's consolidation; V4.3: e-invoices; V4.4: bank statements - see those sections)
 All amounts are stored as decimals; every table carries `created_at`.
 `transaction_hash` is the **business key** that threads through sampling, evidence
 and alerts.
@@ -630,6 +630,35 @@ source_files 1──* einvoices (one file: an XML or a ZIP of XML; `member` is t
 
 Migration from V4.2 is tested on `tests/fixtures/auditscope_v4_2.sql`
 (`test_v43_demo.py::test_v4_2_database_gets_the_einvoice_table`).
+
+### Bank statements (V4.4)
+
+Four tables. Statements and their transactions are kept as read (the
+direction is turned round once: the bank's 借方 is a payment, its 贷方 a
+receipt); the system never changes a transaction. Results of B-01..B-04 and
+X-12 go to `cross_check_results` (scope `cross`; item key check | company |
+account | field) with their follow-ups; reviews of the fund-flow prompts go
+to `je_flag_reviews` on the prompt's `flag_key`, so a re-run keeps them.
+
+```
+source_files    1──* bank_statements   (one statement per account in a file)
+bank_statements 1──* bank_txns
+legal_entities  1──* bank_accounts     (account number -> 银行存款 ledger account)
+legal_entities  1──* bank_flags        (BF-01..BF-03, rebuilt on every run)
+bank_flags      1──0..1 je_flag_reviews (on flag_key)
+```
+
+| Table | Key | Columns (main) | Notes |
+|---|---|---|---|
+| bank_statements | statement_id | engagement_id, entity_id, file_id, source_sheet, file_format (excel / csv / xml), account_number, account_name, bank_name, currency, period_start, period_end, txn_count, inflow, outflow, field_map (JSON), issues (JSON), is_current, imported_by/at | the period is the one printed above the header, else the first and last dates; importing the same account again sets `is_current = 0` on statements whose period overlaps |
+| bank_txns | txn_id; index on statement_id | statement_id, engagement_id, entity_id, seq (time order), source_row, txn_date, txn_time, account_name / account_number / bank_name, certificate, counterparty, counterparty_account, counterparty_bank, counterparty_cert, txn_type, summary, currency, inflow, outflow, balance, serial, reference, remark | the 19 fields of T/CICPA 0104—2023 plus inflow / outflow; a statement printed newest first is stored oldest first; total and zero rows are not stored (counted in `issues`) |
+| bank_accounts | (engagement_id, entity_id, account_number) | ledger_code, basis (why it was suggested or the reason for a change), set_by, set_at | suggested on import (last four digits, bank name, the only ledger account); a change is written to `review_logs` (object_type `bank_accounts`) and X-12 re-runs |
+| bank_flags | flag_id | engagement_id, entity_id, flag_key (company \| rule \| account \| date \| serial \| amount [\| the paired transaction]), rule, rule_name, severity, account_number, txn_id, txn_date, counterparty, summary, amount, source_row, booked, message, run_by, run_at | deleted and rebuilt on each run; `flag_key` is built from the transaction, not its id, so reviews survive a re-import |
+
+Account numbers are stored in full and shown as the last four digits on the
+pages and in the working paper. Migration from V4.3 is tested on
+`tests/fixtures/auditscope_v4_3.sql`
+(`test_v44_demo.py::test_v4_3_database_gets_the_bank_tables`).
 
 ### Reference data (files, not tables)
 

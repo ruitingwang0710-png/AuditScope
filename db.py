@@ -354,6 +354,39 @@ CREATE TABLE IF NOT EXISTS einvoices (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_einvoices ON einvoices (engagement_id, entity_id,
                                                              invoice_number);
+-- V4.4: bank statements (银行流水), fields as in T/CICPA 0104—2023. One row per
+-- imported statement of one account; a later import of the same account
+-- whose period overlaps replaces it (is_current = 0), one that does not adds to it
+CREATE TABLE IF NOT EXISTS bank_statements (
+    statement_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER,
+    entity_id INTEGER, file_id INTEGER, source_sheet TEXT, file_format TEXT,
+    account_number TEXT, account_name TEXT, bank_name TEXT, currency TEXT,
+    period_start TEXT, period_end TEXT, txn_count INTEGER, inflow REAL, outflow REAL,
+    field_map TEXT, issues TEXT, is_current INTEGER DEFAULT 1, imported_by TEXT,
+    imported_at TEXT
+);
+CREATE TABLE IF NOT EXISTS bank_txns (
+    txn_id INTEGER PRIMARY KEY AUTOINCREMENT, statement_id INTEGER, engagement_id INTEGER,
+    entity_id INTEGER, seq INTEGER, source_row INTEGER, txn_date TEXT, txn_time TEXT,
+    account_name TEXT, account_number TEXT, bank_name TEXT, certificate TEXT,
+    counterparty TEXT, counterparty_account TEXT, counterparty_bank TEXT,
+    counterparty_cert TEXT, txn_type TEXT, summary TEXT, currency TEXT, inflow REAL,
+    outflow REAL, balance REAL, serial TEXT, reference TEXT, remark TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_bank_txns ON bank_txns (statement_id);
+-- which ledger account (银行存款明细科目) each bank account is booked to
+CREATE TABLE IF NOT EXISTS bank_accounts (
+    engagement_id INTEGER, entity_id INTEGER, account_number TEXT, ledger_code TEXT,
+    basis TEXT, set_by TEXT, set_at TEXT,
+    PRIMARY KEY (engagement_id, entity_id, account_number)
+);
+-- fund-flow prompts (BF-01..BF-03); reviews are kept in je_flag_reviews
+CREATE TABLE IF NOT EXISTS bank_flags (
+    flag_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER, entity_id INTEGER,
+    flag_key TEXT, rule TEXT, rule_name TEXT, severity TEXT, account_number TEXT,
+    txn_id INTEGER, txn_date TEXT, counterparty TEXT, summary TEXT, amount REAL,
+    source_row INTEGER, booked INTEGER, message TEXT, run_by TEXT, run_at TEXT
+);
 """
 
 

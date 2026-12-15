@@ -1006,7 +1006,8 @@ def journal_section(ctx: dict) -> None:
                  "reconciled to the TB movements (X-02). The sampling unit is chosen when "
                  "the population is defined (10.1)."))
     tabs = st.tabs([L("导入序时账", "Import"), L("已导入序时账及勾稽", "Imported journals"),
-                    L("电子发票（数电票）", "E-invoices (数电票)")])
+                    L("电子发票（数电票）", "E-invoices (数电票)"),
+                    L("银行流水", "Bank statements")])
     with tabs[0]:
         _journal_import(c, eid, ctx)
     with tabs[1]:
@@ -1014,6 +1015,9 @@ def journal_section(ctx: dict) -> None:
     with tabs[2]:
         import pages_einvoice           # late import: it imports helpers from this module
         pages_einvoice.einvoice_tab(c, eid, ctx)
+    with tabs[3]:
+        import pages_bank               # V4.4; late import for the same reason
+        pages_bank.bank_tab(c, eid, ctx)
     c.close()
 
 

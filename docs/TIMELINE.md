@@ -252,6 +252,22 @@ Deliverables:
       opened in zh and en with Streamlit AppTest; modules 9 and 10.2 checked
       in the browser
 
+### V4.4 - bank statements (done)
+- [x] `ingest/bank.py` header, meta and field recognition for online-banking
+      exports; T/CICPA 0104—2023 XML reader with an entity guard
+- [x] `engines/bank_checks.py` B-01..B-04, X-12 matching, wrong-account
+      pairs, balance breaks, reconciliation, BF-01..BF-03 (RapidFuzz for
+      names); `bank.py` service; four tables, additive migration tested on a
+      V4.3 database
+- [x] Module 9 bank-statement tab (import, ledger mapping, X-12,
+      reconciliation, statement checks, prompts with reviews); bank line on
+      10.1 and evidence prefill on 11; dashboard open items; three draft
+      working-paper sheets; one rule and one standard in the registry
+- [x] 华辰科技集团 demo: two bank accounts in two formats with 9 planted
+      issues; 62 planted issues in total; demo files rebuilt byte for byte
+- [x] 33 more tests (388 in total); modules 0, 2, 9, 10.1, 11 and 14 opened in
+      zh and en with Streamlit AppTest; module 9 checked in the browser
+
 ---
 
 ## Milestones

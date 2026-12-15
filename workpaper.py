@@ -405,6 +405,64 @@ def _p1_sheets(wb, con, eid: int) -> None:
            "customer", "revenue", "invoice_numbers", "invoice_date", "buyer", "invoice_ex_tax",
            "invoice_tax", "invoice_inc_tax", "difference", "basis", "cause", "source_row"])
 
+    import bank                         # V4.4: bank statements (X-12, B-01..B-04, BF)
+    from engines import bank_checks
+    bk, rc, st_rows = [], [], []
+    for ent in bank.entities_with_statements(con, eid):
+        r = bank.reconcile(con, eid, ent)
+        name = next((e["entity_name"] for e in intake_entities(con, eid)
+                     if e["entity_id"] == ent), "")
+        st_rows += [{"entity_name": name, **x} for x in r["statement"]]
+        for g in r["groups"]:
+            bk += [{"entity_name": name, "label": g["label"], **x,
+                    "account_number": bank.mask_account(x.get("account_number"))}
+                   for x in g["rows"]]
+            rcn = g["recon"]
+            rc.append({"entity_name": name, "label": g["label"], "项目": "银行对账单余额",
+                       "金额": rcn["bank_closing"]})
+            for k in ("add_bank", "less_bank"):
+                rc += [{"entity_name": name, "label": g["label"],
+                        "项目": f"{bank_checks.RECON_LABELS[k]}：{x['book_date']} "
+                              f"{x['voucher_key']} {x['book_counterparty'] or ''}",
+                        "金额": bank_checks.recon_amount(x)}
+                       for x in rcn["items"][k]]
+            rc.append({"entity_name": name, "label": g["label"], "项目": "调节后的银行余额",
+                       "金额": rcn["adjusted_bank"]})
+            rc.append({"entity_name": name, "label": g["label"], "项目": "企业账面余额",
+                       "金额": rcn["book_closing"]})
+            for k in ("add_book", "less_book", "misposted"):
+                rc += [{"entity_name": name, "label": g["label"],
+                        "项目": f"{bank_checks.RECON_LABELS[k]}：{x['bank_date']} "
+                              f"{x['bank_counterparty'] or ''} {x['voucher_key'] or ''}",
+                        "金额": bank_checks.recon_amount(x)}
+                       for x in rcn["items"][k]]
+            rc.append({"entity_name": name, "label": g["label"], "项目": "调节后的账面余额",
+                       "金额": rcn["adjusted_book"]})
+            rc.append({"entity_name": name, "label": g["label"], "项目": "调节后差额",
+                       "金额": rcn["difference"]})
+            rc += [{"entity_name": name, "label": g["label"],
+                    "项目": f"备注（流水缺失、银行余额已包含）：{x['book_date']} {x['voucher_key']}",
+                    "金额": abs(x["amount"])} for x in rcn["items"]["memo"]]
+    sheet("银行流水核对", pd.DataFrame(st_rows + bk),
+          "B-01～B-04 检查流水本身（余额连续性、期间、流水号、对方信息）；X-12 把每一笔流水与序时账银行存款分录"
+          "核对（全部流水，不是抽样）。差异是需要查明的事项，不是结论。账号只显示尾号。",
+          ["entity_name", "check_id", "status", "kind_name", "label", "account_code", "amount",
+           "bank_date", "serial", "bank_counterparty", "summary", "voucher_key", "book_date",
+           "journal", "book_counterparty", "book_description", "cause", "bank_row", "book_row"])
+    sheet("银行存款余额调节表", pd.DataFrame(rc),
+          "由 X-12 逐笔核对结果生成的草稿：账面漏记、记错账户是差错，不是未达账项，需提出调整建议；"
+          "未达账项应检查期后流水。",
+          ["entity_name", "label", "项目", "金额"])
+    bf = bank.flags(con, eid)
+    if len(bf):
+        bf = bf.assign(account_number=bf["account_number"].map(bank.mask_account))
+    sheet("资金流水提示", bf,
+          "BF-01 与个人的资金往来、BF-02 快进快出、BF-03 对方不是账面往来单位：需要询问及取得证据的事项，"
+          "不是结论；阈值为示例参数。",
+          ["entity_name", "severity", "rule", "rule_name", "txn_date", "account_number",
+           "counterparty", "summary", "amount", "booked", "message", "review_status",
+           "review_note", "reviewed_by", "reviewed_at"])
+
     items = fieldwork.misstatement_items(con, eid)
     for kind, title in (("审计调整分录", "AJE审计调整分录"), ("审计重分类分录", "RJE重分类分录")):
         ls = [dict(ln, mis_no=m["mis_no"], entity=m["entity_name"], status=m["status"],

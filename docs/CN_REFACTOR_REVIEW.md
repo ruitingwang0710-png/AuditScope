@@ -122,7 +122,7 @@ Excel 底稿导出。这些引擎是不依赖界面和数据库的纯函数，�
   序时账导入及与余额表勾稽、抽样区分特定项目与审计抽样、错报管理（模块 12）、原有页面中文化。
 - **P2**：跨科目/跨文件匹配、证据关联与复用模型、合并抵销分析（V4.2 已完成第一部分：检查客户的
   合并底稿及抵销分录，见“已完成（P2 第一部分，V4.2）”；V4.3 增加首位数字检验及数电票与收入核对，
-  见“已完成（V4.3）”）、高级错报评价、完整底稿、复核流程、
+  见“已完成（V4.3）”；V4.4 增加银行流水导入、流水与账面逐笔核对及余额调节表，见“已完成（V4.4）”）、高级错报评价、完整底稿、复核流程、
   细化权限、2026 年第30号准则新报表格式。
 
 ### 10. 需要审计人员专业判断的问题
@@ -162,6 +162,7 @@ Excel 底稿导出。这些引擎是不依赖界面和数据库的纯函数，�
 | 第1141号 | 收入确认舞弊风险假定；管理层凌驾于控制之上；会计分录测试 | 两项事项必须记录，凌驾风险不能关闭，推翻假定需依据；JE-01 – JE-13 以凭证为单位提示，缺字段规则显示未运行（P1） | RISK-02、JET-01 | 准则要求的系统支持 / 实务做法 | `test_p1_demo.py::test_csa1141_presumptions_are_recorded_and_override_cannot_be_closed`、`test_p1_demo.py::test_planted_journal_entries_are_flagged` |
 | 第1141号 / 第1313号 | 会计分录测试；分析程序识别异常 | 首位数字检验（本福特定律）：按科目及借贷方向，首位、前两位数字，逐个数字 z 检验及 MAD，显示随机误差下的预期 MAD；JE-14 只提示偏高数字所在数量级内的分录行（V4.3） | JET-02 | 实务做法 | `test_v43_engines.py::test_je14_flags_the_band_not_every_line_with_the_digits`、`test_v43_demo.py::test_je14_flags_the_claims_just_under_the_approval_limit` |
 | 第1301号 审计证据 / 第1141号（收入确认舞弊风险假定） | 被审计单位生成信息的准确性和完整性；外部证据较内部证据可靠 | 数电票 XML 导入（按公开资料的元素名，非官方规范）；序时账全部收入凭证与销项发票逐笔核对 X-11（跨期、收入无发票、发票无收入、金额、购买方、红字发票）；样本显示核对结果，记录测试时作为证据（V4.3） | XCHK-02 | 实务做法 | `test_v43_engines.py::test_matching_rules_and_their_basis`、`test_v43_demo.py::test_x11_finds_every_planted_difference` |
+| 第1301号 审计证据 / 第1141号 / T/CICPA 0104—2023 | 外部证据较内部证据可靠，审计人员亲自获取；银行流水数据项及格式 | 网银 Excel / CSV 及中注协 XML 银行流水导入；流水检查 B-01 – B-04（余额连续、期间覆盖、流水号重复、对方信息）；全部流水与序时账银行存款分录逐笔核对 X-12（未达账项、漏记、串户、第三方回款、期末余额）及余额调节表草稿；资金流水提示 BF-01 – BF-03（参考发行类第5号 5-15）；样本显示核对结果，记录测试时作为证据（V4.4） | XCHK-03 | 实务做法 | `test_v44_engines.py::test_continuity_finds_the_missing_row`、`test_v44_engines.py::test_entry_booked_to_the_wrong_account`、`test_v44_demo.py::test_balances_and_reconciliation` |
 | 第1401号（现行） | 重要组成部分（财务重大性；特别风险）；工作类型；组成部分重要性 | 两项分别判断并记录理由，工作类型由项目组选择，组成部分重要性低于集团重要性，修改留痕；15% 提示为示例参数（P1） | SCOPE-03、SCOPE-04 | 准则要求的系统支持 / 示例参数 | `test_p1_demo.py::test_scope_decision_rules_and_versions`、`test_p1_engines.py::test_decision_validation` |
 | 第1201号 / 第1312号 | 计划审计工作；获取资料 | 客户资料清单：建议附原因，状态及跟进记录，中文 / 双语导出（P1） | PBC-01 | 实务做法 | `test_p1_demo.py::test_pbc_suggestions_have_reasons_and_requests_keep_a_log` |
 | 第1314号 | 定义总体及抽样单位、总体完整性；选取特定项目不属于审计抽样 | 总体定义、排除项目记录、与余额表核对；选样方式标签（P1） | POP-01、SAMP-03 | 准则要求的系统支持 | `test_p1_demo.py::test_population_is_reconciled_before_sampling`、`test_p1_engines.py::test_specific_items_are_not_sampling` |
@@ -291,6 +292,29 @@ cninvoice（MIT）也能读取数电票，但为尚在早期的第三方包且�
 | 演示数据：销售子公司 1,059 笔费用报销（19 笔在审批限额 50,000 元以下），期末余额不变；38 张模拟销项数电票（备注“演示数据，非真实发票”，税号为虚构），7 项差异；8 项新增预期结果；演示文件每次生成内容一致 | `demo_cn.py` | `test_v43_demo.py` |
 | V4.2 数据库迁移（新增 einvoices 表） | `db.init_db` | `test_v43_demo.py::test_v4_2_database_gets_the_einvoice_table` |
 
+### 已完成（V4.4）：银行流水
+
+银行存款是集团审计中几乎每家公司都要核对的科目，首发企业还需按证监会《监管规则适用指引——发行类第5号》5-15
+核查资金流水。中注协 2023 年发布团体标准《注册会计师审计数据规范 银行流水》（T/CICPA 0104—2023），规定了 19 个数据项及
+XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较使用 RapidFuzz（MIT）；Splink 等记录链接工具需要训练数据，
+对一家公司几百笔流水不必要，未引入。
+
+| 功能 | 位置 | 测试 |
+|---|---|---|
+| 网银 Excel / CSV：表头识别（借方 / 贷方或单列金额及收付方向、余额、对方户名 / 账号 / 开户行、流水号等），表头上方的账号、户名、开户行、币种、起止日期作为默认值；合计行、零金额行排除；冲正；倒序打印的流水重排 | `ingest/bank.py`、`bank.import_statement` | `test_v44_engines.py` |
+| 中注协 XML（T/CICPA 0104—2023）按 Bank_Transaction 元素读取，有无命名空间前缀均可；拒绝 DOCTYPE / 实体声明；50 MB 上限 | `ingest/bank.parse_xml` | `test_v44_engines.py::test_cicpa_xml_uses_the_standard_element_names`、`test_xml_guard_and_wrong_xml` |
+| 按账号分为对账单；同一账号期间重叠的旧对账单不再为当前版本；新增资料类型“银行流水”，模块 1 可接收 | `bank.py`、`intake.py` | `test_v44_demo.py` |
+| 银行账户与银行存款明细科目对应：按账号后四位、银行名称建议，审计人员确认，修改记录原因并重新核对；账号只显示后四位 | `bank.suggest_ledger`、`bank.set_ledger` | `test_v44_demo.py::test_remapping_an_account_reruns_x12` |
+| B-01 余额连续性（列出断档及可能缺少的金额）、B-02 期间覆盖（期初无流水时按推算期初余额与账面比较）、B-03 流水号重复、B-04 对方信息 | `engines/bank_checks.statement_checks` | `test_v44_engines.py`、`test_v44_demo.py::test_statement_checks` |
+| X-12 逐笔核对：金额、日期窗口（跨期末 45 天）、对方名称；未达账项、期后入账、账面漏记、流水无对应分录、第三方回款、收款方不一致；同一公司账户之间的串户；与 B-01 断档金额相同的账面分录判断为流水缺行 | `engines/bank_checks.match`、`cross_account`、`link_breaks` | `test_v44_engines.py`、`test_v44_demo.py` |
+| 期末余额核对（一致 / 仅未达账项 / 含账面差错 / 无法调节）及银行存款余额调节表草稿，记错账户单列；贷方余额提示透支或记错账户；有余额无流水的明细科目；外币账户不与人民币账面逐笔核对 | `engines/bank_checks.reconciliation`、`results`、`bank.reconcile` | `test_v44_demo.py::test_balances_and_reconciliation`、`test_a_foreign_currency_account_is_not_matched_to_rmb_books` |
+| BF-01 与个人往来、BF-02 快进快出、BF-03 对方不是账面往来单位（示例参数），处理记录在重新运行后保留 | `engines/bank_checks.fund_flags`、模块 9 · 资金流水提示 | `test_v44_engines.py::test_fund_flow_prompts`、`test_v44_demo.py::test_flag_review_survives_a_rerun` |
+| X-12 与其他跨资料勾稽一起保存及跟进；导入流水、修改对应科目、确认序时账、运行跨资料勾稽时重新运行；序时账或余额表变化后提示过时 | `bank.run_check`、`planning.run_cross_checks`、`fieldwork.confirm_journal` | `test_v44_demo.py` |
+| 样本显示所属凭证的银行流水核对结果（模块 10.1）；记录测试时预填证据类型“银行流水”及交易流水号，有差异时预选“异常”（模块 11） | `app.py`、`bank.sample_rows` | `test_v44_demo.py::test_a_sample_shows_its_bank_line`、AppTest |
+| 项目概览：X-12 未结事项及未处理的资金流水提示（指向模块 9）、已收到未导入、需重新运行；Excel 底稿增加“银行流水核对”“银行存款余额调节表”“资金流水提示”（账号只显示后四位） | `fieldwork.p1_status`、`workpaper.py` | `test_v44_demo.py` |
+| 演示数据：销售子公司中国银行网银流水（Excel）及建设银行中注协格式流水（XML）；5 笔回款记错账户、删除一行流水、第三方回款、付给个人、未入账收款、快进快出、期末未达账项；9 项新增预期结果；演示文件每次生成内容一致 | `demo_cn.py` | `test_v44_demo.py` |
+| V4.3 数据库迁移（新增 4 张银行流水表） | `db.init_db` | `test_v44_demo.py::test_v4_3_database_gets_the_bank_tables` |
+
 ### 未完成
 
 | 内容 | 阶段 | 说明 |
@@ -300,12 +324,16 @@ cninvoice（MIT）也能读取数电票，但为尚在早期的第三方包且�
 | 未实现利润的递延所得税、内部固定资产 / 无形资产交易、逆流交易中少数股东分担 | P2 | 未实现利润只按期末存货结存 × 销售方毛利率计算 |
 | 合并现金流量表及所有者权益变动表的勾稽 | P2 | 只读取合并资产负债表及合并利润表 |
 | 利润表同比使用上年财务报表 | P2 | 上期余额表为结账后余额（无损益）时，利润表项目不比较，只说明原因；尚未改为读取上年利润表 |
-| 现金流量与净利润关系分析 | P2 | 需要现金流量表或货币资金收支明细 |
+| 现金流量与净利润关系分析 | P2 | 需要现金流量表；V4.4 已导入银行流水，尚未按收支类别汇总 |
 | 风险提示中的账龄分析 | P2 | 引擎已支持“一年以上占比”提示，但尚未导入账龄明细表，目前不会触发 |
 | 序时账的抽样单位“业务交易”“原始单据” | P2 | 目前支持分录行和凭证（同方向合并）两种 |
 | 期后序时账以外的截止测试资料（出库单、签收单）匹配 | P2 | V4.3 已用销项数电票检查收入跨期（X-11），出库单、签收单尚未读取 |
 | 进项发票与采购、成本费用的核对 | P2 | V4.3 导入时区分销项、进项，进项发票只列示，未与序时账核对 |
 | 数电票 PDF / OFD 版式文件、增值税发票查验平台结果 | P2 | 只读取 XML；元素名按公开资料，未取得税务机关的官方规范；发票真伪仍需在查验平台确认 |
+| PDF / 图片格式的银行对账单 | P2 | 只读取 Excel / CSV 及中注协 XML；不做 OCR |
+| 外币银行账户逐笔核对 | P2 | 外币账户只运行流水检查及资金流水提示，序时账没有原币金额时无法逐笔核对 |
+| 银行询证函及回函核对、《已开立银行结算账户清单》与账户完整性 | P2 | 目前只提示有余额无流水的明细科目；未读取账户清单，未生成询证函 |
+| 实际控制人、董监高等关联自然人的个人账户流水核查（发行类第5号 5-15） | P2 | 只导入公司账户；BF-01 提示与个人的往来，未与关联方清单比对 |
 | 组成部分注册会计师的集团审计指令文本生成 | P2 | 目前只记录沟通、工作分配及完成状态 |
 | 证据—交易—认定—程序模型 | P2 | — |
 | 2026 年修订第30号准则的新报表格式 | P2 | 等待财政部发布格式 |

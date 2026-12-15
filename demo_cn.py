@@ -1,6 +1,6 @@
 """
-demo_cn.py - 华辰科技集团 simulated client files (P0, P1, P2, V4.3)
-===================================================================
+demo_cn.py - 华辰科技集团 simulated client files (P0, P1, P2, V4.3, V4.4)
+==========================================================================
 A fictitious Chinese group whose companies send their trial balances the way
 real clients do - from different finance systems, with different charts of
 accounts, units, header layouts and mistakes:
@@ -35,6 +35,12 @@ unchanged) and its output e-invoices as 数电票 XML in a ZIP (38 simulated
 invoices, marked as demo data, with fictional tax IDs; an invoice without
 revenue, revenue without an invoice, a cut-off, an amount and a buyer that
 differ, a red-letter invoice with the revenue not reversed, split invoicing).
+V4.4 adds its two bank statements, one as an online-banking Excel export and
+one as CICPA bank data (XML, T/CICPA 0104—2023), derived from the journal's
+bank lines as they went through the bank (fictional account numbers):
+receipts booked to the wrong account, a row deleted from the export, a
+third-party receipt, a supplier paid to a person's account, an unbooked
+receipt, money in and out within two days, and a year-end reconciling item.
 
 Every figure is generated from double-entry postings, so the books balance
 unless a mistake is planted on purpose. Workbooks carry a fixed timestamp
@@ -707,6 +713,159 @@ def _einvoice_zip(invoices: list[dict]) -> bytes:
     return out.getvalue()
 
 
+# ----------------------------------------------------------------- V4.4 bank statements
+# The sales company's two bank accounts as the banks print them, 2026-01-01 to
+# 2027-01-31: every bank line of its journal, as it actually went through the
+# bank. Fictional account numbers. Planted (B-01, X-12, BF-01..03):
+#   武汉中瑞 pays into the 建设银行 account, but all five of its 2026 receipts were
+#   booked to 中国银行 - which is why 100202 closes with a credit balance
+#   南京恒岳设备's April receipt was paid by 南京恒岳贸易 (third-party receipt)
+#   常州远达's September payment went to a person's account
+#   an unbooked receipt, and 1,500,000 in and out within two days, unbooked
+#   a 380,000 payment booked nowhere and deleted from the 建设银行 export
+#   (the balances printed after it are the bank's own: B-01 shows the gap)
+#   the 200,000 booked on 31 Dec left the bank on 4 Jan 2027 (with X-04)
+SALES_BANKS = {
+    "100201": {"bank": "中国银行上海张江支行", "account": "456370128890", "short": "中国银行"},
+    "100202": {"bank": "中国建设银行上海浦东分行", "account": "31050161373600002468",
+               "short": "建设银行"},
+}
+BANK_TO_CCB = SALES_CUSTOMERS[3]                         # 武汉中瑞智能装备有限公司
+BANK_THIRD_PARTY = ("2026-04-10", SALES_CUSTOMERS[1], EINV_OTHER_BUYER)
+BANK_PERSON = ("2026-09-22", "李建国", "6217002910051234567")
+BANK_UNBOOKED = ("2026-09-18", "深圳前海瑞诚商务咨询有限公司", 386_000)
+BANK_QUICK = (("2026-06-15", "宁波鼎晟贸易有限公司"), ("2026-06-17", "宁波鼎晟供应链管理有限公司"),
+              1_500_000)
+BANK_HIDDEN = ("2026-08-18", "上海弘毅投资管理有限公司", 380_000)
+BANK_YEAR_END = "2027-01-04"
+BANK_PAYROLL = "中国银行上海张江支行代发户"
+BANK_TAX = "国家金库上海市浦东新区支库"
+_CP_BANKS = {"杭州明拓自动化有限公司": "招商银行杭州分行", "南京恒岳设备有限公司": "南京银行城南支行",
+             "成都蓝川科技有限公司": "中国工商银行成都高新支行", BANK_TO_CCB: "中国建设银行武汉光谷支行",
+             "广州启航机电有限公司": "广发银行广州天河支行", "嘉兴锐丰包装材料有限公司": "嘉兴银行秀洲支行",
+             "常州远达配件有限公司": "江苏银行常州分行", PARENT: "中国银行上海浦东分行",
+             EINV_OTHER_BUYER: "南京银行河西支行", BANK_PAYROLL: "中国银行上海张江支行",
+             BANK_TAX: "国家金库上海市浦东新区支库", BANK_PERSON[1]: "中国建设银行常州武进支行",
+             BANK_UNBOOKED[1]: "平安银行深圳前海支行", BANK_QUICK[0][1]: "宁波银行鄞州支行",
+             BANK_QUICK[1][1]: "宁波银行江北支行", BANK_HIDDEN[1]: "上海农商银行闵行支行"}
+
+
+def sales_bank_txns() -> dict[str, list[dict]]:
+    """Each account's transactions with the balance after each, rows deleted from the export marked."""
+    rng = random.Random(4404)
+    j26, j27, _missing = sales_journal()
+    accts: dict[str, list[dict]] = {"100201": [], "100202": []}
+    cp_acct: dict[str, str] = {BANK_PERSON[1]: BANK_PERSON[2]}
+
+    def add(code, date, amt, cp, summary, kind, **kw):
+        if cp and cp not in cp_acct:
+            cp_acct[cp] = "".join(str(rng.randint(0, 9)) for _ in range(rng.choice((12, 16, 19))))
+        accts[code].append({"date": date, "amount": round(amt, 2), "counterparty": cp,
+                            "summary": summary, "txn_type": kind, **kw})
+
+    for x in j26 + j27:
+        for code, dr, cr, cp, *_ in x["lines"]:
+            if code not in accts:
+                continue
+            other = next((ln[3] for ln in x["lines"] if ln[0] != code and ln[3]), None)
+            desc, date, acct = x["desc"], x["date"], code
+            if desc.startswith("收到货款"):
+                cp, summary = other, "货款"
+                if other == BANK_TO_CCB:
+                    acct = "100202"
+                if (date, other) == BANK_THIRD_PARTY[:2]:
+                    cp = BANK_THIRD_PARTY[2]
+            elif desc.startswith("收到预收货款"):
+                cp, summary = other, "预付货款"
+            elif desc == "支付母公司货款":
+                cp, summary = PARENT, "货款"
+                if date == "2026-12-31":
+                    date = BANK_YEAR_END
+            elif desc.startswith("支付货款"):
+                cp, summary = other, "货款"
+                if date == BANK_PERSON[0]:
+                    cp = BANK_PERSON[1]
+            elif desc == "发放工资":
+                cp, summary = BANK_PAYROLL, "代发工资"
+            elif desc.startswith("支付") and "报销" in desc:
+                cp, summary = BANK_PAYROLL, "代发报销款"
+            elif desc == "缴纳企业所得税":
+                cp, summary = BANK_TAX, "企业所得税"
+            elif desc == "银行手续费":
+                cp, summary = None, "手续费"
+            else:
+                raise ValueError(f"unexpected bank entry: {desc}")
+            add(acct, date, dr - cr, cp, summary, "收费" if cp is None else "转账")
+    add("100201", BANK_UNBOOKED[0], BANK_UNBOOKED[2], BANK_UNBOOKED[1], "往来款", "转账")
+    add("100201", BANK_QUICK[0][0], BANK_QUICK[2], BANK_QUICK[0][1], "往来款", "转账")
+    add("100201", BANK_QUICK[1][0], -BANK_QUICK[2], BANK_QUICK[1][1], "往来款", "转账")
+    add("100202", BANK_HIDDEN[0], -BANK_HIDDEN[2], BANK_HIDDEN[1], "往来款", "转账", hidden=True)
+    opening = {"100201": 5_632_400, "100202": 1_208_800}
+    for code, ts in accts.items():
+        for t in ts:
+            t["time"] = f"{rng.randint(9, 16):02d}:{rng.randint(0, 59):02d}:{rng.randint(0, 59):02d}"
+        ts.sort(key=lambda t: (t["date"], t["time"]))
+        bal = opening[code]
+        for i, t in enumerate(ts, 1):
+            bal = round(bal + t["amount"], 2)
+            t["balance"] = bal
+            t["serial"] = f"{t['date'].replace('-', '')}{SALES_BANKS[code]['account'][-4:]}{i:04d}"
+            t["counterparty_account"] = cp_acct.get(t["counterparty"])
+            t["counterparty_bank"] = _CP_BANKS.get(t["counterparty"])
+        if min(t["balance"] for t in ts) < 0:
+            raise ValueError(f"{code} would be overdrawn")
+    return accts
+
+
+def _boc_sheet(ws):
+    """中国银行-style online-banking export: account printed above the header."""
+    b = SALES_BANKS["100201"]
+    ts = [t for t in sales_bank_txns()["100201"] if not t.get("hidden")]
+    a = b["account"]
+    ws.append(["中国银行 对公账户交易明细查询"])
+    ws.append([f"账号：{a[:4]} {a[4:8]} {a[8:]}", None, None, f"户名：{SALES}"])
+    ws.append([f"开户行：{b['bank']}", None, None, "币种：人民币"])
+    ws.append(["起止日期：2026-01-01 至 2027-01-31"])
+    ws.append(["交易日期", "交易时间", "交易类型", "对方户名", "对方账号", "对方开户行", "借方发生额",
+               "贷方发生额", "余额", "摘要", "交易流水号", "备注"])
+    for t in ts:
+        ws.append([t["date"], t["time"], t["txn_type"], t["counterparty"],
+                   t["counterparty_account"], t["counterparty_bank"],
+                   -t["amount"] if t["amount"] < 0 else None,
+                   t["amount"] if t["amount"] > 0 else None, t["balance"], t["summary"],
+                   t["serial"], None])
+    ws.append(["合计", None, None, None, None, None,
+               round(-sum(t["amount"] for t in ts if t["amount"] < 0), 2),
+               round(sum(t["amount"] for t in ts if t["amount"] > 0), 2)])
+    ws.append(["本流水为演示用模拟数据，非真实银行流水。"])
+
+
+def _ccb_xml() -> bytes:
+    """建设银行 statement as CICPA bank data (T/CICPA 0104—2023, Bank_Transaction)."""
+    import xml.etree.ElementTree as ET
+    b = SALES_BANKS["100202"]
+    root = ET.Element("BANK", {"xmlns": "https://www.cicpa.org.cn/2023/audit_data/XMLSchema/BANK"})
+    for t in sales_bank_txns()["100202"]:
+        if t.get("hidden"):
+            continue
+        el = ET.SubElement(root, "Bank_Transaction")
+        for tag, val in (("Date", t["date"]), ("Time", t["time"]), ("Account_Name", SALES),
+                         ("Account_Number", b["account"]), ("Bank_Name", b["bank"]),
+                         ("Counterparty_Name", t["counterparty"]),
+                         ("Counterparty_Account_Number", t["counterparty_account"]),
+                         ("Counterparty_Bank_Name", t["counterparty_bank"]),
+                         ("Transaction_Type", t["txn_type"]), ("Summary", t["summary"]),
+                         ("Currency", "CNY"),
+                         ("Credit", f"{max(t['amount'], 0):.2f}"),
+                         ("Debit", f"{max(-t['amount'], 0):.2f}"),
+                         ("Balance", f"{t['balance']:.2f}"),
+                         ("Transaction_Serial_Number", t["serial"]),
+                         ("Remark", "演示数据，非真实银行流水")):
+            ET.SubElement(el, tag).text = val or ""
+    ET.indent(root)
+    return ET.tostring(root, encoding="UTF-8", xml_declaration=True)
+
+
 # ----------------------------------------------------------------- writers
 BUILT = dt.datetime(2026, 12, 1, 9, 0, 0)
 
@@ -1186,6 +1345,9 @@ FILES = {
     "schedules": "部分科目组成.xlsx",
     "journal": "销售子公司序时账.xlsx",
     "einvoices": "销售子公司2026年销项数电票.zip",
+    # V4.4: the sales company's bank statements
+    "bank_boc": "销售子公司中国银行流水.xlsx",
+    "bank_ccb": "销售子公司建设银行流水（中注协格式）.xml",
     # P2: what the client's consolidation team prepared
     "consol_wp": "2026年合并报表工作底稿.xlsx",
     "consol_entries": "2026年合并调整及抵销分录.xlsx",
@@ -1209,6 +1371,8 @@ MANIFEST = {
     "parent_v2": ("科目余额表", PARENT, "本期", "客户调整后", None),
     "journal": ("序时账", SALES, None, None, None),
     "einvoices": ("电子发票（数电票）", SALES, None, None, None),
+    "bank_boc": ("银行流水", SALES, None, None, None),
+    "bank_ccb": ("银行流水", SALES, None, None, None),
     "consol_wp": ("合并报表底稿", None, None, None, None),
     "consol_entries": ("合并调整及抵销分录", None, None, None, None),
     "ic_txn": ("集团内部交易明细", None, None, None, None),
@@ -1296,6 +1460,22 @@ EXPECTED = [
     ("发票已红冲、收入未冲减", "einvoices", "X-11：9月广州启航 1,506,200 的发票于10月15日全额红冲，"
                                    "收入未冲减"),
     ("分次开票", "einvoices", "X-11：8月一笔收入分两张发票开具，合计一致，不作为差异"),
+    # V4.4
+    ("网银流水表头上方注明账号及期间", "bank_boc", "识别表头，账号、户名、开户行及起止日期取自表头上方；"
+                                         "借方发生额为付出、贷方发生额为收到"),
+    ("中注协银行流水数据格式（XML）", "bank_ccb", "按 T/CICPA 0104—2023 的 Bank_Transaction 元素读取"),
+    ("回款记错银行账户（串户）", "bank_ccb", "X-12：武汉中瑞的 5 笔回款 8,132,100 实际存入建设银行，"
+                                     "账面记入中国银行；建设银行明细科目因此为贷方余额 4,510,900"),
+    ("流水被删除一行", "bank_ccb", "B-01 未通过：8月18日前后余额不连续，差 380,000；账面也没有这笔付款，"
+                            "调节后仍差 380,000"),
+    ("第三方回款", "bank_boc", "X-12：4月10日南京恒岳设备的回款由南京恒岳贸易有限公司支付"
+                          "（与 X-11 发票购买方一致）"),
+    ("货款付至个人账户", "bank_ccb", "X-12 收款方与账面不一致、BF-01：9月22日支付常州远达的货款付给个人"),
+    ("银行已收、账面未记录", "bank_boc", "X-12：9月18日收到深圳前海瑞诚 386,000，序时账没有；"
+                                "BF-03 对方不是账面往来单位"),
+    ("快进快出", "bank_boc", "BF-02：6月15日收到 1,500,000，6月17日同额付出，均未入账"),
+    ("期末未达账项", "bank_boc", "X-12：12月31日记账支付母公司 200,000，银行 2027年1月4日付出"
+                           "（与 X-04 的在途款一致）"),
 ]
 
 
@@ -1328,6 +1508,8 @@ def build_files(out_dir: str = DEMO_DIR) -> dict[str, str]:
     data["journal"] = _xlsx([("2026年", _journal_sheet(j26, SALES, "2026年第1期 至 2026年第12期")),
                              ("2027年1月", _journal_sheet(j27, SALES, "2027年第1期"))])
     data["einvoices"] = _einvoice_zip(sales_invoices())
+    data["bank_boc"] = _xlsx([("交易明细", _boc_sheet)])
+    data["bank_ccb"] = _ccb_xml()
     out = {}
     for k, content in data.items():
         path = os.path.join(out_dir, FILES[k])
@@ -1491,6 +1673,16 @@ def demo_p1(c, eid: int, by: str, files: dict[str, str], ids: dict[str, int], st
     fid, content = store("einvoices")
     ev = einvoice.import_invoices(c, eid, ids[SALES], fid,
                                   einvoice.read(content, FILES["einvoices"]), by)
+    import bank                         # V4.4: one online-banking export, one CICPA XML
+    fid, content = store("bank_boc")
+    sh = reader.read_workbook(content, FILES["bank_boc"]).sheets[0]
+    p = bank.parse_sheet(sh)
+    mapping = {f: v["col"] for f, v in p["fields"].items()}
+    bank.import_statement(c, eid, ids[SALES], fid,
+                          bank.standardise(sh, p["header"]["end"], mapping, p["meta"]),
+                          "excel", by, sh.name, p["meta"], mapping)
+    fid, content = store("bank_ccb")
+    bank.import_statement(c, eid, ids[SALES], fid, bank.read_xml(content), "xml", by)
     cross = planning.run_cross_checks(c, eid, by)
     je = fieldwork.run_je_flags(c, eid, ids[SALES], by)
     planning.run_analytics(c, eid, by)
@@ -1517,7 +1709,8 @@ def demo_p1(c, eid: int, by: str, files: dict[str, str], ids: dict[str, int], st
         "qualitative": 1, "qualitative_reason": "关联方交易披露，金额以外的性质因素",
         "status": "未更正", "found_by": "关联方识别程序"}, [], by))
     return {"journals": jds, "cross_checks": len(cross), "je_flags": len(je["flags"]),
-            "einvoices": ev["added"], "misstatements": mis}
+            "einvoices": ev["added"], "bank_accounts": len(bank.accounts(c, eid, ids[SALES])),
+            "misstatements": mis}
 
 
 def demo_p2(c, eid: int, by: str, store) -> dict:

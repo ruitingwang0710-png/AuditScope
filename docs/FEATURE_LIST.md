@@ -157,6 +157,29 @@ added as a dependency: the standard-library XML reader needs no OCR models.
 | 10 | Demo: 1,059 expense claims (19 just under a 50,000 limit, closing balances unchanged); 38 simulated output invoices marked as demo data with fictional tax IDs, 7 planted differences; 8 more expected results (53 in total); files rebuilt byte for byte | 1, 9, 10.2 | done |
 | 11 | V4.2 database migration (einvoices table) | - | done |
 
+### V4.4 - bank statements (done)
+Bank statements read from the online-banking export or the CICPA bank-data
+XML (T/CICPA 0104—2023), checked on their own and matched line by line to the
+journal. Prompts follow the fund-flow review in CSRC 发行类第5号 5-15.
+RapidFuzz (MIT) compares counterparty names; Splink was not used: record
+linkage with training is out of proportion for one company's statements.
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | Excel / CSV reader: header and fields recognised (debit / credit or one amount with a direction flag, balance, counterparty, serial...), account, holder, bank, currency and dates read from above the header; totals and zero rows excluded; reversals; statements printed newest first reordered | 9 | done |
+| 2 | CICPA XML reader (Bank_Transaction, with or without the namespace prefix); DOCTYPE / entity declarations refused; 50 MB limit | 9 | done |
+| 3 | One statement per account; overlapping older statements replaced; new document type 银行流水 on module 1 | 1, 9 | done |
+| 4 | Bank account -> 银行存款 ledger account suggested (last four digits, bank name), confirmed or changed with a reason, X-12 re-run; account numbers shown as the last four digits | 9 | done |
+| 5 | B-01 balance continuity (where and how much is missing), B-02 period covered (opening balance implied by the first line vs the books), B-03 duplicate serials, B-04 counterparty details | 9 | done |
+| 6 | X-12 every bank line vs the journal: timing items, booked after the period, in the books only, in the statement only, wrong bank account (across one company's accounts), third-party receipts, payee differs; a book entry equal to a balance break is a missing statement row | 9 | done |
+| 7 | Closing balance vs the TB (agrees / timing only / with book errors / unexplained); draft bank reconciliation with wrong-account items on their own line; credit balance and ledger accounts with no statement flagged; foreign-currency accounts not matched to RMB books | 9 | done |
+| 8 | BF-01 individuals, BF-02 same amount in and out within 7 days, BF-03 counterparty in neither the books nor the group (example thresholds); reviews kept across re-runs | 9 | done |
+| 9 | Saved with the cross-document checks and follow-ups; re-run on import, remap, new journal and with the cross-document checks; stale flag | 2, 9 | done |
+| 10 | Samples from a cash population show their voucher's bank line; module 11 prefills the statement as evidence, the serial number and an exception when it does not agree | 10.1, 11 | done |
+| 11 | Dashboard open items and open prompts routed to module 9; working-paper sheets 银行流水核对, 银行存款余额调节表 and 资金流水提示 (account numbers masked) | 0, 13 | done |
+| 12 | Demo: the sales company's 中国银行 export (Excel) and 建设银行 CICPA XML; five receipts booked to the wrong account, a deleted statement row, a third-party receipt, a payment to an individual, an unbooked receipt, money in and out, a year-end outstanding payment; 9 more expected results (62 in total); files rebuilt byte for byte | 1, 9 | done |
+| 13 | V4.3 database migration (four bank tables) | - | done |
+
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at
 acquisition and goodwill, dividends and investment income, opening retained
@@ -165,6 +188,8 @@ flow statement); cross-account and cross-file matching; evidence-transaction-
 assertion-procedure model; prior-year income statement from last year's financial statements; aging and
 cash-flow analytics; input invoices against purchases and expenses; reading
 数电票 PDF / OFD and invoice verification results; delivery notes for cut-off;
+bank statements as PDF; foreign-currency accounts matched line by line; bank
+confirmations and the list of accounts opened; related individuals' accounts;
 group instruction letters; Chinese text for the
 messages the V3 engines generate (red-flag descriptions, scope reasons, activity
 feed); one record for the module 7 adjustments and module 12 misstatements; full

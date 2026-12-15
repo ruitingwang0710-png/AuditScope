@@ -2,9 +2,9 @@
 
 **Group audit support for PRC CPAs - from the client's own trial balances to scope, samples and working papers**
 
-`Python` · `Pandas` · `scikit-learn` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
+`Python` · `Pandas` · `scikit-learn` · `RapidFuzz` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
-> **中文说明** - AuditScope V4.3 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
+> **中文说明** - AuditScope V4.4 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
 > 金蝶、NC、SAP 等财务软件导出的科目余额表（多行中文表头、万元、借贷方向、多级科目），完成标准化、
 > 14 项勾稽检查、中国会计科目映射、财务报表项目映射、集团架构（法律实体与审计组成部分分离）、
 > 外币报表折算、抵销前汇总和数据版本管理；在此基础上完成跨资料勾稽、初步分析程序、重大错报风险评估、
@@ -12,7 +12,9 @@
 > 会计分录测试和审计错报管理；导入客户的合并报表底稿、合并调整及抵销分录和集团内部交易 / 往来明细后，
 > 检查客户编制的合并（单体数据、底稿运算、分录与底稿、抵销完整性，六层数据分开列示，系统不代为编制合并报表），
 > 并接入重要性、抽样、异常分析与证据复用；V4.3 增加首位数字检验（本福特定律，JE-14）及数电票 XML 导入，
-> 序时账中的全部收入凭证与销项发票逐笔核对（X-11）。界面默认中文。
+> 序时账中的全部收入凭证与销项发票逐笔核对（X-11）；V4.4 导入银行流水（网银导出的 Excel / CSV，或中注协
+> T/CICPA 0104—2023 XML），检查流水本身（余额连续、期间覆盖、流水号重复），全部流水与序时账银行存款分录逐笔核对
+> （X-12：未达账项、账面漏记、记错银行账户、第三方回款、期末余额），生成银行存款余额调节表草稿并给出资金流水提示。界面默认中文。
 > 使用指南：[`docs/USER_GUIDE_CN.md`](docs/USER_GUIDE_CN.md) · 业务规则：
 > [`docs/AUDIT_RULES_CN.md`](docs/AUDIT_RULES_CN.md) · 审查结果与准则对应：
 > [`docs/CN_REFACTOR_REVIEW.md`](docs/CN_REFACTOR_REVIEW.md)
@@ -81,7 +83,18 @@ feeds the existing materiality and scoping engines. On top of that it:
     revenue voucher in the journal matched to the output invoices (**X-11**:
     no invoice, invoice without revenue, cut-off, amount, buyer, red-letter
     invoice with revenue not reversed), shown on each sample from a revenue
-    population and offered as evidence on module 11.
+    population and offered as evidence on module 11,
+13. (**V4.4**) reads **bank statements** - the online-banking export (Excel /
+    CSV, fields recognised from the headers) or the CICPA bank-data XML
+    (T/CICPA 0104—2023) - checks each statement on its own (**B-01..B-04**:
+    balance continuity, period covered, duplicate serials, counterparty
+    details), matches every bank line to the journal (**X-12**: timing items,
+    entries missing from the books or the statement, receipts booked to the
+    wrong bank account, third-party receipts, closing balance vs the TB),
+    drafts the **bank reconciliation**, and raises **fund-flow prompts**
+    (transfers with individuals, money in and out within days, counterparties
+    in neither the books nor the group). In the demo a deleted statement row
+    shows as a balance break of 380,000 that no reconciling item explains.
 
 > The core idea: **not just finding anomalous transactions, but systematising the
 > audit workflow** - every scope, sample, reuse and alert decision carries a reason.
@@ -152,13 +165,13 @@ The sidebar follows the PRC group-audit workflow (modules 0-14).
 | **6 重大错报风险评估 Risk Assessment** (V4.1) | Understanding of the entity (8 topics, group and each company); prompts the auditor turns into risks or dismisses with a reason; risk register (FS / assertion level, assertions, inherent and control risk, significant and fraud risks, response); CSA 1141 presumptions (override cannot be closed; rebuttal needs reasons) |
 | **7 集团审计范围 Group Scoping** | (V4.1) **CSA 1401 significant components**: shares and a pointer at an example %, significant risks from the register, financial significance and significant risk judged separately with a rationale, type of work, component materiality (below group PM), versioned decisions with change reasons, coverage as an indicator, component auditors; below it the V3 line-level testing scope (15% / 5% labelled as example parameters), **audit adjustments and re-scope**, scoping-run history |
 | **8 客户资料清单 Client Request List** (V4.1) | Suggested requests, each with its reason (missing documents, failed checks, large lines in detailed scope, risks); manual items by cycle; status and follow-up log, overdue, linked files; Chinese or bilingual Excel |
-| **9 明细数据接收 Detailed Data Intake** | (V4.1) the client's own **journal** (序时账): fields recognised, date and voucher number carried down a voucher, file rows kept, versions for the period and the subsequent period; J-01..J-07 and **reconciliation to TB movements (X-02)** by first-level account; (V4.3) **e-invoices (数电票)** read from XML or a ZIP of XML (no OCR; XML with entity declarations refused), each revenue voucher matched to the output invoices (**X-11**, all revenue, not a sample); the V3 CSV templates in an expander |
-| **10.1 审计抽样 Sampling** | (V4.1) **population definition** from the journal (line, side, sampling unit, exclusions recorded) **reconciled to the TB before sampling**; specific items (not sampling) + seeded NSS **or MUS** from the remainder, each sample labelled with its selection kind; MUS evaluation (UML vs TE); **sampling history** with run-to-run comparison |
+| **9 明细数据接收 Detailed Data Intake** | (V4.1) the client's own **journal** (序时账): fields recognised, date and voucher number carried down a voucher, file rows kept, versions for the period and the subsequent period; J-01..J-07 and **reconciliation to TB movements (X-02)** by first-level account; (V4.3) **e-invoices (数电票)** read from XML or a ZIP of XML (no OCR; XML with entity declarations refused), each revenue voucher matched to the output invoices (**X-11**, all revenue, not a sample); (V4.4) **bank statements** from the online-banking export or the CICPA XML: statement checks B-01..B-04, every bank line matched to the journal (**X-12**), draft **bank reconciliation**, fund-flow prompts BF-01..BF-03 with reviews; account numbers shown as the last four digits; the V3 CSV templates in an expander |
+| **10.1 审计抽样 Sampling** | (V4.1) **population definition** from the journal (line, side, sampling unit, exclusions recorded) **reconciled to the TB before sampling**; specific items (not sampling) + seeded NSS **or MUS** from the remainder, each sample labelled with its selection kind; MUS evaluation (UML vs TE); **sampling history** with run-to-run comparison; (V4.3 / V4.4) each journal sample shows its voucher's X-11 and X-12 outcome |
 | **10.2 异常交易提示 Unusual Transactions** | (V4.1) **journal-entry testing** JE-01..JE-14 by voucher (period-end, reversed after year end, weekend, round, no reviewer, preparer = reviewer, unusual revenue counterpart, splits, intercompany, duplicates...), rules lacking fields shown as not run, reviewed outcomes kept across re-runs; (V4.3) **leading-digit test (Benford's law)** per account and side with a chart, per-digit z, MAD and the MAD expected from noise alone (JE-14); V3: 8 rules with score, severity, description and recommended action; configurable thresholds; **ML anomaly ranking** with reasons and a rules-vs-model comparison; **review workflow** (Open / Under review / Cleared / Escalated, rationale required, logged); red flag -> target sample linkage |
 | **10.3 模糊匹配 Fuzzy Matching** | Candidate pairs of differently-keyed postings that are probably the same transaction, with score and reasons; confirm or reject; confirmed links feed evidence reuse |
-| **11 审计证据及复用 Evidence & Reuse** | Reusable / Partially reusable / Not reusable per sample, the assertions still to perform, a test-recording form, editable assertion requirements, and estimated time saved |
+| **11 审计证据及复用 Evidence & Reuse** | Reusable / Partially reusable / Not reusable per sample, the assertions still to perform, a test-recording form (V4.3 / V4.4: the invoice or bank line prefilled as evidence), editable assertion requirements, and estimated time saved |
 | **12 审计错报管理 Misstatements** (V4.1) | Factual / judgemental / projected; AJE / RJE / disclosure; effects on PBT, assets, liabilities; uncorrected evaluated individually and in aggregate (net and gross), disclosure items separately, qualitative flags; review by someone other than the preparer; **adjusted trial balance** beside the unchanged client TB |
-| **13 审计底稿及导出 Working Papers & Export** | Key figures and the **Excel working paper** download (V4.0 adds data versions, TB checks, mappings and the pre-elimination aggregate; V4.1 adds 16 draft sheets: cross checks, analytics, risks, scope, component materiality, PBC, journals, populations, JE testing, AJE / RJE, SUM, adjusted TB, open items) |
+| **13 审计底稿及导出 Working Papers & Export** | Key figures and the **Excel working paper** download (V4.0 adds data versions, TB checks, mappings and the pre-elimination aggregate; V4.1 adds 16 draft sheets: cross checks, analytics, risks, scope, component materiality, PBC, journals, populations, JE testing, AJE / RJE, SUM, adjusted TB, open items; V4.2-V4.4 add the consolidation, leading-digit, revenue vs invoice, bank matching, bank reconciliation and fund-flow sheets, account numbers masked) |
 | **14 系统管理 Administration** | Create, rename and archive engagements; add users, set roles, deactivate, reset passwords; access log; **standards registry** (CSA / CAS versions, effective dates by entity type, status, source, and each rule's basis and tests) |
 
 ### Screenshots
@@ -462,6 +475,48 @@ evidence. The open-source [cninvoice](https://pypi.org/project/cninvoice/)
 standard-library reader is enough for XML and adds no OCR models or
 downloads.
 
+### Bank statements and X-12 (V4.4)
+
+Module 9 reads the online-banking export (Excel / CSV; the header is
+recognised, and the account, holder, bank and dates printed above it are
+used as defaults) or the CICPA bank-data XML of
+[T/CICPA 0104—2023](https://www.cicpa.org.cn/xxfb/tzgg/202303/W020231122336414602168.pdf)
+(19 fields; XML with DOCTYPE or entity declarations refused). A bank's 借方 is
+a payment and its 贷方 a receipt - the opposite of the books - so the
+direction is turned round once, on import. Each account is mapped to a
+银行存款 ledger account (suggested from the last four digits or the bank name,
+confirmed by the auditor).
+
+Each statement is checked on its own: **B-01** the balance carried from line
+to line (a break gives where and how much is missing), **B-02** the period
+covered, **B-03** duplicate serials, **B-04** counterparty details. **X-12**
+then pairs every bank line with one journal line on the ledger account: the
+same signed amount within 5 days (45 across the period end), the same
+counterparty first ([RapidFuzz](https://pypi.org/project/rapidfuzz/), MIT,
+after 有限公司 suffixes are stripped). What is left becomes timing items,
+entries in the books only or in the statement only, or - when one account has
+a book entry with no bank line and another account of the same company has
+the bank line - a **receipt booked to the wrong bank account**. A book entry
+whose amount equals a B-01 break is a row missing from the statement, not a
+reconciling item. The closing balance is reconciled to the TB: agreed,
+explained by timing items only (Warning), or explained with book errors or
+not explained (both Failed). Foreign-currency accounts are not matched to the RMB
+books.
+
+Fund-flow prompts follow the review of fund flows in the CSRC's
+[发行类第5号](https://www.csrc.gov.cn/csrc/c101802/c7118278/content.shtml) 5-15
+with example thresholds: **BF-01** transfers with individuals, **BF-02** the
+same amount in and out within 7 days, **BF-03** a counterparty in neither the
+journal nor the group. They are questions for the client, not findings.
+The demo has 9 expected results for the sales company's two accounts: one
+statement in each format; five receipts booked to 中国银行 that went through
+建设银行 (which is why the 建设银行 ledger account has a credit balance); a
+deleted statement row (a B-01 break of 380,000); a third-party receipt; a
+payment to an individual; an unbooked receipt; money in and out within two
+days; and a year-end payment that clears in January. [Splink](https://pypi.org/project/splink) was considered for
+name matching and not used: record linkage with training is out of
+proportion for one company's statements.
+
 ---
 
 ## Architecture
@@ -514,14 +569,16 @@ AuditScope/
 ├── pages_p1.py               # modules 4, 6, 8, 12 + P1 sections of 2, 3, 7, 9, 10.1, 10.2 (V4.1)
 ├── pages_p2.py               # module 3 consolidation tab: import, X-07..X-10, six layers (V4.2)
 ├── pages_einvoice.py         # module 9 e-invoice tab: import, X-11, invoice list (V4.3)
+├── pages_bank.py             # module 9 bank tab: import, mapping, X-12, reconciliation, prompts (V4.4)
 ├── intake.py                 # client data intake service (V4)
 ├── planning.py               # FX, cross checks, analytics, risks, CSA 1401 scope, PBC (V4.1)
 ├── fieldwork.py              # journals, JE testing, populations, misstatements (V4.1)
 ├── consol.py                 # the client's consolidation: import, checks, layers (V4.2)
 ├── einvoice.py               # e-invoices: import, direction, X-11, samples (V4.3)
+├── bank.py                   # bank statements: import, ledger mapping, X-12, prompts, samples (V4.4)
 ├── standards.py              # standards registry loader (V4)
 ├── demo_cn.py                # 华辰科技集团 demo client files + expected results (V4)
-├── ingest/                   # reader / header / amounts / trial_balance (V4), journal (V4.1), consolidation (V4.2), einvoice XML (V4.3)
+├── ingest/                   # reader / header / amounts / trial_balance (V4), journal (V4.1), consolidation (V4.2), einvoice XML (V4.3), bank statements (V4.4)
 ├── registry.py               # users, roles, engagements, access log
 ├── workspace.py              # where the data lives; OneDrive detection, publish
 ├── teamfolder.py             # check-out / check-in for a shared OneDrive folder
@@ -560,10 +617,11 @@ AuditScope/
 │   ├── misstatements.py      #   V4.1: effects, evaluation, adjusted TB
 │   ├── consolidation.py      #   V4.2: X-07..X-10, eliminations, six layers
 │   ├── benford.py            #   V4.3: leading-digit test (Benford's law)
-│   └── einvoice_match.py     #   V4.3: X-11 revenue vs output invoices
-├── tests/                    # 355 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1 and V4.2 DB dumps)
+│   ├── einvoice_match.py     #   V4.3: X-11 revenue vs output invoices
+│   └── bank_checks.py        #   V4.4: B-01..B-04, X-12, reconciliation, BF-01..BF-03
+├── tests/                    # 388 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
-├── data/demo_cn/             # 18 generated 华辰科技集团 client files incl. a journal, the consolidation and e-invoices (V4)
+├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
 ├── data/standards/           # cn_standards.json - standards registry and rules
 ├── docs/
@@ -587,7 +645,8 @@ group structure list, financial statements and account schedules; from V4.1
 also the journal (序时账) on module 9; from V4.2 the client's consolidation
 workpaper, adjustment and elimination entries and intercompany transaction and
 balance details on module 3; from V4.3 e-invoices (数电票) as XML, or a ZIP of
-XML, on module 9. The V3 CSV templates below remain as an
+XML, on module 9; from V4.4 bank statements (online-banking Excel / CSV or the
+CICPA XML) on module 9. The V3 CSV templates below remain as an
 internal format and as development test data.
 
 | File | Required | Key columns |
@@ -619,12 +678,15 @@ populations, journal-entry testing, misstatements, Chinese V3 pages and
 sign-in), **V4.2 / P2 part 1** (the client's consolidation workpaper and
 entries checked: X-07..X-10, reference eliminations, six layers) and **V4.3**
 (leading-digit test JE-14; e-invoice XML import and revenue vs output
-invoices, X-11) are delivered.
+invoices, X-11) and **V4.4** (bank statements: B-01..B-04, X-12, bank
+reconciliation, fund-flow prompts) are delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,
 deferred tax, consolidated cash flow), prior-year P&L from last year's statements, aging and cash-flow
-analytics, group instruction letters, cross-file matching, evidence model,
+analytics, group instruction letters, bank statements as PDF, foreign-currency
+accounts matched line by line, bank confirmations and related individuals'
+accounts, cross-file matching, evidence model,
 reviewer workflow, the 2026 CAS 30 formats.
 See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
 [`docs/TIMELINE.md`](docs/TIMELINE.md).

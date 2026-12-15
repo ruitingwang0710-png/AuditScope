@@ -104,6 +104,9 @@ def confirm_journal(c, eid: int, entity_id: int, file_id: int, sheet: str, resul
     import einvoice                     # late import: einvoice imports this module
     if entity_id in einvoice.entities_with_invoices(c, eid):
         einvoice.run_check(c, eid, by)  # X-11 follows the journal it reads
+    import bank
+    if entity_id in bank.entities_with_statements(c, eid):
+        bank.run_check(c, eid, by)      # X-12 too (V4.4)
     return int(jds)
 
 
@@ -644,7 +647,7 @@ _AREA_EN = {"跨资料勾稽": "Cross-document checks", "合并勾稽": "Consoli
             "风险评估": "Risk assessment", "集团审计范围": "Group scoping",
             "客户资料": "Client requests", "抽样总体": "Populations",
             "分录测试": "Journal-entry testing", "错报": "Misstatements",
-            "收入与发票核对": "Revenue vs e-invoices"}
+            "收入与发票核对": "Revenue vs e-invoices", "银行流水": "Bank statements"}
 
 
 def p1_status(c, eid: int) -> dict:
@@ -663,15 +666,17 @@ def p1_status(c, eid: int) -> dict:
     # cross-document checks
     xs = intake.cross_document_checks(c, eid)
     x_bad = [x for x in xs if x["status"] in (tb_checks.FAILED, tb_checks.WARNING)]
-    import consol                       # late imports: both import this module
+    import bank                         # late imports: all three import this module
+    import consol
     import einvoice
     for x in x_bad:
         cs = x["check_id"] in consol.CHECK_IDS
         ev = x["check_id"] == "X-11"
+        bk = x["check_id"] == "X-12"
         item("High" if x["status"] == tb_checks.FAILED else "Medium",
-             "合并勾稽" if cs else "收入与发票核对" if ev else "跨资料勾稽",
+             "合并勾稽" if cs else "收入与发票核对" if ev else "银行流水" if bk else "跨资料勾稽",
              f"{x['check_id']} {x['check_name']}：{x['cause'] or x['status']}",
-             9 if x["check_id"] in ("X-02", "X-11") else 3 if cs else 2,
+             9 if x["check_id"] in ("X-02", "X-11", "X-12") else 3 if cs else 2,
              f"{x['check_id']} {'consolidation' if cs else 'cross-document'} check "
              f"{x['status']}: {x['cause'] or x['status']}")
 
@@ -684,6 +689,24 @@ def p1_status(c, eid: int) -> dict:
     if ev_changed:
         item("Medium", "收入与发票核对", "发票核对之后序时账有变化，需重新运行：" + "；".join(ev_changed),
              9, "The journal changed after X-11 ran - re-run it: " + "; ".join(ev_changed))
+
+    # bank statements (V4.4)
+    bk_st = bank.status(c, eid)
+    if bk_st["files"] and not bk_st["accounts"]:
+        item("Medium", "银行流水", "已收到银行流水，尚未导入", 9,
+             "Bank statements received, not imported")
+    bk_changed = bank.stale(c, eid)
+    if bk_changed:
+        item("Medium", "银行流水", "银行流水核对之后数据有变化，需重新运行：" + "；".join(bk_changed),
+             9, "Data changed after X-12 ran - re-run it: " + "; ".join(bk_changed))
+    bf = bank.flags(c, eid)
+    bf_open = int((bf["review_status"].isna() | (bf["review_status"] == "待处理")).sum()) \
+        if len(bf) else 0
+    if bf_open:
+        item("High" if ((bf["severity"] == "High") & (bf["review_status"].isna() |
+                        (bf["review_status"] == "待处理"))).any() else "Medium",
+             "银行流水", f"{bf_open} 条资金流水提示尚未处理", 9,
+             f"{bf_open} fund-flow flags open")
 
     # the client's consolidation (P2)
     cst = consol.status(c, eid)
@@ -793,6 +816,12 @@ def p1_status(c, eid: int) -> dict:
                 "SELECT COUNT(*) FROM cross_check_results WHERE engagement_id=? AND "
                 "scope='cross' AND check_id='X-11' AND status IN (?,?)",
                 (eid, tb_checks.FAILED, tb_checks.WARNING)).fetchone()[0]),
+            "bank_accounts": bk_st["accounts"], "bank_txns": bk_st["txns"],
+            "bank_issues": int(c.execute(
+                "SELECT COUNT(*) FROM cross_check_results WHERE engagement_id=? AND "
+                "scope='cross' AND check_id IN ('X-12','B-01','B-02','B-03','B-04') AND "
+                "status IN (?,?)", (eid, tb_checks.FAILED, tb_checks.WARNING)).fetchone()[0]),
+            "bank_flags": len(bf), "bank_flags_open": bf_open,
             "analytics_open": len(an_open), "analytics_run": bool(last),
             "risks": len(rk), "risks_to_assess": to_assess, "significant_risks": sig,
             "components": len(comps), "components_decided": decided,

@@ -504,6 +504,57 @@ Choices made without asking:
 | Revenue compared with the invoice amount net of VAT; matching steps in a fixed order, each stated | revenue is booked net; a stated rule lets the auditor judge each pair |
 | Demo invoices marked "演示数据，非真实发票" with fictional tax IDs | simulated data must not look like a real invoice |
 
+## 5e. Architecture (V4.4 - bank statements)
+
+Bank statements against the books, in the same layers:
+
+```
+UI          pages_bank.py     module 9 tab "银行流水": import (sheet, fields,
+                              defaults, preview), accounts and ledger mapping,
+                              X-12 with follow-ups, reconciliation, B-checks,
+                              fund-flow prompts with reviews
+            app.py            bank line on 10.1, evidence prefill on 11
+Service     bank.py           import per account, ledger suggestion and change,
+                              reconcile one company, run_check, stale flag,
+                              the bank line behind a sample
+Engines     bank_checks       names (RapidFuzz), B-01..B-04, book entries,
+                              match, cross-account, breaks, reconciliation,
+                              X-12 results, BF-01..BF-03 (pure functions, no I/O)
+Ingest      ingest/bank.py    header and meta recognition, standardise rows,
+                              T/CICPA 0104-2023 XML reader with a guard
+Output      workpaper.py      "银行流水核对", "银行存款余额调节表", "资金流水提示"
+```
+
+How it connects to what was there:
+
+- **The books side** is the journal from V4.1: every line on the bank ledger
+  account, with the counterparty taken from the voucher's other lines. The
+  closing balance comes from the trial balance.
+- **B-01..B-04 and X-12** are rows in `cross_check_results`, so module 2,
+  follow-ups, the dashboard and the working paper pick them up; the dashboard
+  routes them to module 9. Importing a statement, changing a ledger account,
+  confirming a journal and running the cross-document checks re-run them;
+  a newer journal or trial balance marks them stale.
+- **Fund-flow prompts** reuse the JE review outcomes (`je_flag_reviews`), keyed
+  on the transaction rather than its id, so a re-import keeps the reviews.
+- **Samples** link to the bank line through `transaction_hash` -> population
+  line -> voucher, as for X-11.
+
+Choices made without asking:
+
+| Choice | Reason |
+|---|---|
+| Read online-banking Excel / CSV and the CICPA XML; no PDF / OCR | the export and the XML carry the data as the bank holds it; OCR adds errors and models to vet |
+| Direction turned round once on import (bank 借方 = payment) | the most common mistake when reading a statement; done once, everything after uses inflow / outflow |
+| One book entry per bank line, same signed amount, 5 days (45 across the period end), same counterparty first | the simplest stated rule; splits and batches are left to the auditor rather than guessed |
+| Wrong-account pairs only between accounts of the same company, same amount, within 5 days | a looser rule would pair unrelated items; both rows stay visible and the reconciliation shows them on their own line |
+| A missing book entry whose amount equals a balance break is a missing statement row, not a reconciling item | the bank balance already contains it; adding it would count it twice |
+| Balance difference explained only by timing items = Warning; with book errors = Failed | a reconciled difference can still hide errors that need an adjustment |
+| Foreign-currency accounts not matched | the statement is in the original currency, the journal in RMB |
+| RapidFuzz (MIT) for names; Splink not used | names need a ratio after the 有限公司 suffixes are stripped; record linkage with training is out of proportion for one company's statements |
+| Prompts after 发行类第5号 5-15 with example thresholds | the rule is stated and the thresholds are labelled; prompts are questions, not findings |
+| Account numbers shown as the last four digits | statements carry personal and company account numbers; the full number is only in the database |
+
 ## 6. V1 MVP implementation boundary
 
 **In:** Modules 1-7 + Module 9 lite dashboard; exact-match hash; SQLite

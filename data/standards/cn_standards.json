@@ -95,7 +95,8 @@
     "ML-01",
     "RISK-02",
     "JET-01",
-    "JET-02"
+    "JET-02",
+    "XCHK-03"
    ]
   },
   {
@@ -215,7 +216,8 @@
     "XCHK-01",
     "XCHK-02",
     "JNL-01",
-    "POP-01"
+    "POP-01",
+    "XCHK-03"
    ]
   },
   {
@@ -435,6 +437,23 @@
    ],
    "rules": [],
    "note": "仅作参考，系统不得将其作为现行要求"
+  },
+  {
+   "id": "T-CICPA-0104-2023",
+   "name": "注册会计师审计数据规范 银行流水（T/CICPA 0104—2023）",
+   "kind": "团体标准",
+   "jurisdiction": "CN",
+   "revision": "中国注册会计师协会团体标准 T/CICPA 0104—2023",
+   "revision_date": "2023-03-27",
+   "effective_date": "2023-03-27",
+   "applicable_period": "2023-03-27 发布并实施",
+   "entity_types": "全部",
+   "status": "Effective",
+   "source": "https://www.cicpa.org.cn/xxfb/tzgg/202303/W020231122336414602168.pdf",
+   "verified": true,
+   "rules": [
+    "XCHK-03"
+   ]
   },
   {
    "id": "CAS-BASIC",
@@ -1120,6 +1139,23 @@
     "tests/test_v43_engines.py::test_red_letter_invoice_with_and_without_the_revenue_reversed",
     "tests/test_v43_engines.py::test_cut_off_across_the_period_end_and_subsequent_revenue",
     "tests/test_v43_demo.py::test_x11_finds_every_planted_difference"
+   ]
+  },
+  {
+   "id": "XCHK-03",
+   "name": "银行流水与账面核对（X-12、B-01～B-04、BF-01～BF-03）",
+   "module": "9 明细数据接收",
+   "kind": "数据检查",
+   "basis": "实务做法",
+   "description": "读取网银导出的银行流水（按表头识别字段，银行“借方”为付出、“贷方”为收到）或中注协银行流水数据（T/CICPA 0104—2023 的 XML 元素；拒绝含实体声明的 XML）。检查流水本身：余额连续性、期间覆盖、流水号重复、对方信息；每一笔流水与序时账银行存款分录逐笔核对：期末余额与科目余额表、未达账项、账面漏记、记错银行账户、第三方回款，生成银行存款余额调节表草稿；资金流水提示（与个人往来、快进快出、对方不是账面往来单位，阈值为示例参数）。差异及提示是需要查明的事项，不作为结论；流水应由审计人员亲自获取或监督导出",
+   "tests": [
+    "tests/test_v44_engines.py::test_cicpa_xml_uses_the_standard_element_names",
+    "tests/test_v44_engines.py::test_continuity_finds_the_missing_row",
+    "tests/test_v44_engines.py::test_match_kinds_and_reconciliation",
+    "tests/test_v44_engines.py::test_entry_booked_to_the_wrong_account",
+    "tests/test_v44_engines.py::test_fund_flow_prompts",
+    "tests/test_v44_demo.py::test_balances_and_reconciliation",
+    "tests/test_v44_demo.py::test_a_foreign_currency_account_is_not_matched_to_rmb_books"
    ]
   },
   {

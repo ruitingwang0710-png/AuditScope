@@ -202,13 +202,15 @@ def _demo_box(c, ctx) -> None:
     with st.expander(L("演示数据：华辰科技集团（模拟客户资料）",
                        "Demo: 华辰科技集团 (simulated client files)")):
         st.write(L("6 家公司、5 种财务系统导出格式的科目余额表，以及序时账、客户的合并报表底稿、合并调整及"
-                   "抵销分录、集团内部交易 / 往来明细和销售子公司的模拟销项数电票（XML），含预设的数据问题"
-                   "（不平衡、上年期末不符、遗漏下级科目、万元单位、外币、49% 纳入合并、合并底稿按旧版余额表"
-                   "编制、漏抵销、报销集中在审批限额以下、收入与发票不符等）。可以下载后按页面逐步上传，"
+                   "抵销分录、集团内部交易 / 往来明细和销售子公司的模拟销项数电票（XML）及两个银行账户的流水"
+                   "（网银 Excel、中注协 XML），含预设的数据问题（不平衡、上年期末不符、遗漏下级科目、万元单位、"
+                   "外币、49% 纳入合并、合并底稿按旧版余额表编制、漏抵销、报销集中在审批限额以下、收入与发票不符、"
+                   "回款记错银行账户、流水被删除一行、第三方回款等）。可以下载后按页面逐步上传，"
                    "也可以一键导入到当前空项目。",
                    "Six companies' trial balances in five system formats, a journal, the "
                    "client's consolidation workpaper, entries and intercompany detail, and "
-                   "the sales company's simulated output e-invoices (XML), with planted "
+                   "the sales company's simulated output e-invoices (XML) and two bank "
+                   "statements (online-banking Excel, CICPA XML), with planted "
                    "issues. Download them and upload step by step, or import in one click "
                    "into an empty engagement."))
         buf = io.BytesIO()
