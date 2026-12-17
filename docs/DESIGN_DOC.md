@@ -553,7 +553,59 @@ Choices made without asking:
 | Foreign-currency accounts not matched | the statement is in the original currency, the journal in RMB |
 | RapidFuzz (MIT) for names; Splink not used | names need a ratio after the 有限公司 suffixes are stripped; record linkage with training is out of proportion for one company's statements |
 | Prompts after 发行类第5号 5-15 with example thresholds | the rule is stated and the thresholds are labelled; prompts are questions, not findings |
-| Account numbers shown as the last four digits | statements carry personal and company account numbers; the full number is only in the database |
+| Account numbers shown as the last four digits | statements carry personal and company account numbers; the full number is only in the database (from V4.5 encrypted) |
+
+## 5f. Architecture (V4.5 - data security)
+
+The data the system holds, protected; how it is used, logged and watched.
+
+```
+UI          pages_security.py module 15: overview, inventory with decisions,
+                              encryption and key (reveal), access log (chain
+                              check), behaviour prompts (source, mapping,
+                              coverage, reviews, parameters); reveal_widget
+                              also on module 9; controlled export on 13
+Service     protect.py        keys, tokens, vault, sealed files, migration
+            security.py       inventory, live / demo / file events, rules,
+                              controlled exports, dashboard items
+            registry.py       signed access log, verify_log, security reviews
+                              and settings
+Engines     tokens            token format and masking (no keys)
+            sensitive_scan    detectors (check digits, Luhn, surnames),
+                              column classification, assessment vs level
+            behaviour         DS-01..DS-07 (pure functions over events)
+Data        classification.json  levels, types, basis, known columns
+Demo        demo_security.py  60 days, 8 users, 9 planted cases
+```
+
+How it connects to what was there:
+
+- **One choke point per kind of data.** Bank numbers enter only through
+  `bank.import_statement` and files only through `intake.store_file` /
+  `file_content`, so tokens and encryption are added there and nothing else
+  in the matching, reconciliation or working papers changes: tokens keep the
+  last four digits that `mask_account` already showed.
+- **Migration** runs in `db.init_db`, which the app calls on every page: a
+  `protect_meta.migrated` row makes it run once.
+- **The access log** stays in the registry (one per workspace); the new
+  columns are added in place. Prompts are computed when the page is opened
+  (the log is small), and reviews are keyed on rule, user and start time, so
+  they survive a recomputation.
+
+Choices made without asking:
+
+| Choice | Reason |
+|---|---|
+| Deterministic tokens (HMAC) rather than random ones | matching, grouping, unique keys and saved review keys keep working; random tokens would need a look-up for every comparison |
+| Last four digits kept in the token | auditors and clients refer to accounts by them; the pages already showed them |
+| AES-256-GCM with the token as associated data | authenticated: a ciphertext moved to another token fails to decrypt |
+| Key outside the database, fingerprint inside | a copied database alone discloses nothing; a database is never mixed with another key's tokens |
+| Log row signed with an HMAC chain, not a plain hash | without the key an edited log cannot be re-signed; the newest rows being deleted is stated as not detectable from the chain alone |
+| Reveal writes the log before decrypting | nothing is shown that was not recorded |
+| Reviewer of a prompt must not be its subject | separation of duties, as for the misstatement review |
+| DS-03 does not compare with colleagues by default | in the demo it flagged a heavy but normal exporter in his first week; too little own history is reported as not judged |
+| Example levels in a JSON file | levels and their basis are the team's call, following GB/T 43697-2024; the code only applies them |
+| No whole-file database encryption (SQLCipher) | a native dependency for a prototype; the sensitive columns and files are encrypted instead, and the limit is stated |
 
 ## 6. V1 MVP implementation boundary
 

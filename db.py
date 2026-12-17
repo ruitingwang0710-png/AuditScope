@@ -387,12 +387,23 @@ CREATE TABLE IF NOT EXISTS bank_flags (
     txn_id INTEGER, txn_date TEXT, counterparty TEXT, summary TEXT, amount REAL,
     source_row INTEGER, booked INTEGER, message TEXT, run_by TEXT, run_at TEXT
 );
+-- V4.5: full account and certificate numbers, encrypted (AES-256-GCM); the bank
+-- tables hold only their tokens. protect_meta: key fingerprint, migration date
+CREATE TABLE IF NOT EXISTS vault (
+    token TEXT PRIMARY KEY, kind TEXT, ciphertext BLOB, created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS protect_meta (k TEXT PRIMARY KEY, v TEXT);
+-- V4.5: the auditor's decision on a column holding personal data (table.column)
+CREATE TABLE IF NOT EXISTS data_inventory_reviews (
+    item TEXT PRIMARY KEY, decision TEXT, reason TEXT, decided_by TEXT, decided_at TEXT
+);
 """
 
 
 def connect(db_path: str = DEFAULT_DB) -> sqlite3.Connection:
     con = sqlite3.connect(db_path)
     con.execute("PRAGMA foreign_keys = ON;")
+    con.execute("PRAGMA secure_delete = ON;")    # V4.5: overwritten data is zeroed
     return con
 
 
@@ -443,13 +454,21 @@ def seed_assertion_requirements(con, requirements: dict[str, list[str]] | None =
     return len(rows)
 
 
-def init_db(db_path: str = DEFAULT_DB) -> None:
+def init_db(db_path: str = DEFAULT_DB, by: str = "system") -> dict | None:
+    """
+    Create or upgrade the database. From V4.5 a database written earlier is
+    also protected (protect.protect_db): returns what that changed, if anything.
+    """
+    import protect
     con = connect(db_path)
-    con.executescript(SCHEMA)
-    _migrate(con)
-    seed_assertion_requirements(con)
-    con.commit()
-    con.close()
+    try:
+        con.executescript(SCHEMA)
+        _migrate(con)
+        seed_assertion_requirements(con)
+        con.commit()
+        return protect.protect_db(con, by)
+    finally:
+        con.close()
 
 
 # -- import -------------------------------------------------------------------

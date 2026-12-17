@@ -17,6 +17,10 @@ Several bank accounts may be booked to one ledger account: they are matched
 together against it. The checks run on import, when the account mapping
 changes, when a journal is confirmed and with the other cross-document
 checks; results are stored with them (module 2, dashboard, follow-ups).
+
+V4.5: account and certificate numbers are stored as tokens (protect.py), the
+numbers themselves encrypted in the vault. Functions that take an account
+accept the number or its token.
 """
 from __future__ import annotations
 
@@ -30,6 +34,7 @@ import db
 import fieldwork
 import intake
 import planning
+import protect
 from engines import bank_checks as K
 from engines import tb_checks
 from ingest import bank as rd
@@ -98,7 +103,9 @@ def import_statement(c, eid: int, entity_id: int, file_id: int, result: dict, fm
     if not ent:
         raise ValueError("公司不存在")
     by_acct = defaultdict(list)
+    k = protect.keys()
     for t in result["txns"]:
+        t = protect.protect_txn(c, t, k)            # V4.5: numbers become tokens
         by_acct[t["account_number"]].append(t)
     out = []
     for acct, ts in by_acct.items():
@@ -168,7 +175,7 @@ def txns(c, eid: int, entity_id: int, account: str | None = None) -> list[dict]:
     args: list = [eid, entity_id]
     if account:
         q += " AND t.account_number=?"
-        args.append(account)
+        args.append(protect.as_token(account))
     df = pd.read_sql(q + " ORDER BY t.account_number, s.period_start, s.statement_id, t.seq", c,
                      params=args)
     out = []
@@ -248,6 +255,7 @@ def suggest_ledger(c, eid: int, entity_id: int, by: str) -> int:
 
 
 def set_ledger(c, eid: int, entity_id: int, account: str, code: str | None, by: str) -> None:
+    account = protect.as_token(account)
     old = c.execute("SELECT ledger_code FROM bank_accounts WHERE engagement_id=? AND "
                     "entity_id=? AND account_number=?", (eid, entity_id, account)).fetchone()
     c.execute("INSERT INTO bank_accounts (engagement_id, entity_id, account_number, ledger_code, "

@@ -180,6 +180,26 @@ linkage with training is out of proportion for one company's statements.
 | 12 | Demo: the sales company's 中国银行 export (Excel) and 建设银行 CICPA XML; five receipts booked to the wrong account, a deleted statement row, a third-party receipt, a payment to an individual, an unbooked receipt, money in and out, a year-end outstanding payment; 9 more expected results (62 in total); files rebuilt byte for byte | 1, 9 | done |
 | 13 | V4.3 database migration (four bank tables) | - | done |
 
+### V4.5 - data security (done)
+The data the system holds is protected and its use watched, as a data
+security team would ask of any internal tool. Uses the `cryptography`
+package (Apache-2.0 / BSD) for AES-256-GCM and HKDF. Levels are examples set
+following the approach of GB/T 43697-2024, not legal advice.
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | Master key from AUDITSCOPE_MASTER_KEY or an owner-only key file; three keys derived (tokens, encryption, log); fingerprint stored per database, another key refused; key copied when a workspace is published to a team folder | 15 | done |
+| 2 | Account and certificate numbers tokenised on import (HMAC, last four kept; same number, same token); numbers encrypted in a vault (AES-256-GCM); original files encrypted; look-ups accept the number or its token | 9, 15 | done |
+| 3 | Migration of a database written before V4.5 on first opening: tokens, review keys rewritten, files encrypted, VACUUM with secure_delete; logged | - | done |
+| 4 | Reveal a full number: Reviewer / Admin, a reason, written to the access log before it is decrypted; on module 15 and the bank tab of module 9 | 9, 15 | done |
+| 5 | Sensitive-data inventory: every column sampled; ID numbers (check digit, date), cards (Luhn), accounts, mobile, e-mail, social credit codes, names; level, basis, protection, masked examples; false positives from ledger names and serial numbers handled; keep personal data with a reason or mark it to fix; export | 15 | done |
+| 6 | Access log extended (views, exports with rows and limit, reveals, settings, reviews); every row signed (HMAC) and chained; chain check locates edits, deletions and unsigned rows; rows from before V4.5 counted | 14, 15 | done |
+| 7 | DS-01..DS-07 behaviour prompts with coverage (what each rule could see); reviews by someone other than the subject, reasons to clear or escalate; parameters, row limit and time zone set by an Admin | 15 | done |
+| 8 | Another system's log (CSV / Excel): columns and event names recognised (Chinese and English), mapping editable - the user-access review of IT general controls | 15 | done |
+| 9 | Controlled detail export on module 13: journal lines or bank transactions, masked, refused above the row limit, rows logged; other exports logged | 8, 13 | done |
+| 10 | Dashboard open items for reviewers: plaintext left, a broken log, open prompts | 0 | done |
+| 11 | Demo: a simulated 60-day log of 8 fictional users (2,639 events) with 9 planted cases, exactly 9 prompts | 15 | done |
+
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at
 acquisition and goodwill, dividends and investment income, opening retained

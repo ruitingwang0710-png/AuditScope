@@ -2,9 +2,9 @@
 
 **Group audit support for PRC CPAs - from the client's own trial balances to scope, samples and working papers**
 
-`Python` · `Pandas` · `scikit-learn` · `RapidFuzz` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
+`Python` · `Pandas` · `scikit-learn` · `RapidFuzz` · `cryptography` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
-> **中文说明** - AuditScope V4.4 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
+> **中文说明** - AuditScope V4.5 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
 > 金蝶、NC、SAP 等财务软件导出的科目余额表（多行中文表头、万元、借贷方向、多级科目），完成标准化、
 > 14 项勾稽检查、中国会计科目映射、财务报表项目映射、集团架构（法律实体与审计组成部分分离）、
 > 外币报表折算、抵销前汇总和数据版本管理；在此基础上完成跨资料勾稽、初步分析程序、重大错报风险评估、
@@ -14,7 +14,12 @@
 > 并接入重要性、抽样、异常分析与证据复用；V4.3 增加首位数字检验（本福特定律，JE-14）及数电票 XML 导入，
 > 序时账中的全部收入凭证与销项发票逐笔核对（X-11）；V4.4 导入银行流水（网银导出的 Excel / CSV，或中注协
 > T/CICPA 0104—2023 XML），检查流水本身（余额连续、期间覆盖、流水号重复），全部流水与序时账银行存款分录逐笔核对
-> （X-12：未达账项、账面漏记、记错银行账户、第三方回款、期末余额），生成银行存款余额调节表草稿并给出资金流水提示。界面默认中文。
+> （X-12：未达账项、账面漏记、记错银行账户、第三方回款、期末余额），生成银行存款余额调节表草稿并给出资金流水提示；V4.5 增加数据安全（模块 15）：
+> 逐列识别个人及敏感数据并分级（身份证号校验位、银行卡 Luhn、手机号、姓名等，依据《个人信息保护法》等），
+> 银行账号及证件号入库即令牌化、完整号码以 AES-256-GCM 加密保管、原始文件加密存储，查看完整号码须写明理由并先留痕；
+> 操作日志（登录、查看、导出、查看完整号码、权限变更）逐条以密钥签名并首尾相连，可校验是否被改动；
+> 行为规则 DS-01 – DS-07 提示登录失败过多、夜间导出、导出量异常、贴近上限导出、停用账号仍有活动、
+> 权限提升后导出及频繁查看完整号码，由他人复核；明细数据导出脱敏并受单次行数上限控制。界面默认中文。
 > 使用指南：[`docs/USER_GUIDE_CN.md`](docs/USER_GUIDE_CN.md) · 业务规则：
 > [`docs/AUDIT_RULES_CN.md`](docs/AUDIT_RULES_CN.md) · 审查结果与准则对应：
 > [`docs/CN_REFACTOR_REVIEW.md`](docs/CN_REFACTOR_REVIEW.md)
@@ -94,7 +99,20 @@ feeds the existing materiality and scoping engines. On top of that it:
     drafts the **bank reconciliation**, and raises **fund-flow prompts**
     (transfers with individuals, money in and out within days, counterparties
     in neither the books nor the group). In the demo a deleted statement row
-    shows as a balance break of 380,000 that no reconciling item explains.
+    shows as a balance break of 380,000 that no reconciling item explains,
+14. (**V4.5**) protects the data it holds and watches how it is used
+    (module **15 数据安全 Data Security**): every column is sampled for
+    personal and sensitive data (ID numbers by check digit, cards by Luhn,
+    mobile numbers, names ...) and given a level with its legal basis;
+    account and ID numbers are **tokenised** on import, the numbers kept
+    **encrypted** (AES-256-GCM) and shown only to a reviewer who gives a
+    reason, recorded first; the client's original files are encrypted; the
+    access log is **signed and chained** so an edited or deleted row is
+    found; behaviour rules **DS-01..DS-07** prompt repeated failed sign-ins,
+    exports at night, unusual export volume, exports just under the row
+    limit, activity by a deactivated user, exports soon after a role was
+    raised and frequent reveals, for someone else to review. On a simulated
+    60-day log with 9 planted cases all 9 are found and nothing else.
 
 > The core idea: **not just finding anomalous transactions, but systematising the
 > audit workflow** - every scope, sample, reuse and alert decision carries a reason.
@@ -173,6 +191,7 @@ The sidebar follows the PRC group-audit workflow (modules 0-14).
 | **12 审计错报管理 Misstatements** (V4.1) | Factual / judgemental / projected; AJE / RJE / disclosure; effects on PBT, assets, liabilities; uncorrected evaluated individually and in aggregate (net and gross), disclosure items separately, qualitative flags; review by someone other than the preparer; **adjusted trial balance** beside the unchanged client TB |
 | **13 审计底稿及导出 Working Papers & Export** | Key figures and the **Excel working paper** download (V4.0 adds data versions, TB checks, mappings and the pre-elimination aggregate; V4.1 adds 16 draft sheets: cross checks, analytics, risks, scope, component materiality, PBC, journals, populations, JE testing, AJE / RJE, SUM, adjusted TB, open items; V4.2-V4.4 add the consolidation, leading-digit, revenue vs invoice, bank matching, bank reconciliation and fund-flow sheets, account numbers masked) |
 | **14 系统管理 Administration** | Create, rename and archive engagements; add users, set roles, deactivate, reset passwords; access log; **standards registry** (CSA / CAS versions, effective dates by entity type, status, source, and each rule's basis and tests) |
+| **15 数据安全 Data Security** (V4.5, Reviewer / Admin) | Overview of the controls along the data lifecycle; **sensitive-data inventory** (column, type, level, basis, protection, masked examples; keep personal data with a reason or mark it to fix; export); **encryption and key** (key source and fingerprint, plaintext left, protect now, reveal a full number with a reason); **access log** (filters, chain check, export); **behaviour prompts DS-01..DS-07** on this workspace's log, the demo log or another system's log file (columns and event names mapped), with coverage, reviews by someone else and parameters. Module 13 adds a **controlled detail export** (masked, row limit, logged) |
 
 ### Screenshots
 
@@ -517,12 +536,86 @@ days; and a year-end payment that clears in January. [Splink](https://pypi.org/p
 name matching and not used: record linkage with training is out of
 proportion for one company's statements.
 
+### Data security (V4.5)
+
+**Storage.** Bank account numbers and certificate numbers are replaced on
+import by a token such as `AC-3fa9c1d2e07b-1234`: an HMAC-SHA256 of the number
+under a key derived from the workspace's master key, plus the last four
+digits. The same number always gives the same token, so X-12 matching,
+grouping and the keys saved reviews are filed under keep working; the number
+cannot be recovered from the token. The numbers themselves are kept in a vault
+table encrypted with AES-256-GCM (the token is the associated data), and the
+client's original files are encrypted the same way. The master key comes from
+`AUDITSCOPE_MASTER_KEY` or a key file created beside the registry with
+owner-only permissions; three keys are derived from it with HKDF (tokens,
+encryption, the log). Its fingerprint is stored in each database, so a
+database is never mixed with tokens from another key. A database written
+before V4.5 is converted when it is first opened: numbers tokenised, review
+keys rewritten, files encrypted, then `VACUUM` with `secure_delete` on so the
+plaintext does not linger in free pages (a test reads the raw file to check).
+Uses the [cryptography](https://pypi.org/project/cryptography/) package
+(Apache-2.0 / BSD).
+
+**Use.** Pages and working papers show the last four digits. A full number
+needs the Reviewer or Admin role and a reason; the request is written to the
+access log before the number is decrypted, and a failed write means nothing is
+shown. Detail exports (journal lines, bank transactions) on module 13 are
+masked and refused above the per-export row limit (10,000 by default).
+
+**Inventory.** Each column of the engagement database (and the users table of
+the registry) is sampled - up to 5,000 distinct values - for resident ID
+numbers (check digit and date of birth, GB 11643), bank cards (Luhn), bank
+accounts (by column name), mobile numbers, e-mail, unified social credit codes
+(check character, GB 32100) and personal names (a common surname, not an
+accounting or company word). Levels and their basis are in
+`data/classification.json` - example levels following the approach of
+GB/T 43697-2024, with 《个人信息保护法》 art. 28 for ID numbers and financial
+accounts. L4 must be tokenised or encrypted; L3 personal data in plaintext is
+kept only with a recorded reason (the journal's preparer and reviewer are
+needed for JE-07). Two false-positive sources found on the demo are handled:
+four-character ledger names such as 应收账款 read as people, and bank serial
+numbers passing Luhn by chance (about 1 in 10 random numbers do; a card column
+passes at close to 100%).
+
+**Access log.** Sign-ins, failed sign-ins, module views, exports with their
+rows and the row limit, reveals with their reason, role and user changes and
+settings changes go to the registry's access log. Each row carries an
+HMAC-SHA256 of the previous row's signature and its own content, so an edited
+row, a deleted row or an unsigned inserted row is located by the chain check;
+deleting the newest rows is not visible from the chain alone (keep the head
+signature elsewhere). Rows from before V4.5 are counted, not failed.
+
+**Behaviour prompts.** Seven example rules (parameters editable by an Admin):
+**DS-01** at least 5 failed sign-ins for one name within 15 minutes (High when
+a sign-in succeeds within 30 minutes); **DS-02** exports or reveals between
+22:00 and 07:00; **DS-03** a day's exported rows at least 3 times the
+person's own median day and at least 5,000 rows - with fewer than 5 days of
+their own history the day is reported as not judged, because comparing with
+colleagues flagged a heavy but normal exporter in the demo; **DS-04** 3
+exports within 7 days each within 10% of the row limit; **DS-05** activity
+by a deactivated user, or in an archived engagement; **DS-06** a role raised
+and exports or reveals within 24 hours, or a change of one's own role;
+**DS-07** 10 or more reveals in a day. Each rule says whether the log had the
+data it needs. A prompt is reviewed (Open / Under review / Cleared /
+Escalated, a reason to clear or escalate) by someone other than the person it
+is about. The same rules run on another system's log: CSV or Excel with the
+time, user and event columns mapped (Chinese and English names recognised) -
+the user-access review of IT general controls. The demo log (60 days, 8
+fictional users, 2,639 events, written as another system's log) has 9
+planted cases; the tests require exactly those 9.
+
+This is a prototype's protection: in a OneDrive team folder the key file sits
+beside the databases unless `AUDITSCOPE_MASTER_KEY` is set on each computer,
+so it guards a database file leaking on its own, not someone with the whole
+folder; the registry and the engagement databases are not encrypted as whole
+files.
+
 ---
 
 ## Architecture
 
 ```
-Streamlit UI (app.py,          sign-in + 14 CSA-workflow modules, zh / en,
+Streamlit UI (app.py,          sign-in + 15 modules (14 CSA workflow + data security), zh / en,
   pages_cn.py)                 deep-linkable (?page=ID)
         |
 Intake service (intake.py)     engagement profile, files, parse -> standardise ->
@@ -532,7 +625,9 @@ File ingestion (ingest/)       reader . header . amounts . trial_balance
 Standards registry             standards.py + data/standards/cn_standards.json
                                (default Jurisdiction Profile: CN)
         |
-Registry (registry.py)         users, roles, engagements, access log
+Registry (registry.py)         users, roles, engagements, signed access log
+Data protection (protect.py,   keys, tokens, vault, encrypted files, migration;
+  security.py)                 inventory, log sources, DS-01..DS-07 (V4.5)
 Workspace (workspace.py,       this computer or a OneDrive team folder;
   teamfolder.py)               check-out / check-in, atomic saves, conflicts
         |
@@ -564,22 +659,26 @@ processing is local. See [`docs/DESIGN_DOC.md`](docs/DESIGN_DOC.md) §5a.
 
 ```
 AuditScope/
-├── app.py                    # Streamlit front end (sign-in + 14 modules, zh / en)
+├── app.py                    # Streamlit front end (sign-in + 15 modules, zh / en)
 ├── pages_cn.py               # modules 1-3, benchmark picker, standards registry (V4)
 ├── pages_p1.py               # modules 4, 6, 8, 12 + P1 sections of 2, 3, 7, 9, 10.1, 10.2 (V4.1)
 ├── pages_p2.py               # module 3 consolidation tab: import, X-07..X-10, six layers (V4.2)
 ├── pages_einvoice.py         # module 9 e-invoice tab: import, X-11, invoice list (V4.3)
 ├── pages_bank.py             # module 9 bank tab: import, mapping, X-12, reconciliation, prompts (V4.4)
+├── pages_security.py         # module 15: inventory, key, reveal, access log, DS prompts (V4.5)
 ├── intake.py                 # client data intake service (V4)
 ├── planning.py               # FX, cross checks, analytics, risks, CSA 1401 scope, PBC (V4.1)
 ├── fieldwork.py              # journals, JE testing, populations, misstatements (V4.1)
 ├── consol.py                 # the client's consolidation: import, checks, layers (V4.2)
 ├── einvoice.py               # e-invoices: import, direction, X-11, samples (V4.3)
 ├── bank.py                   # bank statements: import, ledger mapping, X-12, prompts, samples (V4.4)
+├── protect.py                # keys, tokens, vault, file encryption, migration (V4.5)
+├── security.py               # inventory, log sources, DS rules, controlled exports (V4.5)
+├── demo_security.py          # simulated 60-day activity log with 9 planted cases (V4.5)
 ├── standards.py              # standards registry loader (V4)
 ├── demo_cn.py                # 华辰科技集团 demo client files + expected results (V4)
 ├── ingest/                   # reader / header / amounts / trial_balance (V4), journal (V4.1), consolidation (V4.2), einvoice XML (V4.3), bank statements (V4.4)
-├── registry.py               # users, roles, engagements, access log
+├── registry.py               # users, roles, engagements, signed access log, security reviews
 ├── workspace.py              # where the data lives; OneDrive detection, publish
 ├── teamfolder.py             # check-out / check-in for a shared OneDrive folder
 ├── pipeline.py               # workflow steps + one-command demo / export
@@ -618,12 +717,16 @@ AuditScope/
 │   ├── consolidation.py      #   V4.2: X-07..X-10, eliminations, six layers
 │   ├── benford.py            #   V4.3: leading-digit test (Benford's law)
 │   ├── einvoice_match.py     #   V4.3: X-11 revenue vs output invoices
-│   └── bank_checks.py        #   V4.4: B-01..B-04, X-12, reconciliation, BF-01..BF-03
-├── tests/                    # 388 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
+│   ├── bank_checks.py        #   V4.4: B-01..B-04, X-12, reconciliation, BF-01..BF-03
+│   ├── tokens.py             #   V4.5: token format and masking
+│   ├── sensitive_scan.py     #   V4.5: personal / sensitive data detectors, levels
+│   └── behaviour.py          #   V4.5: DS-01..DS-07
+├── tests/                    # 410 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
 ├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
 ├── data/standards/           # cn_standards.json - standards registry and rules
+├── data/classification.json  # V4.5: example data levels, types and their legal basis
 ├── docs/
 │   ├── CN_REFACTOR_REVIEW.md # V4 review, Standards-to-Feature Mapping, done / not done
 │   ├── AUDIT_RULES_CN.md     # audit business rules (Chinese)
@@ -678,8 +781,10 @@ populations, journal-entry testing, misstatements, Chinese V3 pages and
 sign-in), **V4.2 / P2 part 1** (the client's consolidation workpaper and
 entries checked: X-07..X-10, reference eliminations, six layers) and **V4.3**
 (leading-digit test JE-14; e-invoice XML import and revenue vs output
-invoices, X-11) and **V4.4** (bank statements: B-01..B-04, X-12, bank
-reconciliation, fund-flow prompts) are delivered.
+invoices, X-11), **V4.4** (bank statements: B-01..B-04, X-12, bank
+reconciliation, fund-flow prompts) and **V4.5** (data security: inventory and
+levels, tokens and encryption, signed access log, DS-01..DS-07, controlled
+exports) are delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,
@@ -687,7 +792,10 @@ deferred tax, consolidated cash flow), prior-year P&L from last year's statement
 analytics, group instruction letters, bank statements as PDF, foreign-currency
 accounts matched line by line, bank confirmations and related individuals'
 accounts, cross-file matching, evidence model,
-reviewer workflow, the 2026 CAS 30 formats.
+reviewer workflow, the 2026 CAS 30 formats; for data security: owner
+assignment and deadlines for prompts, the log head kept outside the
+workspace, the key in the operating system's keychain, whole-file database
+encryption.
 See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
 [`docs/TIMELINE.md`](docs/TIMELINE.md).
 

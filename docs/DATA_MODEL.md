@@ -1,6 +1,6 @@
 # AuditScope - Data Model (ERD)
 
-**Database:** SQLite, one file per engagement plus a registry (V4.0: client data intake tables; V4.1: planning and fieldwork tables; V4.2: the client's consolidation; V4.3: e-invoices; V4.4: bank statements - see those sections)
+**Database:** SQLite, one file per engagement plus a registry (V4.0: client data intake tables; V4.1: planning and fieldwork tables; V4.2: the client's consolidation; V4.3: e-invoices; V4.4: bank statements; V4.5: data security - see those sections)
 All amounts are stored as decimals; every table carries `created_at`.
 `transaction_hash` is the **business key** that threads through sampling, evidence
 and alerts.
@@ -655,10 +655,31 @@ bank_flags      1──0..1 je_flag_reviews (on flag_key)
 | bank_accounts | (engagement_id, entity_id, account_number) | ledger_code, basis (why it was suggested or the reason for a change), set_by, set_at | suggested on import (last four digits, bank name, the only ledger account); a change is written to `review_logs` (object_type `bank_accounts`) and X-12 re-runs |
 | bank_flags | flag_id | engagement_id, entity_id, flag_key (company \| rule \| account \| date \| serial \| amount [\| the paired transaction]), rule, rule_name, severity, account_number, txn_id, txn_date, counterparty, summary, amount, source_row, booked, message, run_by, run_at | deleted and rebuilt on each run; `flag_key` is built from the transaction, not its id, so reviews survive a re-import |
 
-Account numbers are stored in full and shown as the last four digits on the
-pages and in the working paper. Migration from V4.3 is tested on
+Account numbers were stored in full in V4.4; from V4.5 they are tokens (see
+below) and shown as the last four digits on the pages and in the working
+paper. Migration from V4.3 is tested on
 `tests/fixtures/auditscope_v4_3.sql`
 (`test_v44_demo.py::test_v4_3_database_gets_the_bank_tables`).
+
+### Data security (V4.5)
+
+`account_number`, `certificate`, `counterparty_account` and `counterparty_cert`
+in `bank_statements`, `bank_txns`, `bank_accounts` and `bank_flags` hold
+tokens (`AC-` / `ID-` / `CD-` + 12 hex characters of an HMAC-SHA256 + the
+last four characters); the same number always gives the same token, so the
+keys above, `bank_flags.flag_key` and the review keys in `je_flag_reviews`
+contain tokens. `source_blobs.content` is `ASENC1` + a 12-byte nonce +
+AES-256-GCM ciphertext.
+
+| Table | Key | Columns | Notes |
+|---|---|---|---|
+| vault | token | kind (account / person_id / certificate), ciphertext (nonce + AES-256-GCM, the token as associated data), created_at | the full numbers; read only by `protect.reveal` |
+| protect_meta | k | v | `fingerprint` of the key that made the tokens (another key is refused); `migrated` when a database from before V4.5 was converted |
+| data_inventory_reviews | item (table.column) | decision (keep / remediate), reason, decided_by, decided_at | the auditor's decision on a column holding personal data; also written to `review_logs` (object_type `data_inventory`) |
+
+A database from before V4.5 is converted when first opened
+(`test_v45_security.py::test_a_v44_database_is_protected_when_opened`, which
+rebuilds a V4.4 database from the demo and reads the raw file afterwards).
 
 ### Reference data (files, not tables)
 
@@ -698,7 +719,30 @@ engagement listed here has its own database file with all the tables above.
 ### access_log
 
 Sign-ins, failed sign-ins, sign-outs, user and engagement changes
-(username, event, detail, at).
+(username, event, detail, at - UTC). From V4.5 also module views, exports,
+reveals, settings changes and prompt reviews, with:
+
+| Field | Type | Notes |
+|---|---|---|
+| eng_key | INTEGER | the engagement the event happened in |
+| object | TEXT | the page id, the exported file, the token revealed, the prompt reviewed |
+| rows / cap | INTEGER | rows exported and the per-export limit in force |
+| prev_hash / hash | TEXT | HMAC-SHA256 (key derived from the master key) of the previous row's hash and this row's at, username, event, detail, eng_key, object, rows, cap; rows from before V4.5 have none |
+
+### security_reviews (V4.5)
+
+| Field | Type | Notes |
+|---|---|---|
+| flag_key | TEXT PK | source \| rule \| user \| start (`live`, `demo` or `file`) |
+| subject / rule | TEXT | who the prompt is about; DS-01..DS-07 |
+| status | TEXT | Open / Under review / Cleared / Escalated (a reason to clear or escalate) |
+| rationale / reviewed_by / reviewed_at | TEXT | the reviewer is never the subject |
+
+### security_settings (V4.5)
+
+`export_cap` (rows per export, default 10,000), `timezone` (default
+Asia/Shanghai, for the night window), `rule_params` (changes to the DS
+defaults); changes are logged.
 
 ## Team folder layout (V3.11)
 
@@ -709,6 +753,8 @@ works on a local copy and swaps the file back in one step.
 ```
 OneDrive - Contoso Audit/AuditScope/      (the shared team folder)
   auditscope_registry.db                  users, roles, engagements, access log
+  auditscope.key                          V4.5 master key (owner-only), unless
+                                          AUDITSCOPE_MASTER_KEY is set
   engagements/eng_0001.db                 one database per engagement
   engagements/eng_0001 (conflict r.wang 2026-12-04 090000).db   kept, never merged
   locks/eng_0001.json                     who has the engagement checked out

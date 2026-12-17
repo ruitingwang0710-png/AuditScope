@@ -7,7 +7,10 @@ engagement databases:
   users        username, display name, role, salted PBKDF2-SHA256 password hash
   engagements  one row per audit engagement -> its own SQLite file in
                engagements/, so every engagement's data is fully separate
-  access_log   sign-ins, failed sign-ins and administrative changes
+  access_log   sign-ins, failed sign-ins and administrative changes; from V4.5
+               also module views, exports and full-number reveals, each row
+               chained to the one before by an HMAC (verify_log finds edits)
+  security_reviews  reviews of the behaviour prompts DS-01..DS-07 (V4.5)
 
 Roles (cumulative):
   Preparer  import data, run materiality / scoping / red flags / sampling,
@@ -35,6 +38,7 @@ import uuid
 from contextlib import contextmanager
 
 import db
+import protect
 import teamfolder
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -62,7 +66,49 @@ CREATE TABLE IF NOT EXISTS access_log (
     log_id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, event TEXT,
     detail TEXT, at TEXT DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS security_settings (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS security_reviews (
+    flag_key TEXT PRIMARY KEY, subject TEXT, rule TEXT, status TEXT, rationale TEXT,
+    reviewed_by TEXT, reviewed_at TEXT
+);
 """
+# V4.5: what each row is about, and the chain (at is UTC, as SQLite's datetime('now'))
+LOG_COLUMNS = [("eng_key", "INTEGER"), ("object", "TEXT"), ("rows", "INTEGER"),
+               ("cap", "INTEGER"), ("prev_hash", "TEXT"), ("hash", "TEXT")]
+LOG_FIELDS = ["at", "username", "event", "detail", "eng_key", "object", "rows", "cap"]
+SECURITY_STATUSES = ["Open", "Under review", "Cleared", "Escalated"]
+SECURITY_DEFAULTS = {"export_cap": 10_000, "timezone": "Asia/Shanghai", "rule_params": {}}
+
+
+def _log_columns_missing(c) -> list[tuple[str, str]]:
+    have = {r[1] for r in c.execute("PRAGMA table_info(access_log)")}
+    return [x for x in LOG_COLUMNS if x[0] not in have]
+
+
+def _chain_hash(prev: str, row: dict) -> str:
+    """HMAC-SHA256 with a key derived from the master key: without it a row cannot be forged."""
+    msg = "\x1f".join([prev or ""] + ["" if row.get(f) is None else str(row[f])
+                                      for f in LOG_FIELDS])
+    return hmac.new(protect.log_key(), msg.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def append_log(c, username: str | None, event: str, detail: str = "", *,
+               eng_key: int | None = None, obj: str | None = None, rows: int | None = None,
+               cap: int | None = None) -> None:
+    """Add one chained row; c must be a write connection (the caller commits)."""
+    prev = c.execute("SELECT hash FROM access_log WHERE hash IS NOT NULL "
+                     "ORDER BY log_id DESC LIMIT 1").fetchone()
+    row = {"at": _utc_now(), "username": username, "event": event, "detail": detail or "",
+           "eng_key": eng_key, "object": obj, "rows": rows, "cap": cap}
+    h = _chain_hash(prev[0] if prev else "", row)
+    c.execute("INSERT INTO access_log (at, username, event, detail, eng_key, object, rows, cap, "
+              "prev_hash, hash) VALUES (?,?,?,?,?,?,?,?,?,?)",
+              (*[row[f] for f in LOG_FIELDS], prev[0] if prev else "", h))
+
+
+def _utc_now() -> str:
+    import datetime as dt
+    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def can(role: str | None, action: str) -> bool:
@@ -80,9 +126,13 @@ class Registry:
         if not self.team:
             with self._con() as c:
                 c.executescript(SCHEMA)
+                for name, ctype in _log_columns_missing(c):
+                    c.execute(f"ALTER TABLE access_log ADD COLUMN {name} {ctype}")
         elif not self._has_schema():           # don't rewrite a shared file needlessly
             with self._con(write=True) as c:
                 c.executescript(SCHEMA)
+                for name, ctype in _log_columns_missing(c):
+                    c.execute(f"ALTER TABLE access_log ADD COLUMN {name} {ctype}")
 
     def _has_schema(self) -> bool:
         if not os.path.exists(self.path):
@@ -90,7 +140,11 @@ class Registry:
         with self._con() as c:
             have = {r[0] for r in c.execute("SELECT name FROM sqlite_master "
                                             "WHERE type='table'")}
-        return {"users", "engagements", "access_log"} <= have
+        if not {"users", "engagements", "access_log", "security_reviews",
+                "security_settings"} <= have:
+            return False
+        with self._con() as c:
+            return not _log_columns_missing(c)
 
     @contextmanager
     def _con(self, write: bool = False):
@@ -121,16 +175,102 @@ class Registry:
                 if os.path.exists(tmp):
                     os.remove(tmp)
 
-    def log(self, username: str | None, event: str, detail: str = "") -> None:
+    def log(self, username: str | None, event: str, detail: str = "", **kw) -> None:
+        """kw: eng_key, obj, rows, cap (V4.5)."""
         with self._con(write=True) as c:
-            c.execute("INSERT INTO access_log (username, event, detail) VALUES (?,?,?)",
-                      (username, event, detail))
+            if not self.team:
+                c.execute("BEGIN IMMEDIATE")       # read the last hash and append as one step
+            append_log(c, username, event, detail, **kw)
 
-    def access_log(self, limit: int = 200) -> list[dict]:
+    def access_log(self, limit: int | None = 200) -> list[dict]:
+        cols = ["log_id", "at", "username", "event", "detail", "eng_key", "object", "rows", "cap"]
+        q = f"SELECT {', '.join(cols)} FROM access_log ORDER BY log_id DESC"
         with self._con() as c:
-            rows = c.execute("SELECT at, username, event, detail FROM access_log "
-                             "ORDER BY log_id DESC LIMIT ?", (limit,)).fetchall()
-        return [dict(zip(["at", "username", "event", "detail"], r)) for r in rows]
+            rows = (c.execute(q + " LIMIT ?", (limit,)) if limit else c.execute(q)).fetchall()
+        return [dict(zip(cols, r)) for r in rows]
+
+    def verify_log(self) -> dict:
+        """
+        Walk the chain. Rows written before V4.5 have no hash and are counted
+        as unchained; after the first chained row every row must link to the
+        one before and match its HMAC. Deleting the newest rows cannot be seen
+        from the chain alone (keep a copy of the latest hash elsewhere).
+        """
+        with self._con() as c:
+            rows = c.execute(f"SELECT log_id, {', '.join(LOG_FIELDS)}, prev_hash, hash FROM "
+                             "access_log ORDER BY log_id").fetchall()
+        legacy, checked, prev, problems = 0, 0, None, []
+        for r in rows:
+            row = dict(zip(["log_id", *LOG_FIELDS, "prev_hash", "hash"], r))
+            if row["hash"] is None:
+                if prev is None:
+                    legacy += 1
+                else:
+                    problems.append({"log_id": row["log_id"], "problem": "插入了未签名的记录"})
+                continue
+            if prev is not None and row["prev_hash"] != prev:
+                problems.append({"log_id": row["log_id"],
+                                 "problem": "与上一条记录接不上（前面的记录被删除或改动）"})
+            elif prev is None and row["prev_hash"] not in ("", None):
+                problems.append({"log_id": row["log_id"], "problem": "链的第一条记录之前有记录被删除"})
+            if not hmac.compare_digest(row["hash"], _chain_hash(row["prev_hash"], row)):
+                problems.append({"log_id": row["log_id"], "problem": "记录内容被改动"})
+            prev = row["hash"]
+            checked += 1
+        return {"rows": len(rows), "legacy": legacy, "checked": checked,
+                "ok": not problems, "problems": problems, "head": prev}
+
+    # ------------------------------------------------------------- security settings
+    def security_settings(self) -> dict:
+        import json
+        out = dict(SECURITY_DEFAULTS)
+        with self._con() as c:
+            for k, v in c.execute("SELECT k, v FROM security_settings").fetchall():
+                out[k] = json.loads(v)
+        return out
+
+    def set_security_setting(self, key: str, value, by: str) -> None:
+        import json
+        if key not in SECURITY_DEFAULTS:
+            raise ValueError(f"Unknown setting {key}")
+        if key == "export_cap" and (not isinstance(value, int) or value < 100):
+            raise ValueError("单次导出上限至少 100 行")
+        old = self.security_settings().get(key)
+        with self._con(write=True) as c:
+            if not self.team:
+                c.execute("BEGIN IMMEDIATE")
+            c.execute("INSERT OR REPLACE INTO security_settings (k, v) VALUES (?,?)",
+                      (key, json.dumps(value, ensure_ascii=False)))
+            append_log(c, by, "security setting changed", f"{key}: {old} -> {value}")
+
+    # ------------------------------------------------------------- security reviews
+    def security_reviews(self) -> dict[str, dict]:
+        with self._con() as c:
+            rows = c.execute("SELECT flag_key, subject, rule, status, rationale, reviewed_by, "
+                             "reviewed_at FROM security_reviews").fetchall()
+        cols = ["flag_key", "subject", "rule", "status", "rationale", "reviewed_by", "reviewed_at"]
+        return {r[0]: dict(zip(cols, r)) for r in rows}
+
+    def review_security_flag(self, flag_key: str, subject: str | None, rule: str, status: str,
+                             rationale: str, by: str) -> None:
+        """A reviewer other than the person the prompt is about; clear / escalate need reasons."""
+        if status not in SECURITY_STATUSES:
+            raise ValueError(f"Status must be one of {SECURITY_STATUSES}")
+        if subject and by == subject:
+            raise ValueError("不能复核关于自己的提示（职责分离）")
+        rationale = (rationale or "").strip()
+        if status in ("Cleared", "Escalated") and len(rationale) < 4:
+            raise ValueError("排除或上报需要写明理由")
+        with self._con(write=True) as c:
+            if not self.team:
+                c.execute("BEGIN IMMEDIATE")
+            c.execute("INSERT INTO security_reviews (flag_key, subject, rule, status, rationale, "
+                      "reviewed_by, reviewed_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(flag_key) DO "
+                      "UPDATE SET status=excluded.status, rationale=excluded.rationale, "
+                      "reviewed_by=excluded.reviewed_by, reviewed_at=excluded.reviewed_at",
+                      (flag_key, subject, rule, status, rationale, by, _utc_now()))
+            append_log(c, by, "security flag reviewed", f"{rule} {subject or ''}: {status}",
+                       obj=flag_key)
 
     # ------------------------------------------------------------- users
     @staticmethod

@@ -222,7 +222,10 @@ def _demo_box(c, ctx) -> None:
         col = st.columns(2)
         col[0].download_button(L("下载演示客户资料（zip）", "Download demo files (zip)"),
                                buf.getvalue(), "华辰科技集团_演示客户资料.zip",
-                               "application/zip", width="stretch")
+                               "application/zip", width="stretch",
+                               on_click=ctx.get("audit") or (lambda *a, **k: None),
+                               args=("export", "演示客户资料"),
+                               kwargs={"obj": "华辰科技集团_演示客户资料.zip"})
         empty = not len(intake.list_files(c, intake.engagement_id(c) or -1)) and \
             not c.execute("SELECT COUNT(*) FROM components").fetchone()[0]
         if col[1].button(L("一键导入演示数据", "Import the demo in one click"),

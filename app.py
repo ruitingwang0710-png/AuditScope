@@ -33,6 +33,9 @@ import pages_p1
 import pages_bank
 import pages_einvoice
 import pipeline
+import pages_security
+import protect
+import security
 from pages_cn import L
 from engines import (compute_materiality, add_hashes, ASSERTIONS,
                      required_assertions, reuse_summary, transaction_risk_scores,
@@ -55,7 +58,7 @@ TPL = os.path.join(HERE, "data", "templates")
 
 st.set_page_config(page_title="AuditScope", page_icon=":material/fact_check:",
                    layout="wide")
-APP_VERSION = "4.4"
+APP_VERSION = "4.5"
 
 # ============================================================ Language + display labels
 LANGS = {"zh": "中文", "en": "English"}
@@ -161,6 +164,7 @@ def col_labels(columns, **cfg) -> dict:
 
 # ============================================================ Workspace + sign-in
 WS = workspace.load(HERE)
+protect.use_home(WS.home)                  # V4.5: this workspace's key
 REG = Registry(WS.home, team=WS.team)
 if not WS.team:
     REG.migrate_legacy(os.path.join(REG.home, "auditscope.db"))   # pre-V3.7 database
@@ -552,7 +556,25 @@ if WS.team:
     DB_PATH = TEAM["path"]
 else:
     DB_PATH = SHARED_DB
-db.init_db(DB_PATH)
+try:
+    _protected = db.init_db(DB_PATH, USER["username"])   # V4.5: protects an older database
+except protect.KeyMismatchError as _e:
+    st.error(L("无法打开该审计项目：", "Cannot open this engagement: ") + str(_e))
+    st.stop()
+if _protected:
+    REG.log(USER["username"], "data protected", f"{_protected['values']} values, "
+            f"{_protected['files']} files", eng_key=ENG_KEY)
+
+
+def audit(event: str, detail: str = "", **kw) -> None:
+    """V4.5: write one row to the access log (views, exports, reveals)."""
+    REG.log(USER["username"], event, detail, eng_key=ENG_KEY, **kw)
+
+
+def base_ctx() -> dict:
+    return {"con": con, "me": ME, "can_review": CAN_REVIEW, "can_admin": CAN_ADMIN,
+            "go_to": go_to, "username": USER["username"], "role": USER["role"],
+            "audit": audit, "reg": REG, "home": WS.home, "eng_key": ENG_KEY}
 
 
 
@@ -612,7 +634,8 @@ PAGE_NAMES = {   # id: (中文, English)
     "10.1": ("审计抽样", "Sampling"), "10.2": ("异常交易提示", "Unusual Transactions"),
     "10.3": ("模糊匹配", "Fuzzy Matching"), "11": ("审计证据及复用", "Evidence & Reuse"),
     "12": ("审计错报管理", "Misstatements"),
-    "13": ("审计底稿及导出", "Working Papers & Export"), "14": ("系统管理", "Administration")}
+    "13": ("审计底稿及导出", "Working Papers & Export"), "14": ("系统管理", "Administration"),
+    "15": ("数据安全", "Data Security")}
 PAGES = list(PAGE_NAMES)
 
 
@@ -625,11 +648,50 @@ if st.session_state.get("nav") not in PAGES:          # first run: honour ?page=
     if st.session_state["nav"] not in PAGES:
         st.session_state["nav"] = "0"
 page = st.sidebar.radio(L("功能模块", "Modules"), PAGES, key="nav", format_func=page_label)
+_views = st.session_state.setdefault("_views", set())
+if (ENG_KEY, page) not in _views:                     # V4.5: once per module and session
+    _views.add((ENG_KEY, page))
+    audit("view", PAGE_NAMES[page][0], obj=page)
 
 
 def go_to(pid: str) -> None:
     """Button callback: switch the sidebar navigation to another module."""
     st.session_state["nav"] = pid
+
+
+def _detail_export(c, eid: int) -> None:
+    """V4.5: detail data, masked, at most the per-export row limit; each export logged."""
+    st.subheader(L("明细数据导出（受控）", "Detail data export (controlled)"))
+    cap = int(REG.security_settings()["export_cap"])
+    st.caption(L(f"银行账号只显示后四位；单次最多 {cap:,} 行（管理员可在“15 数据安全”中调整），"
+                 "超过时请按公司或日期缩小范围；每次导出的行数记入操作日志。",
+                 f"Account numbers show the last four digits; at most {cap:,} rows per export "
+                 f"(an Admin can change it on '15 Data Security'), narrow by company or date "
+                 f"above that; each export's rows go to the access log."))
+    ents = {e["entity_id"]: e["entity_name"] for e in intake.entities(c, eid)}
+    f = st.columns([2, 2, 1.3, 1.3])
+    ds = f[0].selectbox(L("数据", "Data"), list(security.DETAIL_SETS),
+                        format_func=lambda k: L(*security.DETAIL_SETS[k]), key="dx_set")
+    ent = f[1].selectbox(L("公司", "Company"), [None, *ents],
+                         format_func=lambda k: L("全部公司", "All companies") if k is None
+                         else ents[k], key="dx_ent")
+    start = f[2].date_input(L("开始日期", "From"), value=None, key="dx_from")
+    end = f[3].date_input(L("结束日期", "To"), value=None, key="dx_to")
+    df = security.detail_frame(c, eid, ds, ent, start and start.isoformat(),
+                               end and end.isoformat())
+    if df.empty:
+        st.info(L("没有符合条件的数据。", "Nothing matches."))
+        return
+    if len(df) > cap:
+        st.warning(L(f"共 {len(df):,} 行，超过单次导出上限 {cap:,} 行：请缩小范围。",
+                     f"{len(df):,} rows, above the {cap:,}-row limit: narrow it down."))
+        return
+    name = f"AuditScope_{ds}_{ent or 'all'}.xlsx"
+    st.download_button(L(f"导出 {len(df):,} 行（.xlsx）", f"Export {len(df):,} rows (.xlsx)"),
+                       security.detail_export(df, cap, L(*security.DETAIL_SETS[ds])),
+                       file_name=name, key="dx_go",
+                       on_click=audit, args=("export", L(*security.DETAIL_SETS[ds])),
+                       kwargs={"obj": name, "rows": len(df), "cap": cap})
 
 
 st.sidebar.divider()
@@ -700,6 +762,10 @@ if page == "0":
                       "enter the engagement, upload client files, or import the 华辰 demo "
                       "in one click under 'Files received'."))
         order = {"High": 0, "Medium": 1, "Low": 2}
+        if CAN_REVIEW:                                   # V4.5: data security
+            c = con()
+            dash["open_items"] = dash["open_items"] + security.open_items(c, REG)
+            c.close()
         items = sorted((p1["open_items"] if p1 else []) + dash["open_items"],
                        key=lambda i: order.get(i["priority"], 3))
         n_high = sum(i["priority"] == "High" for i in items)
@@ -1046,14 +1112,14 @@ if page == "0":
 
 # ============================================================ Pages 1-3 (pages_cn.py)
 elif page in ("1", "2", "3"):
-    ctx = {"con": con, "me": ME, "can_review": CAN_REVIEW, "go_to": go_to}
+    ctx = base_ctx()
     {"1": pages_cn.page_intake, "2": pages_cn.page_validation,
      "3": pages_cn.page_group}[page](ctx)
 
 
 # ============================================================ Pages 4, 6, 8, 12 (pages_p1.py)
 elif page in ("4", "6", "8", "12"):
-    ctx = {"con": con, "me": ME, "can_review": CAN_REVIEW, "go_to": go_to}
+    ctx = base_ctx()
     {"4": pages_p1.page_analytics, "6": pages_p1.page_risk, "8": pages_p1.page_pbc,
      "12": pages_p1.page_misstatements}[page](ctx)
 
@@ -1067,7 +1133,7 @@ elif page == "9":
                "Transaction detail feeds sampling, red flags and fuzzy matching. Trial "
                "balances and the group structure are received on page 1; the "
                "engagements / materiality / evidence CSV templates are no longer needed."))
-    ctx = {"con": con, "me": ME, "can_review": CAN_REVIEW, "go_to": go_to}
+    ctx = base_ctx()
     pages_p1.journal_section(ctx)
     st.divider()
     with st.expander(L("旧版 CSV 模板导入（兼容旧版示例，不适用于客户原始资料）",
@@ -1506,7 +1572,7 @@ elif page == "5":
 # ============================================================ Page 7: Group scoping
 elif page == "7":
     st.title(page_label("7"))
-    pages_p1.scope_1401({"con": con, "me": ME, "can_review": CAN_REVIEW, "go_to": go_to})
+    pages_p1.scope_1401(base_ctx())
     st.divider()
     st.subheader(L("报表项目测试范围（示例参数）", "Line-level testing scope (example parameters)"))
     st.info(L("以下为 V3 的报表项目层面测试范围建议：按收入 / 利润占比 15% / 5%、实际执行的重要性及风险评级"
@@ -1693,8 +1759,7 @@ elif page == "7":
 # ============================================================ Page 4: Sampling
 elif page == "10.1":
     st.title(page_label("10.1"))
-    pages_p1.population_section({"con": con, "me": ME, "can_review": CAN_REVIEW,
-                                 "go_to": go_to})
+    pages_p1.population_section(base_ctx())
     st.divider()
     st.subheader(L("选取样本", "Select the sample"))
     c = con()
@@ -2088,7 +2153,7 @@ elif page == "11":
 # ============================================================ Page 6: Red-Flag Alerts
 elif page == "10.2":
     st.title(page_label("10.2"))
-    pages_p1.je_section({"con": con, "me": ME, "can_review": CAN_REVIEW, "go_to": go_to})
+    pages_p1.je_section(base_ctx())
     st.divider()
     st.subheader(L("抽样数据中的异常交易提示（V3 规则及机器学习排序）",
                    "Red flags on the sampling data (V3 rules and ML ranking)"))
@@ -2459,11 +2524,14 @@ elif page == "13":
     eng = db.read_table(c, "engagements")
     fname = (f"AuditScope_WP_{eng.iloc[0]['group_name'].replace(' ', '_')}_"
              f"FY{eng.iloc[0]['financial_year']}.xlsx")
+    wp = build_workpaper(c, eid, ME)
     st.download_button(L("下载审计底稿（.xlsx）", "Download working paper (.xlsx)"),
-                       build_workpaper(c, eid, ME),
-                       file_name=fname, type="primary",
+                       wp, file_name=fname, type="primary",
                        mime="application/vnd.openxmlformats-officedocument."
-                            "spreadsheetml.sheet")
+                            "spreadsheetml.sheet",
+                       on_click=lambda: audit("export", "审计底稿", obj=fname,
+                                              rows=security.workbook_rows(wp)))
+    _detail_export(c, eid)
     c.close()
 
 
@@ -2696,3 +2764,9 @@ elif page == "14":
         lg = pd.DataFrame(REG.access_log())
         st.dataframe(lg, width="stretch", hide_index=True,
                      column_config=col_labels(lg.columns))
+
+
+# ============================================================ Page 15: Data Security (V4.5)
+elif page == "15":
+    st.title(page_label("15"))
+    pages_security.page_security(base_ctx())

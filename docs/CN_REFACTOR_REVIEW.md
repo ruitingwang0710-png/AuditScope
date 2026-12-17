@@ -315,6 +315,27 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | 演示数据：销售子公司中国银行网银流水（Excel）及建设银行中注协格式流水（XML）；5 笔回款记错账户、删除一行流水、第三方回款、付给个人、未入账收款、快进快出、期末未达账项；9 项新增预期结果；演示文件每次生成内容一致 | `demo_cn.py` | `test_v44_demo.py` |
 | V4.3 数据库迁移（新增 4 张银行流水表） | `db.init_db` | `test_v44_demo.py::test_v4_3_database_gets_the_bank_tables` |
 
+### 已完成（V4.5）：数据安全
+
+审计项目组接收的客户资料含大量个人信息和金融账户信息（银行流水中的个人账号、身份证号，序时账中的制单人、审核人）。
+《个人信息保护法》第二十八条将金融账户、特定身份等列为敏感个人信息，第五十一条要求采取加密、去标识化等安全技术措施；
+《数据安全法》第二十一条要求数据分类分级保护。V4.5 对系统自身保存的数据落实这些要求，并记录、分析使用行为。
+分级为示例，参照 GB/T 43697-2024《数据安全技术 数据分类分级规则》的思路由项目组自定义，不是法律意见。
+加密使用 cryptography（Apache-2.0 / BSD）；未采用 SQLCipher 整库加密（需要本机编译依赖，对原型过重），改为对敏感字段和原始文件加密，并说明局限。
+
+| 功能 | 位置 | 测试 |
+|---|---|---|
+| 主密钥（环境变量或仅本人可读的密钥文件），HKDF 派生令牌、加密、日志三把密钥；数据库记录密钥指纹，拒绝另一把密钥；发布到团队文件夹时复制密钥 | `protect.py`、`workspace.publish` | `test_v45_security.py::test_a_key_file_is_created_owner_only`、`test_blobs_are_sealed_and_a_database_refuses_another_key`、`test_publishing_a_workspace_takes_its_key` |
+| 银行账号、证件号入库即令牌化（HMAC，保留后四位），完整号码 AES-256-GCM 加密保存；原始文件加密 | `protect.py`、`bank.import_statement`、`intake.store_file` | `test_v45_security.py::test_tokens_are_stable_keyed_and_keep_the_last_four`、`test_the_demo_stores_no_full_number_and_no_plaintext_file` |
+| V4.4 及以前的数据库打开时转换：令牌化、复核记录的键改写、原始文件加密、VACUUM（secure_delete），检查数据库文件中不再有明文 | `protect.protect_db`、`db.init_db` | `test_v45_security.py::test_a_v44_database_is_protected_when_opened` |
+| 查看完整号码：复核人及管理员，须写明理由，先记录后解密 | `protect.reveal`、模块 15、模块 9 | `test_v45_security.py::test_reveal_needs_a_reason_and_is_recorded_first`、浏览器检查 |
+| 敏感数据清单：身份证号（校验位及出生日期）、银行卡（Luhn）、银行账号、手机号、邮箱、统一社会信用代码（校验位）、个人姓名（常见姓氏）；级别、依据、保护状态；个人信息保留须说明理由 | `engines/sensitive_scan.py`、`security.inventory`、`data/classification.json` | `test_v45_security.py::test_detectors`、`test_serial_numbers_are_not_taken_for_cards`、`test_the_demo_inventory` |
+| 操作日志签名链（HMAC），校验发现改动、删除及未签名插入；V4.5 之前的记录单独计数 | `registry.append_log`、`verify_log` | `test_v45_security.py::test_the_access_log_is_chained_and_edits_are_found`、`test_rows_from_before_v45_are_counted_not_failed` |
+| 行为规则 DS-01 – DS-07，说明各规则是否有数据可运行；提示由提示对象以外的人复核 | `engines/behaviour.py`、`registry.review_security_flag` | `test_v45_security.py::test_every_planted_case_is_found_and_nothing_else`、`test_a_prompt_is_reviewed_by_someone_else_with_a_reason` |
+| 导入其他系统的日志（CSV / Excel，列及操作名称识别），即信息技术一般控制中的用户访问审查 | `security.file_events` | `test_v45_security.py::test_another_systems_log_with_english_names` |
+| 明细数据受控导出（脱敏、单次行数上限、记录行数）；其他导出记入日志 | `security.detail_frame`、模块 13 | `test_v45_security.py::test_detail_exports_are_masked_and_capped` |
+| 演示：模拟 60 天、8 个用户、2,639 条操作日志，埋设 9 个案例，结果恰为这 9 条 | `demo_security.py` | `test_v45_security.py` |
+
 ### 未完成
 
 | 内容 | 阶段 | 说明 |

@@ -22,7 +22,7 @@ import fieldwork
 import intake
 import planning
 from engines import bank_checks as K
-from engines import tb_checks
+from engines import tb_checks, tokens
 from ingest import bank as rd
 from ingest import reader
 from pages_cn import L, status_label
@@ -219,7 +219,8 @@ def _txn_view(txns: list[dict]) -> pd.DataFrame:
             L("本方账号", "Account"): bank.mask_account(t.get("account_number")),
             L("对方名称", "Counterparty"): t.get("counterparty") or "",
             L("对方账号", "Counterparty account"):
-                (K.mask(t.get("counterparty_account")) if person
+                (K.mask(t.get("counterparty_account"))      # V4.5: tokens always masked
+                 if person or tokens.is_token(t.get("counterparty_account"))
                  else t.get("counterparty_account")) or "",
             L("摘要", "Summary"): t.get("summary") or "",
             L("收到", "Received"): t["inflow"] or None, L("付出", "Paid"): t["outflow"] or None,
@@ -263,6 +264,13 @@ def _accounts(c, eid: int, ctx: dict, ent: int) -> None:
         if cc[2].button(L("保存并重新核对", "Save and re-run"), width="stretch", key="bk_map_go"):
             bank.set_ledger(c, eid, ent, acct, code, ctx["me"])
             st.rerun()
+    if ctx.get("audit"):                                  # V4.5
+        with st.expander(L("查看完整账号（须写明理由，记入操作日志）",
+                           "Reveal a full account number (reason required, logged)")):
+            import pages_security
+            pages_security.reveal_widget(
+                c, ctx, [o for o in pages_security.bank_reveal_options(c, eid)
+                         if o[0] in {a["account_number"] for a in accts}], f"bk_{ent}")
 
 
 # ----------------------------------------------------------------- X-12

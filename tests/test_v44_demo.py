@@ -19,10 +19,12 @@ import fieldwork
 import intake
 import pipeline
 import planning
+import protect
 from engines import tb_checks
 from workpaper import build_workpaper
 
-BOC, CCB = D.SALES_BANKS["100201"]["account"], D.SALES_BANKS["100202"]["account"]
+BOC_NO, CCB_NO = D.SALES_BANKS["100201"]["account"], D.SALES_BANKS["100202"]["account"]
+BOC, CCB = protect.token(BOC_NO, "account"), protect.token(CCB_NO, "account")   # V4.5
 WUHAN_TOTAL = 8_132_100                 # 武汉中瑞's five 2026 receipts
 
 
@@ -205,7 +207,7 @@ def test_workpaper_sheets_mask_account_numbers(demo):
         assert name in wb.sheetnames, name
     text = " ".join(str(v) for name in ("银行流水核对", "银行存款余额调节表", "资金流水提示")
                     for row in wb[name].iter_rows(values_only=True) for v in row if v)
-    assert BOC not in text and CCB not in text and D.BANK_PERSON[2] not in text
+    assert BOC_NO not in text and CCB_NO not in text and D.BANK_PERSON[2] not in text
     assert "调节后差额" in text and "-380000" in text.replace(",", "").replace(".0", "")
 
 
@@ -232,7 +234,7 @@ def test_remapping_an_account_reruns_x12(tmp_path, demo):
     dst.close()
     c = db.connect(path)
     eid, s = demo["eid"], demo["ids"][D.SALES]
-    bank.set_ledger(c, eid, s, CCB, "100201", "tester")    # both accounts on one ledger code
+    bank.set_ledger(c, eid, s, CCB_NO, "100201", "tester")   # the number or its token    # both accounts on one ledger code
     r = bank.reconcile(c, eid, s)
     assert [g["code"] for g in r["groups"]] == ["100201"]
     g = r["groups"][0]

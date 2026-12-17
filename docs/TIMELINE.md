@@ -268,6 +268,24 @@ Deliverables:
 - [x] 33 more tests (388 in total); modules 0, 2, 9, 10.1, 11 and 14 opened in
       zh and en with Streamlit AppTest; module 9 checked in the browser
 
+### V4.5 - data security (done)
+- [x] `protect.py` keys (env or owner-only key file, HKDF), tokens, AES-256-GCM
+      vault and original files, key fingerprint per database, migration of a
+      V4.4 database on opening (VACUUM, secure_delete)
+- [x] `engines/sensitive_scan.py` detectors and levels; `engines/behaviour.py`
+      DS-01..DS-07; `security.py` inventory, log sources, controlled exports;
+      `data/classification.json`
+- [x] `registry.py` signed and chained access log, chain check, security
+      reviews (separation of duties), security settings
+- [x] Module 15 (overview, inventory, encryption and key, access log,
+      behaviour prompts); reveal on module 9; controlled export on module 13;
+      exports logged on modules 1, 8 and 13; views logged; dashboard items
+- [x] Demo: a simulated 60-day activity log with 9 planted cases
+- [x] 22 more tests (410 in total); modules 0, 9, 13, 14 and 15 opened in zh
+      and en with Streamlit AppTest, a V4.4-style engagement migrated on
+      opening; module 15 (reveal, behaviour prompts) and 13 checked in the
+      browser
+
 ---
 
 ## Milestones

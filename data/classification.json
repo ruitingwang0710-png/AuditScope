@@ -1,0 +1,48 @@
+{
+  "_note": "示例分级：项目组参照 GB/T 43697-2024《数据安全技术 数据分类分级规则》的思路自定义，可修改；不是法律意见。Example levels set by the team following the approach of GB/T 43697-2024; editable; not legal advice.",
+  "levels": {
+    "L4": {"name": "敏感个人信息", "name_en": "Sensitive personal information",
+           "storage": "protected",
+           "requirement": "令牌化或加密存储；查看完整值须说明理由并留痕",
+           "requirement_en": "Tokenised or encrypted at rest; the full value only with a recorded reason"},
+    "L3": {"name": "个人信息", "name_en": "Personal information",
+           "storage": "minimise",
+           "requirement": "按最小必要原则保存；页面及底稿脱敏显示",
+           "requirement_en": "Kept only where needed; masked on screen and in working papers"},
+    "L2": {"name": "内部数据", "name_en": "Internal",
+           "storage": "access",
+           "requirement": "登录及角色控制访问",
+           "requirement_en": "Access by sign-in and role"},
+    "L1": {"name": "公开数据", "name_en": "Public",
+           "storage": "none",
+           "requirement": "无特别要求",
+           "requirement_en": "No special requirement"}
+  },
+  "types": {
+    "cn_id": {"name": "居民身份证号码", "name_en": "Resident ID number", "level": "L4",
+              "basis": "《个人信息保护法》第二十八条（特定身份）；GB/T 35273-2020 附录 B（个人身份信息）"},
+    "bank_card": {"name": "银行卡号", "name_en": "Bank card number", "level": "L4",
+                  "basis": "《个人信息保护法》第二十八条（金融账户）；GB/T 35273-2020 附录 B（个人财产信息）"},
+    "bank_account": {"name": "银行账号", "name_en": "Bank account number", "level": "L4",
+                     "basis": "对方可能是个人：按金融账户信息从严（《个人信息保护法》第二十八条）；单位账号亦属客户保密信息"},
+    "certificate": {"name": "其他证件号码", "name_en": "Other certificate number", "level": "L4",
+                    "basis": "可能是个人证件（护照等）：从严处理"},
+    "mobile": {"name": "手机号码", "name_en": "Mobile number", "level": "L3",
+               "basis": "《个人信息保护法》第四条（可识别特定自然人）"},
+    "email": {"name": "电子邮箱", "name_en": "E-mail address", "level": "L3",
+              "basis": "《个人信息保护法》第四条"},
+    "person_name": {"name": "个人姓名", "name_en": "Personal name", "level": "L3",
+                    "basis": "《个人信息保护法》第四条；审计需要（如制单人与审核人比对、向个人付款），按最小必要保存"},
+    "uscc": {"name": "统一社会信用代码", "name_en": "Unified social credit code", "level": "L1",
+             "basis": "单位登记信息，通过国家企业信用信息公示系统公开"},
+    "credential": {"name": "口令（鉴别信息）", "name_en": "Password (authentication data)", "level": "L4",
+                   "basis": "GB/T 35273-2020 附录 B（鉴别信息）；只保存加盐哈希"},
+    "file": {"name": "客户原始文件", "name_en": "Client's original files", "level": "L4",
+             "basis": "含科目余额表、序时账、银行流水等，可能含上述全部信息"}
+  },
+  "known_columns": {
+    "source_blobs.content": {"type": "file", "check": "sealed"},
+    "vault.ciphertext": {"type": "bank_account", "check": "sealed"},
+    "users.password_hash": {"type": "credential", "check": "hashed"}
+  }
+}

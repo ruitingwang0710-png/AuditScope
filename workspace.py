@@ -158,6 +158,19 @@ def publish(src_home: str, dst_home: str, by: str = "system") -> int:
     if not os.path.exists(src_reg):
         raise ValueError("Nothing to publish: no registry in the current workspace")
     os.makedirs(os.path.join(dst_home, "engagements"), exist_ok=True)
+    # V4.5: the databases hold tokens and ciphertext made with this workspace's key
+    import protect
+    import registry
+    src_key, dst_key = protect.key_path(src_home), protect.key_path(dst_home)
+    if os.path.exists(src_key) and not os.environ.get(protect.KEY_ENV):
+        if os.path.exists(dst_key):
+            with open(src_key, "rb") as a, open(dst_key, "rb") as b:
+                if a.read() != b.read():
+                    raise ValueError("That folder already has a different auditscope.key")
+        else:
+            fd = os.open(dst_key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with open(src_key, "rb") as a, os.fdopen(fd, "wb") as b:
+                b.write(a.read())
     tmp = os.path.join(dst_home, f"{REGISTRY_FILE}.{uuid.uuid4().hex[:8]}.tmp")
     shutil.copyfile(src_reg, tmp)
     try:
@@ -172,9 +185,10 @@ def publish(src_home: str, dst_home: str, by: str = "system") -> int:
                     shutil.copyfile(src, part)
                     os.replace(part, dst)
                 c.execute("UPDATE engagements SET db_file=? WHERE eng_key=?", (rel, key))
-            c.execute("INSERT INTO access_log (username, event, detail) VALUES (?,?,?)",
-                      (by, "workspace published", f"{len(rows)} engagement(s) to "
-                                                  f"{describe(dst_home)}"))
+            for name, ctype in registry._log_columns_missing(c):
+                c.execute(f"ALTER TABLE access_log ADD COLUMN {name} {ctype}")
+            registry.append_log(c, by, "workspace published",
+                                f"{len(rows)} engagement(s) to {describe(dst_home)}")
         c.close()
         os.replace(tmp, os.path.join(dst_home, REGISTRY_FILE))
     finally:

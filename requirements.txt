@@ -6,3 +6,4 @@ xlrd>=2.0          # legacy .xls trial balances
 pytest>=7.0
 scikit-learn>=1.5
 rapidfuzz>=3.9      # bank counterparty names (MIT)
+cryptography>=44     # V4.5: AES-256-GCM, HKDF (Apache-2.0 / BSD)

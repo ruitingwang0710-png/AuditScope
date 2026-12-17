@@ -35,6 +35,7 @@ from functools import lru_cache
 
 from rapidfuzz import fuzz, process
 
+from . import tokens
 from .einvoice_match import norm_name
 from .tb_checks import FAILED, INSUFFICIENT, NA, PASSED, WARNING
 
@@ -134,7 +135,7 @@ def same_party(a: str | None, b: str | None, score: float = DEFAULTS["name_score
 
 def is_individual(name: str | None, cert: str | None = None) -> bool:
     """A person's account: an 18-character ID number, or a 2-4 character Chinese name."""
-    if cert and _ID.match(cert.upper()):
+    if cert and (_ID.match(cert.upper()) or tokens.kind(cert) == "person_id"):
         return True
     n = re.sub(r"[\s·•．.]", "", name or "")
     if not n or _ORG.search(n):
@@ -143,10 +144,12 @@ def is_individual(name: str | None, cert: str | None = None) -> bool:
 
 
 def mask(v: str | None, keep: int = 4) -> str | None:
-    """Account and ID numbers of individuals shown as 6217********1234."""
+    """Account and ID numbers of individuals shown as 6217********1234 (a token: ****1234)."""
     if not v:
         return v
     s = str(v)
+    if tokens.is_token(s):
+        return tokens.masked(s)
     if len(s) <= 2 * keep:
         return s[:1] + "*" * (len(s) - 1)
     return s[:keep] + "*" * (len(s) - 2 * keep) + s[-keep:]
