@@ -4,7 +4,7 @@
 
 ```
 AuditScope - Group Audit Sampling, Evidence Reuse & Red-Flag Analytics System
-Python · Pandas · scikit-learn · SQLite · Streamlit · pytest   github.com/ruitingwang0710-png/AuditScope
+Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytest   github.com/ruitingwang0710-png/AuditScope
 
 - Built an audit analytics app that computes group materiality (PM/TE/SAD with
   versioned revisions), scopes components and accounts against materiality and
@@ -39,8 +39,17 @@ Python · Pandas · scikit-learn · SQLite · Streamlit · pytest   github.com/r
 - Let an engagement team share work through a OneDrive folder without a
   server: check-out locks, atomic save-back and hash-based conflict detection,
   so a sync client never overwrites or corrupts a teammate's work.
+- Extended it to PRC group audits: reads the client's own trial balances,
+  journal, consolidation, e-invoices and bank statements, reconciles them to
+  each other, and matches every revenue voucher to output invoices and every
+  bank line to the journal, not a sample.
+- Added data security controls across the data lifecycle: sensitive-data
+  discovery and classification, tokenised account and ID numbers with an
+  AES-256-GCM vault, reveal with a recorded reason, an HMAC-chained access
+  log, masked and capped exports, and 7 behaviour rules (e.g. night exports,
+  unusual volume, exports just under the limit) with independent review.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 139 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 410 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -50,7 +59,9 @@ Shorter (2 lines) version:
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
   feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
-  Excel export and OneDrive team sharing (139 tests).
+  Excel export and OneDrive team sharing (410 tests).
+- Added data security controls: sensitive-data classification, tokenisation and AES-256-GCM
+  encryption, a tamper-evident access log and 7 rules for risky user behaviour.
 ```
 
 ---
@@ -69,6 +80,19 @@ Shorter (2 lines) version:
 > three times, a large payment with no contract - and anything scoring high is
 > forced into the target sample. Every decision in the system carries a written
 > reason, so it can be reviewed.
+
+### 45-second version for a data security or internal control role
+
+> Audit files hold bank account numbers, ID numbers and staff names, so I asked
+> of my own system what I would ask of a client's. First, know what is there:
+> it scans every column, recognises personal data and gives it a level with
+> the legal basis. Second, protect it: account numbers become tokens on import,
+> the full numbers are encrypted, and seeing one needs a reviewer role and a
+> written reason that is logged before the number appears. Third, watch how it
+> is used: the access log is signed and chained, so an edited or deleted row is
+> found, and seven rules look for patterns such as night exports or exports
+> kept just under the limit. A prompt is a question, not a conclusion, and the
+> person it is about cannot be the one who clears it.
 
 ---
 
@@ -89,7 +113,7 @@ testing gives Occurrence/Accuracy/Cut-off; AR needs Existence/Valuation/Rights.
 Skipping the AR test because "it was tested" would leave Existence and
 Valuation unsupported. The engine intersects covered and required assertions,
 only counts tests that passed, and calls out a prior exception rather than
-reusing it. The requirement table is editable on page 5.
+reusing it. The requirement table is editable on module 11.
 
 ### 3. How red flags connect to sampling
 Each rule produces a scored, explained alert. Transaction-level alerts are
@@ -173,10 +197,10 @@ the auditor rather than force individual items.
 - **Stale samples are the useful catch:** sampling records the materiality
   version it used; if a re-scope activates a new version, red flags are re-run
   or scope decisions change afterwards, the sample no longer reflects the
-  plan and the dashboard says so and points to page 4.
+  plan and the dashboard says so and points to module 10.1.
 - **Misstatements vs materiality:** adjustments (net P&L effect) plus MUS
   projected misstatement are compared with TE and PM - above TE it suggests
-  revisiting the audit plan (the ISA 450 question), above PM it is High.
+  revisiting the audit plan (the CSA 1251 / ISA 450 question), above PM it is High.
 - **Open items as actions:** every item names the page that resolves it, and
   the button goes there; the same list is the "Status" sheet in the working
   paper, so the open-items list travels with the file.
@@ -213,10 +237,71 @@ the auditor rather than force individual items.
 - **Recovering:** a lock idle for 12 hours can be taken over; an Admin can
   release any lock, with the reason in the access log.
 
-### 12. What I'd do next
-FastAPI + PostgreSQL backend with SSO; an AI-drafted audit memo from the
-logged decisions; a supervised model once reviewer decisions (cleared vs
-escalated) give enough labels.
+### 12. From the client's own files (V4.0-V4.4)
+- **Start where the team starts:** trial balances as the finance system
+  exported them (multi-row headers, 万元, debit / credit columns), checked and
+  mapped, every import kept as a data version.
+- **Whole population instead of a sample where the data allows it:** every
+  revenue voucher against the output invoices (X-11), every bank line against
+  the journal (X-12). What does not match is listed by cause.
+- **Check, do not prepare:** the client's consolidation is tested and
+  recomputed for comparison; preparing it would be the client's job.
+- **Example to tell:** a row was deleted from a demo bank statement. The
+  running balance breaks by 380,000, and the book entry of the same amount is
+  reported as a missing statement row, not as an ordinary reconciling item.
+- **Benford's law (JE-14):** a skewed digit is a pointer, so the rule narrows
+  it to the magnitude that holds the excess. In the demo that is 19 expense
+  claims just under a 50,000 approval limit.
+
+### 13. Data security (V4.5)
+- **Controls follow the data lifecycle:** collect (classify), store (tokenise,
+  encrypt), use (mask, reveal with a reason), export (masked, row limit,
+  logged), audit (signed log, behaviour rules).
+- **Tokenisation vs encryption:** encryption turns back with the key; a token
+  is a stand-in used in daily work. The same number always gives the same
+  token, so bank matching, grouping and saved reviews still work without the
+  real number. The real number is encrypted separately and rarely opened.
+- **The trade-off in that choice:** a token that is always the same shows that
+  two records share an account, and it keeps the last four digits. I accepted
+  that because matching needs it. The token uses a secret key (HMAC), since a
+  plain hash of an account number can be guessed by trying numbers.
+- **Log first, then show:** a reveal is written to the log before the number is
+  decrypted; if the log cannot be written, nothing is shown.
+- **Tamper-evident, not tamper-proof:** each log row signs its content plus the
+  previous signature. Edits, deletions in the middle and unsigned rows are
+  located. Deleting the newest rows is not visible from the chain alone, so
+  the latest signature has to be kept somewhere else.
+- **Old data counts too:** a V4.4 database is converted on opening. Updating
+  the rows is not enough, because SQLite can leave old text in free pages, so
+  it is compacted afterwards and a test reads the raw file for the numbers.
+- **Behaviour rules, in the order I'd explain them:** failed sign-ins then a
+  success (DS-01), night exports (DS-02), far above the person's own usual
+  volume (DS-03), repeatedly just under the limit (DS-04), a deactivated user
+  or archived engagement (DS-05), a role raised and then an export (DS-06),
+  many reveals in a day (DS-07).
+- **Three false positives I found and fixed:**
+  - Comparing a person with colleagues flagged a heavy but normal exporter
+    twice in his first week. With under 5 days of own history the rule now
+    says "not judged" instead.
+  - Bank serial numbers looked like card numbers: about 1 in 10 random numbers
+    pass the Luhn check. The scan now looks at the pass rate of the column.
+  - Four-character ledger names such as 应收账款 looked like people's names.
+    A common surname is now required and accounting words are excluded.
+- **Link to IT general controls:** the same rules read another system's log
+  (CSV / Excel), which is the user-access part of an ITGC test: leavers still
+  active, privileges raised, segregation of duties.
+- **Say what the result proves:** on a simulated 60-day log all 9 planted cases
+  are found and nothing else. I wrote both the cases and the rules, so this
+  shows the rules work as designed, not how accurate they are on real logs.
+- **Limits I'd raise myself:** in a shared folder the key file sits beside the
+  data unless it is set on each computer; whole databases are not encrypted;
+  the levels and thresholds are examples, not legal advice.
+
+### 14. What I'd do next
+FastAPI + PostgreSQL backend with SSO; the key in a key-management service and
+the latest log signature kept outside the workspace; owners and deadlines for
+behaviour prompts; thresholds tuned on real logs; a supervised model once
+reviewer decisions (cleared vs escalated) give enough labels.
 
 ---
 
@@ -229,7 +314,12 @@ escalated) give enough labels.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 139 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, and end-to-end pipeline runs on the sample data |
+| How did you test it? | 410 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
 | Can two people edit the same engagement? | Not at once: the first checks it out, others get a read-only copy; a save that would overwrite someone's work is refused and kept as a conflict copy |
 | Isn't ML a black box for audit? | Each flag lists its top factors in plain words, features are ones an auditor already uses, the model is seeded and reproducible, and a human clears or escalates every flag |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |
+| Why tokenise as well as encrypt? | Daily work needs to match and group accounts, not read them. Tokens allow that; the encrypted number is opened only for a stated reason |
+| Can an administrator change the log? | They can change the file, but without the key they cannot re-sign it, so the check shows where. Someone holding the key could re-sign it, and deleting the newest rows needs an outside copy of the latest signature to detect |
+| Why rules and not ML for user behaviour? | Few users, no labels, and a reviewer has to be able to explain the prompt. Each rule also says when it lacks the data to run; reviewed prompts could become labels later |
+| How do you set the thresholds? | They are examples an Admin can change, and each change is logged. On real data I would start from the distribution per person and role, then adjust on the reviewers' cleared vs escalated results |
+| Does a prompt mean someone did wrong? | No. It is a reason to ask; someone other than the subject reviews it and writes why it was cleared or escalated |
