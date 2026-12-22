@@ -360,6 +360,16 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | 由人采纳或驳回，采纳后登记风险或客户资料 | `agents.adopt`、`agents.reject` | `test_adopting_and_rejecting` |
 | 停止立即生效；过程记录被改动可以发现 | `agents.Job`、`agents.verify_steps` | `test_stop_takes_effect_at_once`、`test_a_changed_record_is_noticed` |
 
+### 已完成（V5.1）：防漏核对与评测
+
+| 功能 | 位置 | 测试（`test_v51_evals.py`） |
+|---|---|---|
+| 没有写进结论的事项由代码找出；只引用、没写明的不算 | `engines/coverage.py` | `test_the_lost_bank_break_is_on_the_list`、`test_citing_without_naming_is_not_enough` |
+| 退回补查一次，结论同样核验；agent 的理由不能关闭事项 | `agents.second_look` | `test_the_second_look_finds_and_the_rest_is_listed`、`test_a_second_finding_is_checked_like_any_other` |
+| 标准答案与打分 | `engines/agent_score.py` | `test_every_case_can_be_found_from_the_records`、`test_citing_is_not_enough_and_saying_is_not_enough` |
+| 四套题在临时副本上运行，结束后删除 | `evals.py` | `test_an_evaluation_from_start_to_marks`、`test_ordinary_business_has_no_planted_mistake_left` |
+| 只监听本机地址 | `.streamlit/config.toml` | 用局域网地址访问被拒绝（手工检查） |
+
 ### 未完成
 
 | 内容 | 阶段 | 说明 |

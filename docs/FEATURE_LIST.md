@@ -232,6 +232,19 @@ Agents over the results of modules 1-12, on a model that runs on this computer.
 | 8 | Every step recorded in full, signed and chained; start and end in the access log | 16, 14 | done |
 | 9 | Dashboard: findings waiting for a decision | 0 | done |
 
+### V5.1 - what was left out, and test papers (done)
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | Failed checks and flags compared with the findings in code: cited and named, or not covered | 16 | done |
+| 2 | Second look: up to six uncovered matters back to the agent once; its findings pass the same check and reviewer | 16 | done |
+| 3 | List of what no finding covers, with the agent's reason, which does not close it | 16 | done |
+| 4 | Four test papers on temporary copies of simulated data: 31 planted mistakes, ordinary business, planted instructions, 12 statements for the reviewer | 16 | done |
+| 5 | Marks in code, first look beside second; case by case; findings outside the key listed for a person | 16 | done |
+| 6 | Up to three attempts with changed seeds; two tests compared; results marked again when the key changes | 16 | done |
+| 7 | Command line (`evals.py`) and a shipped result | - | done |
+| 8 | The app listens on this computer only | - | done |
+
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at
 acquisition and goodwill, dividends and investment income, opening retained

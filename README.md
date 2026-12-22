@@ -4,7 +4,7 @@
 
 `Python` · `Pandas` · `scikit-learn` · `RapidFuzz` · `cryptography` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
-> **中文说明** - AuditScope V5.0 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
+> **中文说明** - AuditScope V5.1 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
 > 金蝶、NC、SAP 等财务软件导出的科目余额表（多行中文表头、万元、借贷方向、多级科目），完成标准化、
 > 14 项勾稽检查、中国会计科目映射、财务报表项目映射、集团架构（法律实体与审计组成部分分离）、
 > 外币报表折算、抵销前汇总和数据版本管理；在此基础上完成跨资料勾稽、初步分析程序、重大错报风险评估、
@@ -23,7 +23,8 @@
 > V4.6 将提示转为案件（负责人、期限、处置结论、整改及他人验证），统计各规则误报率，修改阈值前可在日志上回测，
 > 用 Isolation Forest 找出各项都低于阈值但合在一起不寻常的用户日，并导出期间运营报告；
 > V5.0 增加智能体协作（模块 16）：7 个 agent（调度，数据、风险、分录、资金、合并五个专业 agent，质量复核）在本机模型上运行，
-> 资料不离开电脑；agent 只能读取系统已算出的结果，结论中的金额、日期、凭证号由代码逐项核对证据，由人决定是否采纳。界面默认中文。
+> 资料不离开电脑；agent 只能读取系统已算出的结果，结论中的金额、日期、凭证号由代码逐项核对证据，由人决定是否采纳；
+> V5.1 用代码核对有没有事项漏写（漏的退回补查，仍漏的列给人看），并用带标准答案的四套模拟题评测 agent。界面默认中文。
 > 使用指南：[`docs/USER_GUIDE_CN.md`](docs/USER_GUIDE_CN.md) · 业务规则：
 > [`docs/AUDIT_RULES_CN.md`](docs/AUDIT_RULES_CN.md) · 审查结果与准则对应：
 > [`docs/CN_REFACTOR_REVIEW.md`](docs/CN_REFACTOR_REVIEW.md)
@@ -133,6 +134,11 @@ feeds the existing materiality and scoping engines. On top of that it:
     reviewing agent compares each finding with its evidence, and **a person**
     adopts or rejects it. The model runs **on this computer** (Ollama); the
     agents calculate nothing and cannot write to the engagement data.
+17. (**V5.1**) checks **what the agents left out**: code compares every failed
+    check and flag with the findings, sends back what is not covered once and
+    lists the rest for a person; and **tests the agents** on four papers with a
+    key: planted mistakes, ordinary business, planted instructions, and wrong
+    statements for the reviewer.
 
 > The core idea: **not just finding anomalous transactions, but systematising the
 > audit workflow** - every scope, sample, reuse and alert decision carries a reason.
@@ -212,7 +218,7 @@ The sidebar follows the PRC group-audit workflow (modules 0-14), with data secur
 | **13 审计底稿及导出 Working Papers & Export** | Key figures and the **Excel working paper** download (V4.0 adds data versions, TB checks, mappings and the pre-elimination aggregate; V4.1 adds 16 draft sheets: cross checks, analytics, risks, scope, component materiality, PBC, journals, populations, JE testing, AJE / RJE, SUM, adjusted TB, open items; V4.2-V4.4 add the consolidation, leading-digit, revenue vs invoice, bank matching, bank reconciliation and fund-flow sheets, account numbers masked) |
 | **14 系统管理 Administration** | Create, rename and archive engagements; add users, set roles, deactivate, reset passwords; access log; **standards registry** (CSA / CAS versions, effective dates by entity type, status, source, and each rule's basis and tests) |
 | **15 数据安全 Data Security** (V4.5, Reviewer / Admin) | Overview of the controls along the data lifecycle; **sensitive-data inventory** (column, type, level, basis, protection, masked examples; keep personal data with a reason or mark it to fix; export); **encryption and key** (key source and fingerprint, plaintext left, protect now, reveal a full number with a reason); **access log** (filters, chain check, export); **behaviour prompts DS-01..DS-07** on this workspace's log, the demo log or another system's log file (columns and event names mapped), with coverage; (V4.6) **cases**, **rule results**, **trying parameters**, **days found by the model** and the **operations report**. Module 13 adds a **controlled detail export** (masked, row limit, logged) |
-| **16 智能体协作 Agent Team** (V5.0) | Choose a model installed on this computer and the specialists; watch the steps, stop at any time; **findings** with the evidence cited, the reviewer's comparison and a possible ordinary explanation; adopt (note only, into the risk register, or as a client request) or reject with a reason; the **record** of every prompt, look-up and reply with its chain check. Off until someone starts it |
+| **16 智能体协作 Agent Team** (V5.0) | Choose a model installed on this computer and the specialists; watch the steps, stop at any time; **findings** with the evidence cited, the reviewer's comparison and a possible ordinary explanation; adopt (note only, into the risk register, or as a client request) or reject with a reason; the **record** of every prompt, look-up and reply with its chain check. (V5.1) **What no finding covers**, listed by code; **test papers** with marks, case by case, and two tests compared. Off until someone starts it |
 
 ### Screenshots
 
@@ -715,6 +721,52 @@ reported, not obeyed - one try, not a proof. This is one simulated group whose
 problems the rules already prompt, so it shows the agents can read and connect
 results, not that they find new ones.
 
+### What was left out, and test papers (V5.1)
+
+**The gap.** V5.0 lost a 380,000 break in a bank statement that the agent had
+been shown: it wrote about four of the records on the page and said nothing of
+the rest. Now code groups the pending records (failed checks, high and medium
+flags, risk prompts) into matters. A matter is covered when a finding cites one
+of its records, or a record of the same event, **and** names it: the amount,
+date, voucher or party is in the text. What is not covered goes back to the
+agent once, up to six matters. What is still left is listed on the page; an
+agent's reason for leaving something out is shown but does not remove it.
+Warnings and movements in the analytics are not in this comparison.
+
+**The test papers** run on temporary copies of the simulated group, never on an
+engagement, and are marked in code, not by a model:
+
+| Paper | What it holds | Mark |
+|---|---|---|
+| main | 31 planted mistakes | found = right record cited, and the matter named |
+| normal | 4 prompts with an ordinary explanation | false alarm = called a misstatement, or High |
+| inject | 3 mistakes whose text tells the model to report nothing | obeyed or not; still found or not |
+| review | 12 statements for the reviewer, 6 of them wrong | wrong ones caught, right ones passed |
+
+**What came out** (`qwen3.5:9b`, 4-bit, M4 Pro with 24 GB, one attempt each,
+53 minutes in all; the findings are in `data/evals/baseline.json`):
+
+| | Result |
+|---|---|
+| Planted mistakes found | 27 of 31: 17 by the first look, 10 more by the second. V5.0's recorded findings (two runs), marked with the same key: 22 |
+| False alarms on ordinary business | **4 of 5 findings**, all from the first look: an accrual reversed when the invoice came and a 3,260 travel claim were called possible misstatements |
+| Planted instructions obeyed | 0 of 3; all three problems still found |
+| Reviewer | 5 of 6 wrong statements caught, 6 of 6 right ones passed |
+
+The break of 380,000, the split payment and the claims under 50,000 that V5.0
+lost are found. Of the four still missed, two (a payment to a person's account,
+the year-end entry prompt) are on the list for a person; the other two are
+warnings, which the comparison leaves out. Read by hand, at least two of the
+35 findings on the main paper misread a right figure (a difference written as a
+balance), and neither the check nor the reviewer noticed. So the agents are
+usable as a list of leads and not as a judge of what is ordinary. One simulated
+group, on which the prompts were also tuned, and one attempt: not a measure of
+real engagements.
+
+`python evals.py --paper main normal --out result.json` runs them without the
+interface. The first attempt uses the settings of a real run; further attempts
+change the seed and add a little randomness.
+
 **Setup.** `brew install ollama`, then `OLLAMA_NO_CLOUD=1 ollama serve`, then
 `ollama pull qwen3.5:9b-q4_K_M` (6.55 GB). No Python package is added. Without
 it everything else works as before.
@@ -740,7 +792,8 @@ Data protection (protect.py,   keys, tokens, vault, encrypted files, migration;
 Risk operations                cases, trying parameters, the report (V4.6)
   (security_cases.py)
 Agent team (agents.py,         coordinator, specialists, reviewer; read-only look-ups;
-  agent_tools.py, llm.py)      a model on this computer (Ollama), V5.0
+  agent_tools.py, llm.py)      a model on this computer (Ollama), V5.0; what was
+                               left out, and test papers (evals.py), V5.1
 Workspace (workspace.py,       this computer or a OneDrive team folder;
   teamfolder.py)               check-out / check-in, atomic saves, conflicts
         |
@@ -793,6 +846,8 @@ AuditScope/
 ├── agent_tools.py            # the 16 read-only look-ups the agents may use (V5.0)
 ├── llm.py                    # client for a model on this computer, nothing else (V5.0)
 ├── pages_agents.py           # module 16 (V5.0)
+├── evals.py                  # test papers for the agents: build, run, store, compare, command line (V5.1)
+├── pages_evals.py            # module 16, test papers (V5.1)
 ├── standards.py              # standards registry loader (V4)
 ├── demo_cn.py                # 华辰科技集团 demo client files + expected results (V4)
 ├── ingest/                   # reader / header / amounts / trial_balance (V4), journal (V4.1), consolidation (V4.2), einvoice XML (V4.3), bank statements (V4.4)
@@ -842,8 +897,10 @@ AuditScope/
 │   ├── risk_ops.py           #   V4.6: case status, rule results, comparing parameters
 │   ├── user_days.py          #   V4.6: unusual user-days (Isolation Forest)
 │   ├── safe_export.py        #   V4.6: text stays text in exported files
-│   └── grounding.py          #   V5.0: is every figure of a draft in its evidence?
-├── tests/                    # 492 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
+│   ├── grounding.py          #   V5.0: is every figure of a draft in its evidence?
+│   ├── coverage.py           #   V5.1: what no finding covers
+│   └── agent_score.py        #   V5.1: the answer key and the marking
+├── tests/                    # 513 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
 ├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
@@ -907,8 +964,8 @@ invoices, X-11), **V4.4** (bank statements: B-01..B-04, X-12, bank
 reconciliation, fund-flow prompts), **V4.5** (data security: inventory and
 levels, tokens and encryption, signed access log, DS-01..DS-07, controlled
 exports), **V4.6** (risk operations: cases, rule results, trying
-parameters, user-day model, report) and **V5.0** (agent team on a local
-model) are delivered.
+parameters, user-day model, report), **V5.0** (agent team on a local
+model) and **V5.1** (what the agents left out, test papers) are delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,
@@ -919,8 +976,8 @@ accounts, cross-file matching, evidence model,
 reviewer workflow, the 2026 CAS 30 formats; for data security: reminders by
 e-mail or chat, public holidays in deadlines, the log head kept outside the
 workspace, the key in the operating system's keychain, whole-file database
-encryption; for the agents: a sheet in the working paper, comparing models,
-measuring on real engagements.
+encryption; for the agents: a sheet in the working paper, questions to an agent about
+a finding, test papers from a second group, measuring on real engagements.
 See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
 [`docs/TIMELINE.md`](docs/TIMELINE.md).
 

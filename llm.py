@@ -65,12 +65,14 @@ def is_cloud(m: dict) -> bool:
 
 class LocalModel:
     def __init__(self, model: str = DEFAULT_MODEL, url: str = DEFAULT_URL,
-                 num_ctx: int = NUM_CTX, think: bool = False, timeout: float = 600):
+                 num_ctx: int = NUM_CTX, think: bool = False, timeout: float = 600,
+                 seed: int = SEED, temperature: float = 0.0):
         u = urlsplit(url)
         if u.scheme != "http" or (u.hostname or "") not in LOOPBACK:
             raise NotLocal("只允许使用本机地址（127.0.0.1 或 localhost）的模型服务")
         self.host, self.port = u.hostname, u.port or 11434
         self.model, self.num_ctx, self.think, self.timeout = model, num_ctx, think, timeout
+        self.seed, self.temperature = seed, temperature
 
     # -- plumbing
     def _open(self, method: str, path: str, body: dict | None = None):
@@ -142,8 +144,8 @@ class LocalModel:
         """
         body = {"model": self.model, "messages": messages, "stream": True, "think": self.think,
                 "keep_alive": "10m",
-                "options": {"temperature": 0, "seed": SEED, "num_ctx": self.num_ctx,
-                            "num_predict": limit or NUM_PREDICT}}
+                "options": {"temperature": self.temperature, "seed": self.seed,
+                            "num_ctx": self.num_ctx, "num_predict": limit or NUM_PREDICT}}
         if tools:
             body["tools"] = tools
         if schema:

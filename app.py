@@ -60,7 +60,7 @@ TPL = os.path.join(HERE, "data", "templates")
 
 st.set_page_config(page_title="AuditScope", page_icon=":material/fact_check:",
                    layout="wide")
-APP_VERSION = "5.0"
+APP_VERSION = "5.1"
 
 # ============================================================ Language + display labels
 LANGS = {"zh": "中文", "en": "English"}
@@ -592,6 +592,7 @@ def base_ctx() -> dict:
     return {"con": con, "me": ME, "can_review": CAN_REVIEW, "can_admin": CAN_ADMIN,
             "go_to": go_to, "username": USER["username"], "role": USER["role"],
             "audit": audit, "reg": REG, "home": WS.home, "eng_key": ENG_KEY,
+            "local_home": WS.cache if WS.team else WS.home,      # never synced
             "db_path": DB_PATH, "readonly": bool(WS.team and TEAM["mode"] == "readonly")}
 
 

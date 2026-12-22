@@ -691,7 +691,7 @@ rebuilds a V4.4 database from the demo and reads the raw file afterwards).
 
 ---
 
-## Agent team (V5.0)
+## Agent team (V5.0, V5.1)
 
 ### agent_runs
 
@@ -705,6 +705,7 @@ rebuilds a V4.4 database from the demo and reads the raw file afterwards).
 | started_by, started_at, finished_at, error | TEXT | |
 | steps, tokens_in, tokens_out | INTEGER | |
 | chain_head | TEXT | hash of the last step; also in the access log |
+| coverage | TEXT | V5.1, JSON: `total` matters, and `left`: those no finding covers (area, record, amount, 只引用 = cited but not named, the agent's reason) |
 
 ### agent_steps
 
@@ -722,6 +723,15 @@ One row per model reply, look-up, refused call, check or limit. `input` and
 | verdict, verdict_reason, alternative | TEXT | the reviewer: 支持 / 证据不足 / 不同意 / 未复核 |
 | status | TEXT | 待确认 / 未通过核验 / 已采纳 / 已驳回; the decision is also in review_logs |
 | decision_reason, decided_by, decided_at, linked_to | TEXT | linked_to: risk or request number |
+| origin | TEXT | V5.1: 首轮 (first look) or 补查 (second look) |
+
+### agent_evals (agent_evals.db, V5.1)
+
+A file of its own beside the workspace, on this computer only; simulated data.
+`eval_id`, `started_at`, `record` (JSON: model, digest, version of the agent
+code, papers, attempts, and per attempt the findings with their evidence,
+seconds and tokens). Marks are not stored: they are computed from the findings
+with the present key.
 
 ## Registry database (V3.7)
 

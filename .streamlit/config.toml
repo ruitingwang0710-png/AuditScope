@@ -1,3 +1,7 @@
+[server]
+# this computer only: other devices on the network cannot open the app
+address = "127.0.0.1"
+
 [client]
 toolbarMode = "viewer"
 

@@ -672,6 +672,36 @@ Tables      agent_runs, agent_steps (signed chain), agent_findings
 | Chain head in the access log, steps in the engagement | full prompts in the registry would copy client data out of the engagement |
 | The model's memory is released after a run | about 6 GB; on a 24 GB computer with many programs open the first full run pushed it into heavy swapping |
 
+## 5i. Architecture (V5.1 - what was left out, test papers)
+
+```
+UI          pages_agents.py    the list of matters no finding covers
+            pages_evals.py     start a test, marks, case by case, compare
+Service     agents.py          second_look: uncovered matters back to the agent
+            evals.py           builds the papers on temporary copies, runs the
+                               real team on them, stores what was written
+Engines     coverage           pending records -> matters; covered or not
+            agent_score        the key (31 cases) and the marking
+Tables      agent_runs.coverage, agent_findings.origin
+Files       agent_evals.db (this computer), data/evals/baseline.json (shipped)
+```
+
+| Choice | Reason |
+|---|---|
+| Coverage compared in code | the agent had been shown the record it missed; asking a model whether it forgot something is the same model again |
+| Cited is not enough, the text must name the item | in the first test the agent cited the 380,000 break and wrote only "the balance is not continuous" |
+| Records of one event count together | the same receipt is a bank flag, a bank check and a journal line; asking three times gives three findings |
+| Three or more records of one shape are one matter | 19 expense claims under the limit are one pattern |
+| A new, short conversation for the second look | only the uncovered records: cheaper, and the first ones do not draw the attention again |
+| An agent's reason does not close a matter | otherwise a model could empty the list by writing excuses |
+| Once, not until the list is empty | a loop would push the model to write something about everything, and false alarms cost an auditor's time |
+| Marked by a key in code, no model as judge | the mistakes were planted, so the answer is known; a judge model would need its own test |
+| A paper of ordinary business | finding more is easy by flagging everything; false alarms have to be measured beside it |
+| What was written is stored, not only marks | the key can be corrected and old tests marked again |
+| False alarms published, not tuned away before release | 4 of 5 on ordinary business; prompts changed to fit four examples would only look better |
+| First-look marks kept beside the final ones | shows what the second look adds, from one run |
+| Listening on 127.0.0.1 only | Streamlit listens on every network card by default; a team shares through the folder, not the port |
+
 ## 6. V1 MVP implementation boundary
 
 **In:** Modules 1-7 + Module 9 lite dashboard; exact-match hash; SQLite

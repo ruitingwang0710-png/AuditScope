@@ -357,9 +357,30 @@ def call(c, eid: int, name: str, args: dict | None) -> tuple[str, list[dict]]:
 
 
 # ----------------------------------------------------------------- what is open, per area
+DONE = ("已解决", "不需处理（附理由）")
+
+
+def pending(c, eid: int, area: str) -> list[dict]:
+    """
+    What a specialist should have an opinion on (V5.1): failed checks, flags of high and
+    medium severity and risk prompts nobody has dealt with. Warnings and movements in the
+    analytics are left out: they are many and mostly ordinary.
+    """
+    def failed(rows):
+        return [r for r in rows if r["结果"] == "未通过" and r.get("跟进") not in DONE]
+
+    def flagged(rows):
+        return [r for r in rows if r.get("严重程度") in ("高", "中") and r["处理状态"] == "待处理"]
+    return {"data": lambda: failed(data_checks(c, eid) + journal_checks(c, eid)),
+            "risk": lambda: [r for r in risk_prompts(c, eid) if r.get("状态") == "待判断"],
+            "journal": lambda: flagged(journal_summary(c, eid)),
+            "cash": lambda: flagged(bank_flags(c, eid)) + failed(cash_checks(c, eid)),
+            "consol": lambda: failed(consolidation_checks(c, eid))}[area]()
+
+
 def open_counts(c, eid: int) -> dict[str, dict]:
     """Per specialist: how much there is to look at (the coordinator's input)."""
-    def n(rows, key="跟进", done=("已解决", "不需处理（附理由）")):
+    def n(rows, key="跟进", done=DONE):
         return sum(1 for r in rows if r.get(key) not in done)
     je, bf = journal_summary(c, eid), bank_flags(c, eid)
     pending = ("待处理", None)

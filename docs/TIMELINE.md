@@ -314,6 +314,18 @@ Deliverables:
       reviewer that rejected everything, and look-ups that missed the recorded
       misstatements
 
+### V5.1 - what was left out, and test papers (done)
+- [x] `engines/coverage.py` and the second look in `agents.py`; the list on
+      module 16
+- [x] `engines/agent_score.py` (key, marking), `evals.py` (papers, runs,
+      command line), `pages_evals.py`
+- [x] The app listens on 127.0.0.1 only (`.streamlit/config.toml`)
+- [x] 21 new tests (513 in total); two real-model passes, the second on all four
+      papers
+- [x] Measured on qwen3.5:9b: 27 of 31 planted mistakes (V5.0: 22), no planted
+      instruction obeyed, 5 of 6 wrong statements caught - and 4 of 5 findings
+      on ordinary business were false alarms, the next thing to work on
+
 ---
 
 ## Milestones

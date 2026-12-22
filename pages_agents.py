@@ -1,10 +1,11 @@
 """
-pages_agents.py - Module 16 智能体协作 Agent Team (V5.0)
-========================================================
+pages_agents.py - Module 16 智能体协作 Agent Team (V5.0, V5.1)
+==============================================================
 Start a run on a model installed on this computer, watch it, read what each
 agent looked at, and decide on every finding: adopt it (noted, into the risk
 register, or as a client request) or reject it with a reason. Findings are
 written in Chinese in either interface language, as the client data is.
+V5.1 lists what no finding mentions; the test papers are in pages_evals.py.
 """
 from __future__ import annotations
 
@@ -14,8 +15,10 @@ import pandas as pd
 import streamlit as st
 
 import agents
+import evals
 import intake
 import llm
+import pages_evals
 import planning
 from engines import risk
 from pages_cn import L
@@ -33,7 +36,9 @@ KIND_EN = {"疑似错报": "Possible misstatement", "风险": "Risk", "数据问
            "需补充资料": "Needs documents", "可以解释": "Explainable"}
 STEP = {"model": ("模型回答", "Model reply"), "tool": ("查询", "Look-up"),
         "refused": ("拒绝的调用", "Refused call"), "check": ("代码核验", "Code check"),
+        "gap": ("防漏核对", "Coverage"),
         "plan": ("计划", "Plan"), "limit": ("限制", "Limit"), "error": ("错误", "Error")}
+VIEWS = {"run": ("本项目", "This engagement"), "eval": ("评测", "Test papers")}
 TARGETS = {"note": ("仅记录采纳", "Adopt, note only"),
            "risk": ("采纳并登记风险", "Adopt into the risk register"),
            "pbc": ("采纳并加入客户资料清单", "Adopt as a client request")}
@@ -187,6 +192,7 @@ def _card(c, eid: int, f: dict, ctx: dict) -> None:
         st.caption(" · ".join(x for x in (
             f"#{f['finding_id']}", _name(f["agent"]), f["entity"],
             L(f["kind"], KIND_EN.get(f["kind"], f["kind"])), _st(f["status"]),
+            L("补查时写出", "From the second look") if f["origin"] == agents.SECOND else None,
             f["linked_to"]) if x))
         st.write(f["detail"])
         if f["next_step"]:
@@ -216,6 +222,38 @@ def _card(c, eid: int, f: dict, ctx: dict) -> None:
                              "A Reviewer or Admin decides on it."))
 
 
+def _left_box(run: dict) -> None:
+    """Failed checks and flags that no finding mentions: listed by code, for a person."""
+    cov = json.loads(run["coverage"] or "null")
+    if not cov:                                        # stopped, or a run from V5.0
+        return
+    left = cov["left"]
+    if not left:
+        st.success(L(f"{cov['total']} 项未通过的检查和高、中风险提示都已写进结论。",
+                     f"All {cov['total']} failed checks and flags are in a finding."),
+                   icon=":material/checklist:")
+        return
+    with st.expander(L(f"没有提到的事项（{len(left)} / {cov['total']}）",
+                       f"Not covered by any finding ({len(left)} of {cov['total']})"),
+                     expanded=True, icon=":material/checklist:"):
+        st.caption(L("系统逐项核对的结果：这些未通过的检查和高、中风险提示没有写进任何结论，"
+                     "或者只被引用、正文没有写明是哪一笔。"
+                     "agent 给出的理由仅供参考，不能代替判断，请在对应模块中处理。",
+                     "Compared by the system: no finding covers these failed checks and flags, or "
+                     "one cites them without saying which item it is. An agent's reason is not a "
+                     "decision; deal with them in their own module."))
+        st.dataframe(pd.DataFrame([{
+            L("领域", "Area"): _name(x["agent"]), L("事项", "Matter"): x["事项"],
+            L("金额", "Amount"): x["金额"], L("说明", "Detail"): x["说明"],
+            L("情况", "State"): L("只引用，没写明", "Cited, not named") if x["只引用"]
+            else L("没有提到", "Not mentioned"),
+            L("agent 的理由", "Agent's reason"): x["理由"] or L("没有说明", "None given"),
+            L("公司", "Company"): x["公司"], L("项目", "Item"): x["项目"],
+            L("同类条数", "Records"): x["条数"]}
+            for x in left]), hide_index=True, width="stretch",
+            column_config={L("金额", "Amount"): st.column_config.NumberColumn(format="accounting")})
+
+
 def _findings_tab(c, eid: int, run: dict, ctx: dict) -> None:
     fs = agents.findings(c, run["run_id"])
     if run["summary"]:
@@ -226,6 +264,7 @@ def _findings_tab(c, eid: int, run: dict, ctx: dict) -> None:
                         + L("系统生成", "by the system") * (run["summary_by"] != "调度")
                         + L("）", ")"))
             st.write(run["summary"])
+    _left_box(run)
     if not fs:
         st.info(L("本次运行没有结论。", "This run has no findings."))
         return
@@ -289,10 +328,18 @@ def _trace_tab(c, run: dict) -> None:
 # ----------------------------------------------------------------- page
 def page_agents(ctx: dict) -> None:
     st.caption(L("一组在本机运行的 agent 查看系统已算出的结果并写出待确认的结论：调度 → 数据、风险、分录、"
-                 "资金、合并 → 代码核验 → 质量复核 → 汇总。agent 不计算金额、不能修改数据，结论由人决定。",
+                 "资金、合并 → 代码核验 → 防漏补查 → 质量复核 → 汇总。agent 不计算金额、不能修改数据，"
+                 "结论由人决定。",
                  "Agents on this computer read what the engines have computed and draft findings: "
-                 "coordinator, five specialists, a check in code, a reviewer, a summary. They "
-                 "calculate nothing and change nothing; a person decides."))
+                 "coordinator, five specialists, a check in code, a second look at what was left "
+                 "out, a reviewer, a summary. They calculate nothing and change nothing; a person "
+                 "decides."))
+    view = st.segmented_control(L("视图", "View"), ["run", "eval"], default="run", required=True,
+                                key="ag_view", label_visibility="collapsed",
+                                format_func=lambda k: L(*VIEWS[k]))
+    if view == "eval":
+        pages_evals.page_evals(ctx)
+        return
     if msg := st.session_state.pop("ag_flash", None):
         st.toast(msg, icon=":material/check:")
     c = ctx["con"]()
@@ -305,7 +352,11 @@ def page_agents(ctx: dict) -> None:
         if not ctx["readonly"]:
             agents.close_interrupted(c, eid, ctx["db_path"])
         job = agents.active(ctx["db_path"])
-        if job:
+        if evals.active():
+            st.info(L("正在评测，模型被占用；评测结束后才能运行。",
+                      "A test is using the model; runs can start when it ends."),
+                    icon=":material/hourglass:")
+        elif job:
             _progress(ctx["db_path"], eid, job.run_id)
         else:
             if not planning.get_setting(c, eid, "analytics_findings"):

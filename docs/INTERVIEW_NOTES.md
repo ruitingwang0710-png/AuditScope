@@ -56,7 +56,7 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
   reviewer) with read-only tools, a code check of every figure against its cited
   evidence, a signed step log and human approval of each finding.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 492 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 513 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -66,7 +66,7 @@ Shorter (2 lines) version:
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
   feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
-  Excel export and OneDrive team sharing (492 tests).
+  Excel export and OneDrive team sharing (513 tests).
 - Added data security controls: sensitive-data classification, tokenisation and AES-256-GCM
   encryption, a tamper-evident access log and 7 rules for risky user behaviour.
 ```
@@ -350,7 +350,28 @@ the auditor rather than force individual items.
   missing journal entries and the similar company names became one finding);
   I have not shown they find something new, and I have not tested real data.
 
-### 16. What I'd do next
+### 16. How do I know the agents are any good? (V5.1)
+- **The miss that started it:** V5.0 lost a 380,000 break in a bank statement.
+  The record had been on the agent's screen; it wrote four findings and stopped.
+  More prompting does not fix that, a comparison in code does.
+- **Coverage check:** every failed check and flag against the findings. Cited is
+  not enough: in the first test the agent cited that very record and wrote only
+  "the balance is not continuous", so the text also has to name the amount,
+  date, voucher or party. One second look, then a list for a person.
+- **Test papers:** 31 planted mistakes with a key, marked in code. Beside it a
+  paper of ordinary business, because finding more is easy if you flag
+  everything; planted instructions; and wrong statements for the reviewer.
+- **Numbers:** 27 of 31 found, 17 by the first look and 10 by the second; the
+  version before (two runs), marked with the same key, found 22. No planted instruction
+  obeyed. The reviewer caught 5 of 6 wrong statements.
+- **The bad number, which I would bring up myself:** on ordinary business 4 of 5
+  findings were false alarms, and at least 2 of 35 findings misread a right
+  figure. I only know that because I built the paper for it. The agents give
+  leads; they do not judge what is ordinary.
+- **What they don't show:** one simulated group, and the prompts were tuned on
+  it. A real test needs a second group the prompts have never seen.
+
+### 17. What I'd do next
 FastAPI + PostgreSQL backend with SSO; the key in a key-management service and
 the latest log signature kept outside the workspace; reminders by chat or
 e-mail for overdue cases; thresholds tuned on real logs; a supervised model once
@@ -367,7 +388,7 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 492 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
+| How did you test it? | 513 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
 | Can two people edit the same engagement? | Not at once: the first checks it out, others get a read-only copy; a save that would overwrite someone's work is refused and kept as a conflict copy |
 | Isn't ML a black box for audit? | Each flag lists its top factors in plain words, features are ones an auditor already uses, the model is seeded and reproducible, and a human clears or escalates every flag |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |
@@ -376,6 +397,7 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | Why rules and not ML for user behaviour? | Few users, no labels, and a reviewer has to be able to explain the prompt. Each rule also says when it lacks the data to run; reviewed prompts could become labels later |
 | How do you set the thresholds? | They are examples an Admin can change, and each change is logged. On real data I would start from the distribution per person and role, then adjust on the reviewers' cleared vs escalated results |
 | How do you know a rule is any good? | Outcomes per rule: false alarms, explained, confirmed. No rate under 5 decided cases. That measures what was prompted; for what was missed I look at the model's list and at incidents found another way |
+| How do you evaluate an LLM agent? | A key for planted mistakes, marked in code; false alarms on ordinary business measured beside recall; injected instructions; repeated attempts for stability. No model judges another |
 | Isn't "multi-agent" just several prompts? | Partly. What makes it more: separate tools and context per agent, a reviewer that never sees the reasoning, and code between them that can refuse a result |
 | How do you stop hallucinated numbers? | Code extracts every figure, date and voucher number and looks for it in the records cited. One correction, then it is marked and cannot be adopted. A right figure read wrongly still gets through, so a person decides |
 | Does a prompt mean someone did wrong? | No. It is a reason to ask; someone other than the subject reviews it and writes why it was cleared or escalated |

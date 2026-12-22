@@ -448,6 +448,9 @@ _MIGRATIONS = {
     # V4 P1: transactions built from an imported journal carry their origin
     "transactions": [("source", "TEXT"), ("journal_line_id", "INTEGER"),
                      ("population_id", "INTEGER"), ("description", "TEXT")],
+    # V5.1: what no finding mentions, and whether a finding came from the second look
+    "agent_runs": [("coverage", "TEXT")],
+    "agent_findings": [("origin", "TEXT")],
 }
 
 

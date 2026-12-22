@@ -1,5 +1,5 @@
 """
-agents.py - A team of agents over the audit, on a local model (V5.0)
+agents.py - A team of agents over the audit, on a local model (V5.0, V5.1)
 =====================================================================
     调度      reads what is open in each area, orders the work, sets each focus
     五个专业   数据 / 风险 / 分录 / 资金 / 合并: look things up with their own
@@ -7,6 +7,8 @@ agents.py - A team of agents over the audit, on a local model (V5.0)
     核验      not an agent: code. Every figure, date and voucher in a finding has
               to be in the records it cites (engines/grounding.py); one chance to
               correct, then it is marked and cannot be adopted
+    防漏       also code (V5.1): failed checks and flags that no finding mentions go
+              back to the agent once; what is still left is listed for a person
     质量复核   sees the finding and its evidence, not the reasoning, and argues
               against it
     调度      summarises what is left
@@ -33,12 +35,14 @@ import db
 import llm
 import planning
 import protect
-from engines import grounding, pbc, risk
+from engines import coverage, grounding, pbc, risk
 
 MAX_TURNS = 6              # model turns with tools, per specialist
 LOOKUP_TOKENS = 250        # a turn that calls tools; longer is prose nobody reads
 MAX_CALLS = 4              # tool calls taken from one reply
-MAX_FINDINGS = 4           # per specialist
+MAX_FINDINGS = 4           # per specialist and look
+SECOND_LOOK = 6            # matters sent back per specialist, the most serious first
+FIRST, SECOND = "首轮", "补查"
 MIN_REASON = 4
 KINDS = ["疑似错报", "风险", "数据问题", "需补充资料", "可以解释"]
 SEVERITIES = ["高", "中", "低"]
@@ -106,6 +110,14 @@ def finding_schema(entities: list[str]) -> dict:
         "severity": {"type": "string", "enum": SEVERITIES},
         "entity": {"type": "string", "enum": [*entities, GROUP]},
         "refs": {"type": "array", "items": _S}, "next_step": _S})}})
+
+
+def second_schema(entities: list[str]) -> dict:
+    s = finding_schema(entities)
+    s["properties"]["skipped"] = {"type": "array", "maxItems": SECOND_LOOK,
+                                  "items": _obj({"ref": _S, "reason": _S})}
+    s["required"] = ["findings", "skipped"]
+    return s
 
 
 FACTS = ["有", "没有", "相反"]
@@ -389,10 +401,16 @@ def specialist(job: Job, ro, role: Role, focus: str) -> list[dict]:
                  f"根据以上记录写出最重要的结论，最多 {MAX_FINDINGS} 条，按重要程度排列；没有就返回空列表。"
                  "同一件事只写一条。entity 选涉及的公司，涉及几家时才选“集团”。"
                  "kind：账或资料对不上选“数据问题”，已有迹象记错选“疑似错报”。refs 填写支持该结论的记录编号（如 JE:12）；"
-                 "detail 说明事实和为什么值得关注，不超过 120 字；next_step 写下一步审计程序，"
-                 "不超过 60 字，不要写新的金额。"})
+                 "detail 说明事实和为什么值得关注，写明金额、日期、凭证号或对方名称，不要只写“部分”“多笔”，"
+                 "不超过 120 字；next_step 写下一步审计程序，不超过 60 字，不要写新的金额。"})
     schema = finding_schema(ents)
     drafts = job.ask_json(role.key, msgs, schema).get("findings") or []
+    return _checked(job, role, msgs, schema, drafts, seen, ents, FIRST)
+
+
+def _checked(job: Job, role: Role, msgs: list[dict], schema: dict, drafts: list,
+             seen: dict[str, dict], ents: list[str], origin: str) -> list[dict]:
+    """Every draft against its evidence, with one chance to correct what fails."""
     judged = [_judge(f, seen, ents) for f in drafts[:MAX_FINDINGS] if isinstance(f, dict)]
     bad = [{"第几条": i, "问题": e} for i, (_, e) in enumerate(judged, 1) if e]
     job.step("check", "check", role.key, output={"结论": len(judged), "未通过": bad})
@@ -420,7 +438,65 @@ def specialist(job: Job, ro, role: Role, focus: str) -> list[dict]:
             raise
         except llm.LLMError as e:
             job.step("check", "limit", role.key, output=f"没有得到更正：{e}")
-    return [{**f, "agent": role.key, "problems": e} for f, e in judged]
+    return [{**f, "agent": role.key, "problems": e, "origin": origin} for f, e in judged]
+
+
+def second_look(job: Job, ro, role: Role, sofar: list[dict]) -> tuple[list[dict], dict[str, str]]:
+    """
+    The pending matters that no finding mentions, given back once (V5.1). A new, short
+    conversation: only these records and the titles already written. The agent may leave a
+    matter out with a reason, but the reason does not close it: it stays on the list that
+    a person sees. Returns (findings, {ref: reason}).
+    """
+    left = [m for m, _ in _left(ro, job.eid, role.key, sofar)][:SECOND_LOOK]
+    if not left:
+        return [], {}
+    ents = A.entity_names(ro, job.eid)
+    seen = {r["ref"]: r for m in left for r in m}
+    job.step(role.key, "gap", output={"没有写到的事项": [coverage.label(m) for m in left]},
+             refs=list(seen))
+    msgs = [{"role": "system", "content": f"你是审计项目组中负责“{role.name[0]}”的 agent。"
+                                          f"{role.job}\n{RULES}"},
+            {"role": "user", "content": "你已经写过的结论：\n"
+             + _js([f["title"] for f in sofar if f["agent"] == role.key])
+             + "\n系统核对后发现，下面这些待处理事项没有写进任何结论，或者只引用了、没有写明是哪一笔：\n"
+             + _js([{"同类条数": len(m), "记录": m[:2]} for m in left])
+             + f"\n逐项判断。值得追查的写进 findings（最多 {MAX_FINDINGS} 条，同一件事合并，"
+               "不要重复已经写过的结论），并写明金额、日期、凭证号或对方名称；"
+               "不需要单独写的放进 skipped，ref 填记录编号，"
+               "reason 说明理由，不超过 40 字。"
+               "entity 选涉及的公司，涉及几家时才选“集团”。refs 填写支持该结论的记录编号；"
+               "detail 说明事实和为什么值得关注，不超过 120 字；next_step 写下一步审计程序，"
+               "不超过 60 字，不要写新的金额。"}]
+    if not job.model.fits(msgs):
+        raise llm.LLMError("补查内容过长")
+    schema = second_schema(ents)
+    d = job.ask_json(role.key, msgs, schema)
+    have = {f["title"] for f in sofar}
+    drafts = [f for f in d.get("findings") or [] if isinstance(f, dict)
+              and str(f.get("title") or "").strip() not in have]
+    why = {str(x.get("ref") or "").strip(): str(x.get("reason") or "").strip()[:80]
+           for x in d.get("skipped") or [] if isinstance(x, dict)}
+    got = _checked(job, role, msgs, schema, drafts, seen, ents, SECOND) if drafts else []
+    return got, {k: v for k, v in why.items() if k in seen and v}
+
+
+def _left(ro, eid: int, area: str, fs: list[dict]) -> list[tuple[list[dict], bool]]:
+    """Only findings that passed the check count, from whichever agent."""
+    return coverage.unmentioned(A.pending(ro, eid, area), [f for f in fs if not f["problems"]])
+
+
+def _coverage(job: Job, ro, areas: list[str], fs: list[dict], why: dict[str, str]) -> None:
+    """What is left at the end of a run, stored with it."""
+    out, total = [], 0
+    for k in areas:
+        total += len(coverage.matters(A.pending(ro, job.eid, k)))
+        for m, cited in _left(ro, job.eid, k, fs):
+            out.append({"agent": k, **coverage.label(m), "只引用": cited,
+                        "理由": next((why[r["ref"]] for r in m if r["ref"] in why), None)})
+    job.step("check", "check", "coverage", output={"事项": total, "没有写到": len(out)},
+             refs=[x["ref"] for x in out])
+    job.set(coverage=_js({"total": total, "left": out}))
 
 
 # ----------------------------------------------------------------- the reviewer
@@ -475,13 +551,13 @@ def _save(job: Job, fs: list[dict]) -> None:
         for f in fs:
             c.execute("INSERT INTO agent_findings (run_id, engagement_id, agent, title, detail, "
                       "kind, severity, entity, next_step, refs, evidence, grounded, problems, "
-                      "verdict, verdict_reason, alternative, status) VALUES "
-                      "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      "verdict, verdict_reason, alternative, status, origin) VALUES "
+                      "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (job.run_id, job.eid, f["agent"], f["title"], f["detail"], f["kind"],
                        f["severity"], f["entity"], f["next_step"], _js(f["refs"]),
                        _js(f["evidence"]), 0 if f["problems"] else 1, _js(f["problems"]),
                        f.get("verdict"), f.get("verdict_reason"), f.get("alternative"),
-                       UNVERIFIED if f["problems"] else DRAFT))
+                       UNVERIFIED if f["problems"] else DRAFT, f["origin"]))
     job._write(go)
 
 
@@ -532,7 +608,7 @@ def _run(job: Job) -> None:
         ro = A.read_only(job.path)
         job.set(phase="调度")
         tasks = plan(job, A.open_counts(ro, job.eid))
-        fs, failed = [], []
+        fs, failed, why = [], [], {}
         for t in tasks:
             role = ROLES[t["agent"]]
             job.set(phase=role.name[0])
@@ -544,11 +620,21 @@ def _run(job: Job) -> None:
                 job.step(role.key, "error", output=str(e))
                 failed.append(role.name[0])
                 continue
+            job.set(phase=f"{role.name[0]}（补查）")
+            try:
+                more, skipped = second_look(job, ro, role, fs + got)
+                got += more
+                why.update(skipped)
+            except llm.LLMUnavailable:
+                raise
+            except llm.LLMError as e:                  # the first look stands
+                job.step(role.key, "limit", output=f"补查没有完成：{e}")
             job.set(phase=f"质量复核（{role.name[0]}）")
             critique(job, got)
             _save(job, got)
             fs += got
         job.set(phase="汇总")
+        _coverage(job, ro, [t["agent"] for t in tasks], fs, why)
         summarise(job, fs, failed)
         all_failed = bool(tasks) and len(failed) == len(tasks)
         job.finish(FAILED if all_failed else DONE,
