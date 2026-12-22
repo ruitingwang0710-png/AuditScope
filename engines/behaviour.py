@@ -17,7 +17,7 @@ Pure functions over a list of events. Each event is a dict:
     ref      the event's id in its source (log_id or file row)
 
 Each rule returns prompts, not conclusions: someone other than the person a
-prompt is about reviews it (registry.review_security_flag).
+prompt is about reviews it (security_cases.py).
 
   DS-01  repeated failed sign-ins for one name in a short window; High when a
          successful sign-in follows (the password may have been guessed)
@@ -67,7 +67,8 @@ def _flag(rule: str, user: str | None, at: dt.datetime, events: list[dict], msg:
     name, name_en, sev = RULES[rule]
     return {"flag_key": f"{rule}|{user or ''}|{at:%Y-%m-%d %H:%M}", "rule": rule,
             "rule_name": name, "rule_name_en": name_en, "severity": severity or sev,
-            "user": user, "at": at, "refs": [e.get("ref") for e in events],
+            "user": user, "at": at, "until": max((e["at"] for e in events), default=at),
+            "refs": [e.get("ref") for e in events],
             "events": len(events), "message": msg, "message_en": msg_en or msg}
 
 

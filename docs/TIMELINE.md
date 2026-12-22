@@ -286,6 +286,21 @@ Deliverables:
       opening; module 15 (reveal, behaviour prompts) and 13 checked in the
       browser
 
+### V4.6 - risk operations (done)
+- [x] `security_cases.py` case workflow in one transaction per step, each step
+      in the signed log; registry columns added to `security_reviews`
+- [x] `engines/risk_ops.py` status, rule results, comparing parameter sets;
+      `engines/user_days.py` Isolation Forest over user-days
+- [x] Behaviour tab in five parts: cases, rule results, trying parameters,
+      model, report; dashboard items
+- [x] `engines/safe_export.py` on every workbook and CSV; table download hidden
+- [x] Demo: one day under every threshold; simulated handling of the 9 prompts
+- [x] 17 new tests, one replaced (426 in total); modules 0, 8, 13, 14 and 15
+      opened with Streamlit AppTest on a workspace made by V4.5; a case taken
+      from prompt to refused self-check, a trial, the model and the report in
+      the browser; every export button of modules 13 and 15 clicked and found
+      in the log
+
 ---
 
 ## Milestones

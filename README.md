@@ -4,7 +4,7 @@
 
 `Python` · `Pandas` · `scikit-learn` · `RapidFuzz` · `cryptography` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
-> **中文说明** - AuditScope V4.5 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
+> **中文说明** - AuditScope V4.6 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
 > 金蝶、NC、SAP 等财务软件导出的科目余额表（多行中文表头、万元、借贷方向、多级科目），完成标准化、
 > 14 项勾稽检查、中国会计科目映射、财务报表项目映射、集团架构（法律实体与审计组成部分分离）、
 > 外币报表折算、抵销前汇总和数据版本管理；在此基础上完成跨资料勾稽、初步分析程序、重大错报风险评估、
@@ -19,7 +19,9 @@
 > 银行账号及证件号入库即令牌化、完整号码以 AES-256-GCM 加密保管、原始文件加密存储，查看完整号码须写明理由并先留痕；
 > 操作日志（登录、查看、导出、查看完整号码、权限变更）逐条以密钥签名并首尾相连，可校验是否被改动；
 > 行为规则 DS-01 – DS-07 提示登录失败过多、夜间导出、导出量异常、贴近上限导出、停用账号仍有活动、
-> 权限提升后导出及频繁查看完整号码，由他人复核；明细数据导出脱敏并受单次行数上限控制。界面默认中文。
+> 权限提升后导出及频繁查看完整号码，由他人复核；明细数据导出脱敏并受单次行数上限控制；
+> V4.6 将提示转为案件（负责人、期限、处置结论、整改及他人验证），统计各规则误报率，修改阈值前可在日志上回测，
+> 用 Isolation Forest 找出各项都低于阈值但合在一起不寻常的用户日，并导出期间运营报告。界面默认中文。
 > 使用指南：[`docs/USER_GUIDE_CN.md`](docs/USER_GUIDE_CN.md) · 业务规则：
 > [`docs/AUDIT_RULES_CN.md`](docs/AUDIT_RULES_CN.md) · 审查结果与准则对应：
 > [`docs/CN_REFACTOR_REVIEW.md`](docs/CN_REFACTOR_REVIEW.md)
@@ -112,7 +114,16 @@ feeds the existing materiality and scoping engines. On top of that it:
     exports at night, unusual export volume, exports just under the row
     limit, activity by a deactivated user, exports soon after a role was
     raised and frequent reveals, for someone else to review. On a simulated
-    60-day log with 9 planted cases all 9 are found and nothing else.
+    60-day log with 9 planted cases all 9 are found and nothing else,
+15. (**V4.6**) runs those prompts as an **operation**: each becomes a **case**
+    with an owner, a deadline in working days, an outcome (false alarm /
+    unusual but explained / confirmed problem) and, for a confirmed one, an
+    action that someone else has to check before it closes; **rule results**
+    (false-alarm rate, time to decide - no rate under 5 decided cases);
+    **trying thresholds** on the log before saving them, showing the false
+    alarms removed *and* the confirmed problems that would be missed; an
+    **Isolation Forest over user-days** for days that stay under every
+    threshold; and a **report** for a period.
 
 > The core idea: **not just finding anomalous transactions, but systematising the
 > audit workflow** - every scope, sample, reuse and alert decision carries a reason.
@@ -191,7 +202,7 @@ The sidebar follows the PRC group-audit workflow (modules 0-14).
 | **12 审计错报管理 Misstatements** (V4.1) | Factual / judgemental / projected; AJE / RJE / disclosure; effects on PBT, assets, liabilities; uncorrected evaluated individually and in aggregate (net and gross), disclosure items separately, qualitative flags; review by someone other than the preparer; **adjusted trial balance** beside the unchanged client TB |
 | **13 审计底稿及导出 Working Papers & Export** | Key figures and the **Excel working paper** download (V4.0 adds data versions, TB checks, mappings and the pre-elimination aggregate; V4.1 adds 16 draft sheets: cross checks, analytics, risks, scope, component materiality, PBC, journals, populations, JE testing, AJE / RJE, SUM, adjusted TB, open items; V4.2-V4.4 add the consolidation, leading-digit, revenue vs invoice, bank matching, bank reconciliation and fund-flow sheets, account numbers masked) |
 | **14 系统管理 Administration** | Create, rename and archive engagements; add users, set roles, deactivate, reset passwords; access log; **standards registry** (CSA / CAS versions, effective dates by entity type, status, source, and each rule's basis and tests) |
-| **15 数据安全 Data Security** (V4.5, Reviewer / Admin) | Overview of the controls along the data lifecycle; **sensitive-data inventory** (column, type, level, basis, protection, masked examples; keep personal data with a reason or mark it to fix; export); **encryption and key** (key source and fingerprint, plaintext left, protect now, reveal a full number with a reason); **access log** (filters, chain check, export); **behaviour prompts DS-01..DS-07** on this workspace's log, the demo log or another system's log file (columns and event names mapped), with coverage, reviews by someone else and parameters. Module 13 adds a **controlled detail export** (masked, row limit, logged) |
+| **15 数据安全 Data Security** (V4.5, Reviewer / Admin) | Overview of the controls along the data lifecycle; **sensitive-data inventory** (column, type, level, basis, protection, masked examples; keep personal data with a reason or mark it to fix; export); **encryption and key** (key source and fingerprint, plaintext left, protect now, reveal a full number with a reason); **access log** (filters, chain check, export); **behaviour prompts DS-01..DS-07** on this workspace's log, the demo log or another system's log file (columns and event names mapped), with coverage; (V4.6) **cases**, **rule results**, **trying parameters**, **days found by the model** and the **operations report**. Module 13 adds a **controlled detail export** (masked, row limit, logged) |
 
 ### Screenshots
 
@@ -601,7 +612,7 @@ Escalated, a reason to clear or escalate) by someone other than the person it
 is about. The same rules run on another system's log: CSV or Excel with the
 time, user and event columns mapped (Chinese and English names recognised) -
 the user-access review of IT general controls. The demo log (60 days, 8
-fictional users, 2,639 events, written as another system's log) has 9
+fictional users, 2,673 events, written as another system's log) has 9
 planted cases; the tests require exactly those 9.
 
 This is a prototype's protection: in a OneDrive team folder the key file sits
@@ -609,6 +620,49 @@ beside the databases unless `AUDITSCOPE_MASTER_KEY` is set on each computer,
 so it guards a database file leaking on its own, not someone with the whole
 folder; the registry and the engagement databases are not encrypted as whole
 files.
+
+### Risk operations (V4.6)
+
+**Cases.** A prompt on the workspace's own log is filed when a reviewer opens
+the module; its deadline runs from then (High 1, Medium 3, Low 5 working days
+by default, Monday to Friday - public holidays are not modelled). Steps:
+assign, decide, and for a confirmed problem record an action with its owner
+and date, mark it done, and have someone else check it (accept and close, or
+send it back). The person the prompt is about can do none of these, and whoever
+did the action cannot check it. Every step is a row in the signed access log,
+which is the case's history. The case keeps a snapshot of the prompt, so it
+survives a change of parameters, and the number of events at the decision: if
+the same prompt grows afterwards (a deactivated account used again after it was
+explained), it comes back as work to do.
+
+**Rule results.** Three outcomes are counted per rule. A rate is shown only
+from 5 decided cases up. It covers what was prompted, not what was missed.
+
+**Trying parameters.** Candidate values are run on the same events and compared
+prompt by prompt; a burst that merely starts earlier or later is matched, not
+counted twice. On the demo, raising the DS-07 limit from 10 to 15 reveals a day
+removes a false alarm and loses nothing; asking for 5 instead of 3 exports in
+DS-04 loses a confirmed problem. Reviewers can try values, an Admin saves them.
+
+**The model.** One row per user and day, each feature measured against the
+person's own median day, only more than usual counted, ranked by an Isolation
+Forest (seeded). The demo has a Saturday with 8 small exports that no rule
+prompts; the model ranks it first of 246 user-days. Of its top 7, 4 were already
+prompted by a rule and 2 are ordinary days, so its list is a suggestion: a
+reviewer files a day as a case or leaves it. The planted day was written to test
+this, so it shows the design works, not how well it would do on a real log.
+
+**The report** (Excel) gives the position at the end of the period rebuilt from
+the time of each step, the cases, rule results, actions, rule coverage,
+parameters and their changes, the log check, and a paragraph to paste. The demo
+can use simulated handling by a fictional team; it is marked as simulated and
+never stored.
+
+**Exports.** Text starting with `=` in a client's descriptions or a name typed
+at a failed sign-in no longer becomes a formula in any exported workbook, and
+the CSV of the access log is escaped. Streamlit's own "Download as CSV" on
+every table passed the row limit and the log; it is hidden. That is a limit of
+the interface, not a security boundary: cells can still be copied.
 
 ---
 
@@ -628,6 +682,8 @@ Standards registry             standards.py + data/standards/cn_standards.json
 Registry (registry.py)         users, roles, engagements, signed access log
 Data protection (protect.py,   keys, tokens, vault, encrypted files, migration;
   security.py)                 inventory, log sources, DS-01..DS-07 (V4.5)
+Risk operations                cases, trying parameters, the report (V4.6)
+  (security_cases.py)
 Workspace (workspace.py,       this computer or a OneDrive team folder;
   teamfolder.py)               check-out / check-in, atomic saves, conflicts
         |
@@ -673,8 +729,9 @@ AuditScope/
 ├── einvoice.py               # e-invoices: import, direction, X-11, samples (V4.3)
 ├── bank.py                   # bank statements: import, ledger mapping, X-12, prompts, samples (V4.4)
 ├── protect.py                # keys, tokens, vault, file encryption, migration (V4.5)
-├── security.py               # inventory, log sources, DS rules, controlled exports (V4.5)
-├── demo_security.py          # simulated 60-day activity log with 9 planted cases (V4.5)
+├── security.py               # inventory, log sources, DS rules, controlled exports (V4.5), trials, report (V4.6)
+├── security_cases.py         # prompt -> case: owner, deadline, outcome, remediation, check (V4.6)
+├── demo_security.py          # simulated 60-day activity log with planted cases (V4.5), simulated handling (V4.6)
 ├── standards.py              # standards registry loader (V4)
 ├── demo_cn.py                # 华辰科技集团 demo client files + expected results (V4)
 ├── ingest/                   # reader / header / amounts / trial_balance (V4), journal (V4.1), consolidation (V4.2), einvoice XML (V4.3), bank statements (V4.4)
@@ -720,8 +777,11 @@ AuditScope/
 │   ├── bank_checks.py        #   V4.4: B-01..B-04, X-12, reconciliation, BF-01..BF-03
 │   ├── tokens.py             #   V4.5: token format and masking
 │   ├── sensitive_scan.py     #   V4.5: personal / sensitive data detectors, levels
-│   └── behaviour.py          #   V4.5: DS-01..DS-07
-├── tests/                    # 410 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
+│   ├── behaviour.py          #   V4.5: DS-01..DS-07
+│   ├── risk_ops.py           #   V4.6: case status, rule results, comparing parameters
+│   ├── user_days.py          #   V4.6: unusual user-days (Isolation Forest)
+│   └── safe_export.py        #   V4.6: text stays text in exported files
+├── tests/                    # 426 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
 ├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
@@ -782,9 +842,10 @@ sign-in), **V4.2 / P2 part 1** (the client's consolidation workpaper and
 entries checked: X-07..X-10, reference eliminations, six layers) and **V4.3**
 (leading-digit test JE-14; e-invoice XML import and revenue vs output
 invoices, X-11), **V4.4** (bank statements: B-01..B-04, X-12, bank
-reconciliation, fund-flow prompts) and **V4.5** (data security: inventory and
+reconciliation, fund-flow prompts), **V4.5** (data security: inventory and
 levels, tokens and encryption, signed access log, DS-01..DS-07, controlled
-exports) are delivered.
+exports) and **V4.6** (risk operations: cases, rule results, trying
+parameters, user-day model, report) are delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,
@@ -792,8 +853,8 @@ deferred tax, consolidated cash flow), prior-year P&L from last year's statement
 analytics, group instruction letters, bank statements as PDF, foreign-currency
 accounts matched line by line, bank confirmations and related individuals'
 accounts, cross-file matching, evidence model,
-reviewer workflow, the 2026 CAS 30 formats; for data security: owner
-assignment and deadlines for prompts, the log head kept outside the
+reviewer workflow, the 2026 CAS 30 formats; for data security: reminders by
+e-mail or chat, public holidays in deadlines, the log head kept outside the
 workspace, the key in the operating system's keychain, whole-file database
 encryption.
 See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and

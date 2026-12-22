@@ -40,6 +40,7 @@ from openpyxl.utils import get_column_letter
 import db
 import pipeline
 from engines import evaluate_mus, merge_reviews, review_summary
+from engines.safe_export import text_only
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E79")
 HEADER_FONT = Font(bold=True, color="FFFFFF")
@@ -637,6 +638,7 @@ def build_workpaper(con, eid: int, generated_by: str | None = None) -> bytes:
 
     _sheet(wb, "Review log", db.read_review_log(con, eid))
 
+    text_only(wb)                    # client text starting with "=" is not a formula
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()

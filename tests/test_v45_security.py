@@ -226,18 +226,6 @@ def test_rows_from_before_v45_are_counted_not_failed(tmp_path):
     assert v["ok"] and v["legacy"] == 2 and v["checked"] == 1
 
 
-def test_a_prompt_is_reviewed_by_someone_else_with_a_reason(tmp_path):
-    reg = registry.Registry(str(tmp_path))
-    with pytest.raises(ValueError, match="职责分离"):
-        reg.review_security_flag("live|DS-02|u|x", "u", "DS-02", "Cleared", "加班", "u")
-    with pytest.raises(ValueError, match="理由"):
-        reg.review_security_flag("live|DS-02|u|x", "u", "DS-02", "Cleared", "", "r")
-    reg.review_security_flag("live|DS-02|u|x", "u", "DS-02", "Cleared", "已核实为加班导出", "r")
-    assert reg.security_reviews()["live|DS-02|u|x"]["status"] == "Cleared"
-    assert reg.access_log(1)[0]["event"] == "security flag reviewed"
-    assert reg.verify_log()["ok"]
-
-
 def test_live_events_use_local_time(tmp_path):
     reg = registry.Registry(str(tmp_path))
     rows = [{"log_id": 1, "at": "2026-11-12 15:46:00", "username": "u", "event": "export",

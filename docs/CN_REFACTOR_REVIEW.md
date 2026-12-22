@@ -336,6 +336,18 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | 明细数据受控导出（脱敏、单次行数上限、记录行数）；其他导出记入日志 | `security.detail_frame`、模块 13 | `test_v45_security.py::test_detail_exports_are_masked_and_capped` |
 | 演示：模拟 60 天、8 个用户、2,639 条操作日志，埋设 9 个案例，结果恰为这 9 条 | `demo_security.py` | `test_v45_security.py` |
 
+### 已完成（V4.6）：风险运营
+
+| 功能 | 位置 | 测试 |
+|---|---|---|
+| 提示转为案件：负责人、期限、三类结论、整改、他人验证、重新打开；每步与日志在同一事务中写入 | `security_cases.py` | `test_v46_operations.py::test_a_case_from_prompt_to_closed`、`test_separation_of_duties_and_states` |
+| 处置后又有新活动时重新提醒；参数变化后案件保留 | `engines/risk_ops.py`、`security_cases.sync` | `test_activity_after_a_decision_comes_back`、`test_a_case_survives_a_parameter_change` |
+| 规则效果，处置不足 5 件不给比率 | `engines/risk_ops.metrics` | `test_rates_need_enough_cases` |
+| 阈值回测：减少的误报与漏掉的确认问题 | `security.backtest`、`security.sweep` | `test_a_trial_shows_what_would_be_lost` |
+| 异常用户日（Isolation Forest） | `engines/user_days.py` | `test_the_model_finds_the_day_under_every_threshold` |
+| 期间运营报告 | `security.ops_report` | `test_the_report_rebuilds_the_position_at_the_end` |
+| 导出文件中的文本不会变成公式；隐藏不记日志的表格下载按钮 | `engines/safe_export.py`、`app.py` | `test_text_stays_text_in_exports`、浏览器检查 |
+
 ### 未完成
 
 | 内容 | 阶段 | 说明 |

@@ -9,7 +9,10 @@ Five tabs for reviewers and administrators:
   加密与密钥    the key, unprotected values, revealing a full number
   操作日志      the access log, its chain check, export
   行为风险提示   DS-01..DS-07 on this workspace's log, the demo log or another
-              system's log file; reviews; parameters
+              system's log file. From V4.6 run as an operation: cases with
+              owner, deadline, outcome and remediation; how each rule does;
+              trying parameters before saving them; user-days a model finds;
+              the report for a period
 
 Also reveal_widget(), used by the bank-statement tab of module 9.
 """
@@ -24,13 +27,18 @@ import streamlit as st
 import demo_security
 import protect
 import security
+import security_cases as SC
 from engines import behaviour as B
+from engines import risk_ops as R
 from engines import tokens as T
+from engines import user_days as U
+from engines.safe_export import csv_bytes, text_only
 from pages_cn import L, status_label
 from pages_p1 import SEV, SEV_ICON
 
 STATUS_REVIEW = {"Open": ("待处理", "Open"), "Under review": ("复核中", "Under review"),
-                 "Cleared": ("已排除", "Cleared"), "Escalated": ("已上报", "Escalated")}
+                 "Cleared": ("已排除", "Cleared"), "Escalated": ("整改中", "Remediation"),
+                 "Closed": ("已关闭", "Closed")}
 PROTECTION = {"tokenised": ("已令牌化", "Tokenised"), "encrypted": ("已加密", "Encrypted"),
               "hashed": ("加盐哈希", "Salted hash"), "plaintext": ("明文", "Plaintext"),
               "partly tokenised": ("部分令牌化", "Partly tokenised"),
@@ -128,9 +136,9 @@ def _overview(c, ctx: dict) -> None:
     st_ = reg.security_settings()
     res = security.run_rules(security.live_events(reg.access_log(limit=None), st_["timezone"]),
                              "live", st_, {u["username"] for u in reg.list_users()})
-    rv = reg.security_reviews()
-    open_ = [f for f in res["flags"] if (rv.get(f["flag_key"]) or {}).get("status", "Open")
-             in ("Open", "Under review")]
+    cases, _ = security.case_views(reg, res["flags"], "live", st_)
+    todo = [x for x in cases if x["needs_work"]]
+    late = sum(x["overdue"] or x["action_overdue"] for x in todo)
     m = st.columns(4)
     m[0].metric(L("明文敏感数据", "In plaintext"), sum(plain.values()),
                 help=L("银行账号、证件号及原始文件中仍为明文的数量",
@@ -145,7 +153,9 @@ def _overview(c, ctx: dict) -> None:
                 help=L(f"已校验 {chain['checked']} 条，V4.5 之前的 {chain['legacy']} 条未签名",
                        f"{chain['checked']} rows checked, {chain['legacy']} from before V4.5 "
                        f"unsigned"))
-    m[3].metric(L("行为风险提示待复核", "Behaviour prompts open"), len(open_))
+    m[3].metric(L("风险案件待办", "Cases to work on"), len(todo),
+                delta=L(f"超期 {late} 件", f"{late} overdue") if late else None,
+                delta_color="inverse")
     st.markdown(L(
         "**本模块按数据生命周期设置的控制：**\n"
         "- **采集**：只接收审计所需资料；原始文件保存 SHA-256，并以 AES-256-GCM 加密存储。\n"
@@ -154,7 +164,7 @@ def _overview(c, ctx: dict) -> None:
         "- **使用**：页面及底稿只显示后四位；查看完整号码须为复核人或管理员并写明理由，先记录后显示。\n"
         "- **导出**：明细数据导出时脱敏，并受单次行数上限控制；每次导出记录行数。\n"
         "- **审计**：登录、查看、导出、查看完整号码、权限变更均写入操作日志，每条用密钥签名并与上一条相连，"
-        "任何改动可定位；DS-01 – DS-07 行为规则提示异常，由他人复核。",
+        "任何改动可定位；DS-01 – DS-07 行为规则提示异常，建案后由他人限期处置，确认的问题跟踪到整改验证。",
         "**Controls along the data lifecycle:**\n"
         "- **Collect**: only what the audit needs; original files kept with SHA-256 and "
         "encrypted with AES-256-GCM.\n"
@@ -168,7 +178,8 @@ def _overview(c, ctx: dict) -> None:
         "export's rows are logged.\n"
         "- **Audit**: sign-ins, views, exports, reveals and role changes go to an access log "
         "whose rows are signed with the key and chained; DS-01 - DS-07 prompt unusual "
-        "behaviour for someone else to review."))
+        "behaviour, handled as cases by someone else within a deadline and followed until "
+        "the remediation is checked."))
     st.caption(L("原型的保护措施：团队文件夹中密钥文件与数据库放在一起，除非每台电脑设置 AUDITSCOPE_MASTER_KEY；"
                  "这能防止数据库文件单独外泄，不能防止能访问整个文件夹的人。",
                  "A prototype's protection: in a team folder the key file sits beside the "
@@ -260,6 +271,7 @@ def _xlsx(sheets: dict[str, pd.DataFrame]) -> bytes:
     with pd.ExcelWriter(buf, engine="openpyxl") as w:
         for name, df in sheets.items():
             df.to_excel(w, sheet_name=name[:31], index=False)
+        text_only(w.book)
     return buf.getvalue()
 
 
@@ -354,7 +366,7 @@ def _access_log(ctx: dict) -> None:
         "rows": L("行数", "Rows"), "cap": L("上限", "Limit")}),
         hide_index=True, width="stretch")
     st.download_button(L("导出所选记录（.csv）", "Export these rows (.csv)"),
-                       v.to_csv(index=False).encode("utf-8-sig"),
+                       csv_bytes(v),
                        file_name="AuditScope_access_log.csv",
                        on_click=ctx["audit"], args=("export", "操作日志"),
                        kwargs={"obj": "access_log.csv", "rows": len(v)})
@@ -366,78 +378,402 @@ def _behaviour(ctx: dict) -> None:
     st_ = reg.security_settings()
     src = st.radio(L("日志来源", "Log"), list(SOURCES), format_func=lambda s: _t(SOURCES[s]),
                    horizontal=True, key="ds_source")
-    known = None
+    known, simulated = None, False
     if src == "live":
         events = security.live_events(reg.access_log(limit=None), st_["timezone"])
         known = {u["username"] for u in reg.list_users()}
-        label = "live"
     elif src == "demo":
-        events, info = security.demo_events()
+        events, _info = security.demo_events()
         known = demo_security.KNOWN_USERS
-        label = "demo"
-        st.caption(L(f"模拟日志 {len(events):,} 条，埋设 {len(demo_security.EXPECTED)} 个案例；"
-                     "列名和操作名称与本系统不同，用于演示导入时的列映射。",
+        st.caption(L(f"模拟日志 {len(events):,} 条，埋设 {len(demo_security.EXPECTED)} 个规则案例"
+                     "和 1 个低于所有阈值的案例；列名和操作名称与本系统不同，用于演示导入时的列映射。",
                      f"{len(events):,} simulated events with {len(demo_security.EXPECTED)} "
-                     f"planted cases; column and event names differ from this system's, as "
-                     f"another system's log would."))
-        st.download_button(L("下载演示日志（.csv）", "Download the demo log (.csv)"),
-                           demo_security.csv_bytes(), file_name="activity_log_demo.csv")
+                     f"planted cases for the rules and one under every threshold; column and "
+                     f"event names differ from this system's, as another system's log would."))
+        a, b = st.columns([1, 2])
+        a.download_button(L("下载演示日志（.csv）", "Download the demo log (.csv)"),
+                          demo_security.csv_bytes(), file_name="activity_log_demo.csv")
+        simulated = b.checkbox(
+            L("规则效果、回测和报告使用模拟的处理记录（虚构团队，截至 2026-11-30）",
+              "Use simulated handling for rule results, trials and the report (a fictional "
+              "team, as of 2026-11-30)"), value=True, key="ds_simulated")
     else:
-        events, label = _file_source(), "file"
+        events = _file_source()
         if events is None:
             return
-    with st.expander(L("规则参数（示例参数，不是标准）", "Rule parameters (examples, not a standard)")):
-        _params(ctx, st_)
-    params = {**(st_.get("rule_params") or {})}
-    res = security.run_rules(events, label, {"rule_params": params}, known)
+    res = security.run_rules(events, src, st_, known)
+    if src == "live":                    # the deadline of a case runs from here
+        SC.sync(reg, res["flags"], "live", st_)
     if res["period"]:
         st.caption(L(f"{res['events']:,} 条记录，{res['period'][0]:%Y-%m-%d} 至 "
                      f"{res['period'][1]:%Y-%m-%d}（{st_['timezone']} 时间）",
                      f"{res['events']:,} events, {res['period'][0]:%Y-%m-%d} to "
                      f"{res['period'][1]:%Y-%m-%d} ({st_['timezone']} time)"))
-    st.dataframe(pd.DataFrame([{
-        L("规则", "Rule"): f"{x['rule']} {L(x['rule_name'], x['rule_name_en'])}",
-        L("运行", "Ran"): "✅" if x["ran"] else L("🟡 数据不足", "🟡 Insufficient data"),
-        L("依据", "Basis"): x["basis"]} for x in res["coverage"]]),
-        hide_index=True, width="stretch")
-    rv = reg.security_reviews()
-    df = security.flags_frame(res, rv)
-    if df.empty:
+    cases, _day = security.case_views(reg, res["flags"], src, st_)
+    judged, day = security.case_views(reg, res["flags"], src, st_, simulated)
+    if msg := st.session_state.pop("ds_done", None):
+        st.toast(msg, icon="✅")
+    t = st.tabs([L("提示与案件", "Prompts & cases"), L("规则效果", "Rule results"),
+                 L("阈值回测", "Try parameters"), L("模型发现", "Found by the model"),
+                 L("运营报告", "Report")])
+    with t[0]:
+        _coverage(res)
+        _cases(ctx, cases, st_)
+    with t[1]:
+        _results(judged, simulated)
+    with t[2]:
+        _tuning(ctx, events, src, st_, judged, known)
+    with t[3]:
+        _model(ctx, events, src, st_, res["flags"], cases, known)
+    with t[4]:
+        _report(ctx, res, judged, src, st_, day, simulated)
+
+
+def _coverage(res: dict) -> None:
+    short = [x["rule"] for x in res["coverage"] if not x["ran"]]
+    with st.expander(L("规则覆盖情况", "What the rules could see")
+                     + (L(f"（{'、'.join(short)} 数据不足）", f" ({', '.join(short)}: not enough data)")
+                        if short else "")):
+        st.dataframe(pd.DataFrame([{
+            L("规则", "Rule"): f"{x['rule']} {L(x['rule_name'], x['rule_name_en'])}",
+            L("运行", "Ran"): "✅" if x["ran"] else L("🟡 数据不足", "🟡 Insufficient data"),
+            L("依据", "Basis"): x["basis"]} for x in res["coverage"]]),
+            hide_index=True, width="stretch")
+
+
+# ----------------------------------------------------------------- cases (V4.6)
+def _when(x) -> str:
+    return f"{x:%Y-%m-%d %H:%M}" if x else ""
+
+
+def _state(x: dict) -> str:
+    s = _t(STATUS_REVIEW.get(x["status"], (x["status"], x["status"])))
+    if x["status"] == "Escalated" and x["action_done_at"]:
+        s = L("待验证", "To be checked")
+    if x["overdue"] or x["action_overdue"]:
+        s = "⏰ " + s + L("（超期）", " (overdue)")
+    if x["grown"]:
+        s += L(" 🔁 处置后有新活动", " 🔁 new activity since")
+    return s
+
+
+def _outcome(o) -> str:
+    return _t(R.OUTCOMES[o]) if o else ""
+
+
+def _cases(ctx: dict, cases: list[dict], st_: dict) -> None:
+    if not cases:
         st.success(L("没有行为风险提示。", "No behaviour prompts."))
         return
-    n_open = int(df["status"].isin(["Open", "Under review"]).sum())
-    st.subheader(L(f"提示 {len(df)} 条（待处理 {n_open} 条）",
-                   f"{len(df)} prompts ({n_open} open)"))
-    st.dataframe(pd.DataFrame({
-        L("风险", "Severity"): df["severity"].map(lambda s: f"{SEV_ICON[s]} {_t(SEV[s])}"),
-        L("规则", "Rule"): df["rule"] + " " + df[L("rule_name", "rule_name_en")],
-        L("用户", "User"): df["user"],
-        L("时间", "Time"): df["at"].map(lambda t: f"{t:%Y-%m-%d %H:%M}"),
-        L("说明", "Detail"): df[L("message", "message_en")],
-        L("状态", "Status"): df["status"].map(lambda s: _t(STATUS_REVIEW[s])),
-        L("复核意见", "Rationale"): df["rationale"].fillna(""),
-        L("复核人", "Reviewer"): df["reviewed_by"].fillna("")}),
+    todo = [x for x in cases if x["needs_work"]]
+    late = sum(x["overdue"] or x["action_overdue"] for x in cases)
+    st.subheader(L(f"提示 {len(cases)} 条（待办 {len(todo)} 条，超期 {late} 条）",
+                   f"{len(cases)} prompts ({len(todo)} to work on, {late} overdue)"))
+    show = st.radio(L("显示", "Show"), [L("待办", "To do"), L("分派给我", "Mine"), L("全部", "All")],
+                    index=0 if todo else 2, horizontal=True, key="ds_show",
+                    label_visibility="collapsed")
+    me = ctx["username"]
+    rows = {L("待办", "To do"): todo, L("全部", "All"): cases}.get(
+        show, [x for x in todo if me in (x["owner"], x["action_owner"])])
+    if not rows:
+        st.info(L("没有符合条件的案件。", "Nothing here."))
+        return
+    st.dataframe(pd.DataFrame([{
+        L("风险", "Severity"): f"{SEV_ICON[x['severity']]} {_t(SEV[x['severity']])}",
+        L("规则", "Rule"): x["rule"] + " " + L(x["rule_name"], x["rule_name_en"]),
+        L("用户", "User"): x["user"], L("时间", "Time"): _when(x["at"]),
+        L("状态", "Status"): _state(x), L("负责人", "Owner"): x["owner"] or "",
+        L("期限", "Due"): str((x["action_due"] if x["status"] == "Escalated" else x["due"]) or ""),
+        L("结论", "Outcome"): _outcome(x["outcome"]),
+        L("说明", "Detail"): L(x["message"], x["message_en"])} for x in rows]),
         hide_index=True, width="stretch")
-    with st.form("ds_review", clear_on_submit=True):
-        st.markdown(L("**复核提示**（不能复核关于自己的提示；排除或上报须写理由）",
-                      "**Review a prompt** (not one about yourself; clearing or escalating "
-                      "needs a reason)"))
-        opts = {r["flag_key"]: f"{r['rule']} {r['user']} {r['at']:%m-%d %H:%M}"
-                for r in df.to_dict("records")}
-        k = st.selectbox(L("提示", "Prompt"), list(opts), format_func=opts.get)
-        status = st.radio(L("状态", "Status"), list(STATUS_REVIEW),
-                          format_func=lambda s: _t(STATUS_REVIEW[s]), horizontal=True, index=1)
-        why = st.text_input(L("复核意见", "Rationale"), placeholder=L(
-            "例如：已与本人核实，为编制询证函加班导出", "e.g. confirmed with the person: "
-                                              "overtime export for confirmations"))
-        if st.form_submit_button(L("保存", "Save")):
-            row = df[df["flag_key"] == k].iloc[0]
-            try:
-                reg.review_security_flag(k, row["user"], row["rule"], status, why,
-                                         ctx["username"])
-                st.rerun()
-            except ValueError as e:
-                st.error(str(e))
+    labels = {f"{x['rule']} · {x['user']} · {_when(x['at'])}": x for x in rows}
+    pick = st.selectbox(L("处理案件", "Work on a case"), list(labels), key="ds_case")
+    if pick in labels:
+        _case(ctx, labels[pick], st_)
+
+
+def _do(message: str, fn, *args, **kw) -> None:
+    try:
+        fn(*args, **kw)
+    except ValueError as e:
+        st.error(str(e))
+        return
+    st.session_state["ds_done"] = message
+    st.rerun()
+
+
+def _case(ctx: dict, x: dict, st_: dict) -> None:
+    reg, me = ctx["reg"], ctx["username"]
+    with st.container(border=True):
+        st.markdown(f"**{x['rule']} {L(x['rule_name'], x['rule_name_en'])}** · {_state(x)}")
+        st.write(L(x["message"], x["message_en"]) or L("（V4.5 的复核记录，没有保存提示内容）",
+                                                       "(reviewed in V4.5: text not kept)"))
+        if not x["current"]:
+            st.caption(L("本次运行没有再出现这条提示（参数或日志已变化），案件按建案时的内容保留。",
+                         "This run no longer raises the prompt (parameters or log changed); "
+                         "the case keeps what was filed."))
+        facts = [(L("建案", "Filed"), _when(x["opened_at"])),
+                 (L("负责人", "Owner"), x["owner"]), (L("处理期限", "Due"), x["due"]),
+                 (L("结论", "Outcome"), _outcome(x["outcome"])),
+                 (L("理由", "Reason"), x["rationale"]),
+                 (L("处置人", "Decided by"), x["reviewed_by"]),
+                 (L("整改措施", "Action"), x["action"]),
+                 (L("整改负责人", "Action owner"), x["action_owner"]),
+                 (L("整改期限", "Action due"), x["action_due"]),
+                 (L("完成情况", "Done"), x["action_note"]),
+                 (L("完成人", "Done by"), x["action_done_by"]),
+                 (L("验证", "Check"), x["verify_note"]),
+                 (L("验证人", "Checked by"), x["verified_by"])]
+        st.dataframe(pd.DataFrame([{L("项目", "Item"): k, L("内容", "Value"): str(v)}
+                                   for k, v in facts if v]), hide_index=True, width="stretch",
+                     height="content")
+        if x["user"] and me == x["user"]:
+            st.info(L("这条提示涉及你本人，须由其他复核人处理（职责分离）。",
+                      "This prompt is about you: another reviewer has to deal with it."))
+        else:
+            _steps(ctx, x, st_)
+        if x["filed"]:
+            with st.expander(L("处理记录（取自已签名的操作日志）", "History (from the signed access log)")):
+                st.dataframe(pd.DataFrame([{
+                    L("时间", "Time"): _when(SC.to_local(dt.datetime.fromisoformat(h["at"]),
+                                                       st_["timezone"])),
+                    L("用户", "User"): h["username"], L("操作", "Step"): h["event"],
+                    L("说明", "Detail"): h["detail"]} for h in SC.history(reg, x["flag_key"])]),
+                    hide_index=True, width="stretch")
+
+
+def _steps(ctx: dict, x: dict, st_: dict) -> None:
+    reg, me, k = ctx["reg"], ctx["username"], x["flag_key"]
+    people = [u["username"] for u in reg.list_users()
+              if u["active"] and u["role"] in ("Reviewer", "Admin") and u["username"] != x["user"]]
+    day = SC.today(st_["timezone"])
+    if x["status"] in R.ACTIVE:
+        if not people:
+            st.warning(L("没有其他在用的复核人或管理员可以处理这条提示。",
+                         "No other active Reviewer or Admin can deal with this prompt."))
+            return
+        a, b = st.columns(2)
+        with a, st.form(f"ds_assign_{k}"):
+            st.markdown(L("**分派**", "**Assign**"))
+            owner = st.selectbox(L("负责人", "Owner"), people, index=people.index(x["owner"])
+                                 if x["owner"] in people else 0)
+            due = st.date_input(L("处理期限", "Due"), x["due"] or R.add_working_days(
+                day, st_["case_sla_days"][x["severity"]]))
+            if st.form_submit_button(L("分派", "Assign")):
+                _do(L("已分派。", "Assigned."), SC.assign, reg, x, owner, due, me, st_)
+        with b:
+            st.markdown(L("**处置**", "**Decide**"))
+            names = {_t(v): o for o, v in R.OUTCOMES.items()}
+            o = names[st.radio(L("结论", "Outcome"), list(names), key=f"ds_out_{k}", help=L(
+                "误报：正常工作，规则不该提示；异常但已解释：确实异常，但经过批准或有合理原因；"
+                "确认问题：需要整改。规则效果按这三类统计。",
+                "False alarm: ordinary work the rule should not have raised. Explained: unusual "
+                "but authorised or accounted for. Confirmed: needs remediation. The rule results "
+                "count these three."))]
+            with st.form(f"ds_decide_{k}_{o}"):
+                why = st.text_input(L("理由", "Reason"), placeholder=L(
+                    "例如：已与本人及项目经理核实，为编制询证函加班导出",
+                    "e.g. confirmed with the person and the manager: overtime for confirmations"))
+                act, who, by_when = "", None, None
+                if o == "confirmed":
+                    act = st.text_input(L("整改措施", "Action"))
+                    who = st.selectbox(L("整改负责人", "Action owner"), people)
+                    by_when = st.date_input(L("整改期限", "Action due"),
+                                            R.add_working_days(day, 10))
+                if st.form_submit_button(L("保存处置", "Save the decision"), type="primary"):
+                    _do(L("已处置。", "Decided."), SC.decide, reg, x, o, why, me, st_, act, who,
+                        by_when)
+        return
+    if x["status"] == "Escalated" and x["action"]:
+        done = bool(x["action_done_at"])
+        with st.form(f"ds_action_{k}_{done}"):
+            note = st.text_input(L("验证情况", "What was checked") if done else
+                                 L("整改完成情况", "What was done"))
+            if not done:
+                if st.form_submit_button(L("登记整改完成", "Mark the action done"), type="primary"):
+                    _do(L("已登记，等待他人验证。", "Recorded; someone else has to check it."),
+                        SC.complete_action, reg, x, note, me, st_)
+            else:
+                st.caption(L("须由完成人以外的人验证。", "Someone other than who did it checks."))
+                a, b = st.columns(2)
+                if a.form_submit_button(L("验证通过，关闭案件", "Accept and close"), type="primary"):
+                    _do(L("案件已关闭。", "Case closed."), SC.verify_action, reg, x, True, note, me,
+                        st_)
+                if b.form_submit_button(L("不通过，退回整改", "Reject")):
+                    _do(L("已退回整改。", "Sent back."), SC.verify_action, reg, x, False, note, me,
+                        st_)
+    with st.form(f"ds_reopen_{k}"):
+        why = st.text_input(L("重新打开的理由", "Reason to reopen"))
+        if st.form_submit_button(L("重新打开", "Reopen")):
+            _do(L("已重新打开，期限重新计算。", "Reopened with a new deadline."), SC.reopen, reg, x,
+                why, me, st_)
+
+
+# ----------------------------------------------------------------- rule results
+def _rate(v) -> str:
+    return L("样本不足", "Too few") if v is None else f"{v:.0%}"
+
+
+def _results(cases: list[dict], simulated: bool) -> None:
+    if simulated:
+        st.info(L("以下使用模拟的处理记录，只用于演示。", "Simulated handling, for demonstration."))
+    m = R.metrics(cases, [*B.RULES, U.RULE])
+    t = m["total"]
+    a = st.columns(4)
+    a[0].metric(L("已处置", "Decided"), f"{t['decided']} / {t['prompts']}")
+    a[1].metric(L("误报率", "False alarms"), _rate(t["false_rate"]))
+    a[2].metric(L("确认问题率", "Confirmed"), _rate(t["confirmed_rate"]))
+    a[3].metric(L("按期处置", "On time"), f"{t['on_time']} / {t['timed']}" if t["timed"] else "—")
+    names = {**{r: L(v[0], v[1]) for r, v in B.RULES.items()},
+             U.RULE: L(U.RULE_NAME[0], U.RULE_NAME[1])}
+    st.dataframe(pd.DataFrame([{
+        L("规则", "Rule"): f"{r} {names[r]}", L("提示", "Prompts"): v["prompts"],
+        L("未处置", "Open"): v["open"], L("误报", "False alarms"): v["false_alarm"],
+        L("已解释", "Explained"): v["explained"], L("确认问题", "Confirmed"): v["confirmed"],
+        L("误报率", "False-alarm rate"): _rate(v["false_rate"]),
+        L("处置用时中位数（小时）", "Median hours to decide"):
+            "" if v["median_hours"] is None else f"{v['median_hours']:.1f}"}
+        for r, v in m["rules"].items()]), hide_index=True, width="stretch")
+    st.caption(L(f"单条规则处置满 {R.MIN_DECIDED} 件才计算比率：一两件算出的 100% 没有意义。"
+                 "误报率只说明已提示的案件，不说明漏报；漏报可参考“模型发现”。",
+                 f"A rate needs {R.MIN_DECIDED} decided cases: 100% of one or two says nothing. "
+                 f"It covers what was prompted, not what was missed (see Found by the model)."))
+    noisy = [r for r, v in m["rules"].items() if v["noisy"]]
+    if noisy:
+        st.warning(L(f"{'、'.join(noisy)} 的误报率不低于 {R.HIGH_FALSE_RATE:.0%}，建议在“阈值回测”中调整。",
+                     f"{', '.join(noisy)}: at least {R.HIGH_FALSE_RATE:.0%} false alarms. Try "
+                     f"other parameters."))
+    if t["unclassified"]:
+        st.caption(L(f"{t['unclassified']} 件在 V4.5 中复核，没有结论分类，未计入比率。",
+                     f"{t['unclassified']} reviewed in V4.5 without an outcome: not in the rates."))
+
+
+# ----------------------------------------------------------------- trying parameters
+PARAM_NAMES = {
+    "fail_count": ("DS-01 失败次数", "DS-01 failures"),
+    "night_start": ("DS-02 夜间开始（时）", "DS-02 night from (h)"),
+    "export_multiple": ("DS-03 倍数", "DS-03 multiple"),
+    "export_min_rows": ("DS-03 最少行数", "DS-03 minimum rows"),
+    "near_cap_low": ("DS-04 贴近上限比例", "DS-04 share of limit"),
+    "near_cap_count": ("DS-04 次数", "DS-04 exports"),
+    "escalation_hours": ("DS-06 提权后小时数", "DS-06 hours after"),
+    "reveal_per_day": ("DS-07 每日查看次数", "DS-07 reveals a day")}
+
+
+def _tuning(ctx: dict, events: list[dict], src: str, st_: dict, cases: list[dict],
+            known) -> None:
+    st.caption(L("先在当前日志上回测，再保存。减少误报是目的，漏掉已确认的问题是代价，两者一起看。",
+                 "Try values on the log shown above before saving. Fewer false alarms is the "
+                 "aim; losing a confirmed problem is the price: look at both."))
+    cand = _params(ctx, st_)
+    if cand is not None:
+        st.session_state["ds_candidate"] = cand
+    cand = st.session_state.get("ds_candidate")
+    if cand:
+        r = security.backtest(events, src, st_, cand, cases, known)
+        a = st.columns(4)
+        a[0].metric(L("提示数", "Prompts"), r["then"], delta=r["then"] - r["now"],
+                    delta_color="off")
+        a[1].metric(L("新增", "Gained"), len(r["gained"]))
+        a[2].metric(L("减少的误报", "False alarms lost"), r["lost_false"])
+        a[3].metric(L("漏掉的确认问题", "Confirmed lost"), r["lost_confirmed"])
+        if r["lost_confirmed"]:
+            st.error(L("这组参数会漏掉已确认的问题，不建议保存。",
+                       "These parameters would miss a confirmed problem: not recommended."))
+        diff = [(L("新增", "Gained"), f, "") for f in r["gained"]] + [
+            (L("减少", "Lost"), f, _outcome(f["outcome"]) or L("未处置", "Undecided"))
+            for f in r["lost"]]
+        if diff:
+            st.dataframe(pd.DataFrame([{
+                L("变化", "Change"): w, L("规则", "Rule"): f["rule"], L("用户", "User"): f["user"],
+                L("时间", "Time"): _when(f["at"]), L("原结论", "Outcome"): o,
+                L("说明", "Detail"): L(f["message"], f["message_en"])} for w, f, o in diff]),
+                hide_index=True, width="stretch")
+        else:
+            st.info(L("在这份日志上，提示没有变化。", "No change on this log."))
+    st.markdown(L("**单个参数的敏感性**", "**One parameter at a time**"))
+    names = {_t(v): p for p, v in PARAM_NAMES.items()}
+    par = names[st.selectbox(L("参数", "Parameter"), list(names), key="ds_sweep")]
+    cur = security.rule_params(st_)[par]
+    st.dataframe(pd.DataFrame([{
+        L("取值", "Value"): f"{x['value']:g}" + (L("（当前）", " (now)") if x["value"] == cur else ""),
+        L("提示数", "Prompts"): x["prompts"], L("新增", "Gained"): x["gained"],
+        L("减少", "Lost"): x["lost"], L("其中误报", "of which false alarms"): x["lost_false"],
+        L("其中确认问题", "of which confirmed"): x["lost_confirmed"]}
+        for x in security.sweep(events, src, st_, par, cases, known)]),
+        hide_index=True, width="stretch")
+
+
+# ----------------------------------------------------------------- the model
+def _model(ctx: dict, events: list[dict], src: str, st_: dict, flags: list[dict],
+           cases: list[dict], known) -> None:
+    st.caption(L("规则只能发现事先想到的情形。模型（Isolation Forest）把每个人每天的操作与本人平时相比，"
+                 "找出各项都没有超过阈值、但合在一起不寻常的日子。模型总会排出前几名，不代表有问题；"
+                 "由复核人决定是否建案。",
+                 "Rules find what someone thought of. The model (Isolation Forest) compares each "
+                 "person's day with their own usual day and finds days that pass every threshold "
+                 "but are unusual taken together. There is always a top of the list, right or "
+                 "wrong: a reviewer decides what becomes a case."))
+    key = (src, len(events), str(events[-1]["at"]) if events else "")
+    if st.button(L("运行模型", "Run the model"), type="primary", key="ds_model_run"):
+        with st.spinner(L("计算中…", "Working…")):
+            st.session_state["ds_model"] = (key, U.score(events, security.rule_params(st_), known))
+    have = st.session_state.get("ds_model")
+    if not have or have[0] != key:
+        return
+    r = have[1]
+    if r["unjudged"]:
+        st.caption(L("历史不足、未排名：", "Too little history, not ranked: ") + "、".join(r["unjudged"]))
+    if not r["enough"]:
+        st.info(L(f"用户日不足 {U.DEFAULTS['min_rows']} 个，模型没有意义，未运行。",
+                  f"Fewer than {U.DEFAULTS['min_rows']} user-days: the model would mean "
+                  f"nothing and was not run."))
+        return
+    top = [x for x in r["days"] if x["top"]]
+    ruled = [U.ruled(x, flags) for x in top]
+    new = [x for x, by in zip(top, ruled) if not by]
+    st.markdown(L(f"共 {len(r['days'])} 个用户日，列出前 {len(top)} 个；其中 {len(new)} 个规则没有提示。",
+                  f"{len(r['days'])} user-days, the top {len(top)} listed; the rules did not "
+                  f"prompt {len(new)} of them."))
+    st.dataframe(pd.DataFrame([{
+        "#": x["rank"], L("用户", "User"): x["user"], L("日期", "Day"): str(x["day"]),
+        L("异常分", "Score"): x["score"],
+        L("规则", "Rules"): "、".join(by) or L("🆕 规则未提示", "🆕 not prompted"),
+        L("原因", "Reasons"): L(x["reasons"], x["reasons_en"])} for x, by in zip(top, ruled)]),
+        hide_index=True, width="stretch")
+    filed = {x["flag_key"] for x in cases}
+    todo = {f"{x['user']} · {x['day']}": x for x in new
+            if U.as_flag(x, src)["flag_key"] not in filed}
+    if todo:
+        a, b = st.columns([3, 1], vertical_alignment="bottom")
+        pick = a.selectbox(L("建案", "File as a case"), list(todo), key="ds_model_pick")
+        if b.button(L("建案", "File"), key="ds_model_file") and pick in todo:
+            _do(L("已建案，见“提示与案件”。", "Filed: see Prompts & cases."), SC.file, ctx["reg"],
+                U.as_flag(todo[pick], src), ctx["username"], st_)
+
+
+# ----------------------------------------------------------------- the report
+def _report(ctx: dict, res: dict, cases: list[dict], src: str, st_: dict, day: dt.date,
+            simulated: bool) -> None:
+    a = st.columns(2)
+    start = a[0].date_input(L("开始日期", "From"), day - dt.timedelta(days=29),
+                            key=f"ds_rep_from_{src}_{simulated}")
+    end = a[1].date_input(L("结束日期", "To"), day, key=f"ds_rep_to_{src}_{simulated}")
+    if end < start:
+        st.error(L("结束日期早于开始日期。", "The end is before the start."))
+        return
+    fig = security.period_figures(cases, start, end)
+    st.dataframe(pd.DataFrame([{L("项目", "Item"): L(zh, en), L("数量", "Number"): fig[k]}
+                               for k, zh, en in security.FIGURES]), hide_index=True,
+                 height="content")
+    st.markdown(L("**摘要（可直接粘贴）**", "**Summary (Chinese, to paste)**"))
+    st.code(security.summary_text(fig, start, end, simulated), language=None, wrap_lines=True)
+    data = security.ops_report(ctx["reg"], res, cases, src, st_, start, end, simulated)
+    st.download_button(L("下载运营报告（.xlsx）", "Download the report (.xlsx)"), data,
+                       file_name=f"AuditScope_risk_report_{start}_{end}.xlsx", type="primary",
+                       on_click=ctx["audit"], args=("export", "数据安全运营报告"),
+                       kwargs={"obj": "risk_report.xlsx", "rows": security.workbook_rows(data)})
 
 
 def _file_source():
@@ -475,13 +811,13 @@ def _file_source():
     return events
 
 
-def _params(ctx: dict, st_: dict) -> None:
-    p = {**B.DEFAULTS, **(st_.get("rule_params") or {})}
-    if not ctx["can_admin"]:
-        st.json({**p, "export_cap": st_["export_cap"], "timezone": st_["timezone"]})
-        st.caption(L("管理员可修改。", "An Admin can change them."))
-        return
+def _params(ctx: dict, st_: dict) -> dict | None:
+    """The parameter form. Returns the values to try, None unless a trial was asked for."""
+    p = security.rule_params(st_)
     with st.form("ds_params"):
+        st.markdown(L("**规则参数**（示例参数，不是标准；复核人可回测，管理员可保存）",
+                      "**Rule parameters** (examples, not a standard; reviewers can try them, "
+                      "an Admin can save them)"))
         a = st.columns(3)
         cap = a[0].number_input(L("单次导出上限（行）", "Rows per export"), 100, 1_000_000,
                                 int(st_["export_cap"]), step=1000)
@@ -510,8 +846,18 @@ def _params(ctx: dict, st_: dict) -> None:
             L("DS-03：本人历史不足时与其他用户比较（演示中会把正常的大量导出者误报）",
               "DS-03: compare with colleagues when a user has too little history (flags "
               "heavy but normal exporters in the demo)"), value=bool(p["peer_fallback"]))
-        if st.form_submit_button(L("保存参数", "Save")):
+        n = st.columns(4)
+        new["near_cap_count"] = n[0].number_input("DS-04 " + L("次数", "exports"), 2, 20,
+                                                  int(p["near_cap_count"]))
+        sla = {s: int(n[i + 1].number_input(
+            L(f"处理期限·{_t(SEV[s])}（工作日）", f"Days to decide, {_t(SEV[s])}"), 1, 60,
+            int(st_["case_sla_days"][s]))) for i, s in enumerate(("High", "Medium", "Low"))}
+        go, keep = st.columns(2)
+        trial = go.form_submit_button(L("回测这些参数", "Try these values"), type="primary")
+        if keep.form_submit_button(L("保存参数", "Save"), disabled=not ctx["can_admin"]):
             me = ctx["username"]
+            if sla != st_["case_sla_days"]:
+                ctx["reg"].set_security_setting("case_sla_days", sla, me)
             if int(cap) != st_["export_cap"]:
                 ctx["reg"].set_security_setting("export_cap", int(cap), me)
             if tz != st_["timezone"]:
@@ -519,4 +865,7 @@ def _params(ctx: dict, st_: dict) -> None:
             changed = {k: v for k, v in new.items() if v != B.DEFAULTS.get(k)}
             if changed != (st_.get("rule_params") or {}):
                 ctx["reg"].set_security_setting("rule_params", changed, me)
+            st.session_state.pop("ds_candidate", None)
+            st.session_state["ds_done"] = L("参数已保存。", "Parameters saved.")
             st.rerun()
+    return new if trial else None

@@ -13,9 +13,12 @@ Reads the databases and logs and feeds the pure engines:
               engines/behaviour.py (DS-01..DS-07)
   exports     detail data (journal lines, bank transactions) for export,
               masked, refused above the per-export row limit
+  operation   (V4.6) prompts with their cases (security_cases.py), what other
+              parameters would have prompted, the report for a period
 """
 from __future__ import annotations
 
+import datetime as dt
 import io
 import json
 import os
@@ -26,9 +29,12 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 import protect
+import security_cases as SC
 from engines import behaviour as B
+from engines import risk_ops as R
 from engines import sensitive_scan as S
 from engines import tokens as T
+from engines.safe_export import text_only
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 POLICY_PATH = os.path.join(HERE, "data", "classification.json")
@@ -348,13 +354,191 @@ def run_rules(events: list[dict], source: str, settings: dict | None = None,
     return res
 
 
-def flags_frame(res: dict, reviews: dict[str, dict]) -> pd.DataFrame:
-    rows = []
-    for f in res["flags"]:
-        r = reviews.get(f["flag_key"], {})
-        rows.append({**f, "status": r.get("status") or "Open", "rationale": r.get("rationale"),
-                     "reviewed_by": r.get("reviewed_by"), "reviewed_at": r.get("reviewed_at")})
-    return pd.DataFrame(rows)
+def rule_params(settings: dict) -> dict:
+    return {**B.DEFAULTS, **(settings.get("rule_params") or {})}
+
+
+# ----------------------------------------------------------------- cases (V4.6)
+def case_views(reg, flags: list[dict], source: str, settings: dict,
+               simulated: bool = False) -> tuple[list[dict], dt.date]:
+    """
+    Prompts with their cases, and the date they are seen from. simulated (demo
+    only) adds the fictional team's handling where no real record exists, seen
+    from the end of the demo log.
+    """
+    tz = settings["timezone"]
+    recs = SC.localise(SC.records(reg, source), tz)
+    day = SC.today(tz)
+    if simulated and source == "demo":
+        import demo_security
+        have = {r["flag_key"] for r in recs}
+        recs += [r for r in demo_security.handled(flags) if r["flag_key"] not in have]
+        day = demo_security.AS_OF
+    return SC.views(flags, recs, day), day
+
+
+def backtest(events: list[dict], source: str, settings: dict, candidate: dict,
+             cases: list[dict], known_users: set[str] | None = None) -> dict:
+    """Today's parameters against candidate ones on the same events; per rule and in total."""
+    now = run_rules(events, source, settings, known_users)["flags"]
+    then = run_rules(events, source, {"rule_params": candidate}, known_users)["flags"]
+    out = R.compare(now, then, cases)
+    out["rules"] = {r: R.compare([f for f in now if f["rule"] == r],
+                                 [f for f in then if f["rule"] == r], cases) for r in B.RULES}
+    return out
+
+
+SWEEPS = {   # parameter: values to try (the one in force is added)
+    "fail_count": [3, 4, 5, 6, 8], "night_start": [19, 20, 21, 22, 23],
+    "export_multiple": [1.5, 2.0, 3.0, 5.0, 10.0, 25.0],
+    "export_min_rows": [1000, 2000, 5000, 10_000, 20_000],
+    "near_cap_low": [0.7, 0.8, 0.9, 0.95, 0.98], "near_cap_count": [2, 3, 4, 5],
+    "escalation_hours": [1, 8, 24, 72], "reveal_per_day": [2, 5, 10, 15, 20],
+}
+SWEEP_RULE = {"fail_count": "DS-01", "night_start": "DS-02", "export_multiple": "DS-03",
+              "export_min_rows": "DS-03", "near_cap_low": "DS-04", "near_cap_count": "DS-04",
+              "escalation_hours": "DS-06", "reveal_per_day": "DS-07"}
+
+
+def sweep(events: list[dict], source: str, settings: dict, param: str, cases: list[dict],
+          known_users: set[str] | None = None) -> list[dict]:
+    """The parameter's rule alone, for a range of values."""
+    cur = rule_params(settings)
+    rule = SWEEP_RULE[param]
+
+    def run(v):
+        res = run_rules(events, source, {"rule_params": {**cur, param: v}}, known_users)
+        return [f for f in res["flags"] if f["rule"] == rule]
+
+    values = sorted({*SWEEPS[param], cur[param]})
+    return R.sweep(run, run(cur[param]), cases, values)
+
+
+# ----------------------------------------------------------------- the report (V4.6)
+def _on(x, start: dt.date, end: dt.date) -> bool:
+    return x is not None and start <= x.date() <= end
+
+
+def period_figures(cases: list[dict], start: dt.date, end: dt.date) -> dict:
+    """The position at the end of the period, rebuilt from the times of each step."""
+    filed = [x for x in cases if x["filed"] and x.get("opened_at")]
+    known = [x for x in filed if x["opened_at"].date() <= end]
+    open_ = [x for x in known if not x.get("reviewed_at") or x["reviewed_at"].date() > end]
+    acts = [x for x in known if x.get("action") and x.get("reviewed_at")
+            and x["reviewed_at"].date() <= end]
+    todo = [x for x in acts if not x.get("action_done_at") or x["action_done_at"].date() > end]
+    decided = [x for x in filed if _on(x.get("reviewed_at"), start, end)]
+    return {"opened": sum(_on(x["opened_at"], start, end) for x in filed),
+            "decided": len(decided),
+            **{o: sum(x.get("outcome") == o for x in decided) for o in R.OUTCOMES},
+            "open": len(open_), "overdue": sum(bool(x.get("due") and x["due"] < end)
+                                               for x in open_),
+            "actions_open": len(todo),
+            "actions_overdue": sum(x["action_due"] < end for x in todo),
+            "actions_closed": sum(_on(x.get("verified_at"), start, end) for x in filed),
+            "unfiled": sum(not x["filed"] for x in cases)}
+
+
+FIGURES = [("opened", "本期新建案件", "Cases opened"), ("decided", "本期处置", "Decided"),
+           ("false_alarm", "其中：误报", "of which false alarms"),
+           ("explained", "其中：异常但已解释", "of which explained"),
+           ("confirmed", "其中：确认问题", "of which confirmed"),
+           ("open", "期末未处置", "Undecided at the end"),
+           ("overdue", "其中：已超期", "of which overdue"),
+           ("actions_open", "期末整改未完成", "Actions not done at the end"),
+           ("actions_overdue", "其中：已超期", "of which overdue"),
+           ("actions_closed", "本期验证关闭", "Closed after a check"),
+           ("unfiled", "尚未建案的提示", "Prompts not filed as cases")]
+
+
+def summary_text(fig: dict, start: dt.date, end: dt.date, simulated: bool = False) -> str:
+    """Three sentences for a message or a meeting."""
+    return (("【模拟数据】" if simulated else "")
+            + f"{start} 至 {end}：新建案件 {fig['opened']} 件，处置 {fig['decided']} 件（误报 "
+            f"{fig['false_alarm']}，异常但已解释 {fig['explained']}，确认问题 {fig['confirmed']}）。"
+            f"期末未处置 {fig['open']} 件，其中超期 {fig['overdue']} 件；整改未完成 "
+            f"{fig['actions_open']} 项，其中超期 {fig['actions_overdue']} 项。"
+            + (f"另有 {fig['unfiled']} 条提示尚未建案。" if fig["unfiled"] else ""))
+
+
+def _pct(v) -> str:
+    return "样本不足" if v is None else f"{v:.0%}"
+
+
+def ops_report(reg, res: dict, cases: list[dict], source: str, settings: dict, start: dt.date,
+               end: dt.date, simulated: bool = False) -> bytes:
+    """Workbook: figures, cases, how each rule does, remediation, parameters, the log check."""
+    if end < start:
+        raise ValueError("结束日期早于开始日期")
+    fig = period_figures(cases, start, end)
+    m = R.metrics(cases, list(B.RULES) + ["DS-ML"])
+    chain = reg.verify_log()
+
+    def when(x):
+        return f"{x:%Y-%m-%d %H:%M}" if x else ""
+
+    def out(o):
+        return R.OUTCOMES[o][0] if o else ""
+
+    head = [("报告期间", f"{start} 至 {end}"),
+            ("日志来源", {"live": "本工作区操作日志", "demo": "演示日志（模拟数据）",
+                      "file": "导入的日志文件"}[source]),
+            ("处理记录", "模拟（虚构团队的处理）" if simulated else "本工作区登记")]
+    head += [(zh, fig[k]) for k, zh, _ in FIGURES]
+    head += [("操作日志校验", "完整" if chain["ok"] else f"{len(chain['problems'])} 处问题"),
+             ("最新一条日志的签名", chain["head"] or "")]
+    head += [("说明", "概览为期末时点的数字；案件清单、规则效果和整改跟踪为导出时的状态。提示不是结论。误报率只在已处置满 "
+              f"{R.MIN_DECIDED} 件时计算；期限按周一至周五计，未考虑法定节假日。")]
+    listed = [x for x in cases if not x.get("opened_at") or x["opened_at"].date() <= end]
+    case_rows = [{
+        "规则": x["rule"], "规则名称": x["rule_name"], "风险": x["severity"], "用户": x["user"],
+        "发生时间": when(x["at"]), "说明": x["message"], "状态": x["status"],
+        "负责人": x["owner"] or "", "建案时间": when(x["opened_at"]),
+        "处理期限": str(x["due"] or ""), "超期": "是" if x["overdue"] else "",
+        "处置结论": out(x["outcome"]), "处置理由": x["rationale"] or "",
+        "处置人": x["reviewed_by"] or "", "处置时间": when(x["reviewed_at"]),
+        "处置后又有新活动": "是" if x["grown"] else ""} for x in listed]
+    rule_rows = [{
+        "规则": r, "名称": B.RULES[r][0] if r in B.RULES else "异常用户日（模型）",
+        "提示": v["prompts"], "未处置": v["open"], "误报": v["false_alarm"],
+        "异常但已解释": v["explained"], "确认问题": v["confirmed"],
+        "误报率": _pct(v["false_rate"]), "确认率": _pct(v["confirmed_rate"]),
+        "处置用时中位数（自然小时）": None if v["median_hours"] is None else round(v["median_hours"], 1),
+        "按期处置": f"{v['on_time']}/{v['timed']}" if v["timed"] else ""}
+        for r, v in [*m["rules"].items(), ("合计", m["total"])]]
+    rule_rows[-1]["名称"] = ""
+    act_rows = [{
+        "规则": x["rule"], "用户": x["user"], "问题": x["rationale"], "整改措施": x["action"],
+        "整改负责人": x["action_owner"], "整改期限": str(x["action_due"] or ""),
+        "超期": "是" if x["action_overdue"] else "", "完成情况": x["action_note"] or "",
+        "完成人": x["action_done_by"] or "", "完成时间": when(x["action_done_at"]),
+        "验证人": x["verified_by"] or "", "验证时间": when(x["verified_at"]),
+        "验证情况": x["verify_note"] or ""} for x in listed if x.get("action")]
+    p = rule_params(settings)
+    par_rows = [{"参数": k, "当前值": str(v), "默认值": str(B.DEFAULTS[k]),
+                 "已调整": "是" if v != B.DEFAULTS[k] else ""} for k, v in p.items()]
+    tz = settings["timezone"]
+    chg = [{"时间": when(t), "用户": r["username"], "变更": r["detail"]}
+           for r in reg.access_log(limit=None) if r["event"] == "security setting changed"
+           for t in [SC.to_local(dt.datetime.fromisoformat(r["at"]), tz)] if _on(t, start, end)]
+    cov = [{"规则": x["rule"], "名称": x["rule_name"], "已运行": "是" if x["ran"] else "数据不足",
+            "依据": x["basis"]} for x in res["coverage"]] if res else []
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as w:
+        for name, rows, cols in (
+                ("概览", head, ["项目", "内容"]), ("案件清单", case_rows, None),
+                ("规则效果", rule_rows, None), ("整改跟踪", act_rows, None),
+                ("规则覆盖", cov, None), ("参数", par_rows, None), ("参数变更", chg, None)):
+            df = pd.DataFrame(rows, columns=cols) if rows else pd.DataFrame({"说明": ["本期没有记录"]})
+            df.to_excel(w, sheet_name=name, index=False)
+            ws = w.sheets[name]
+            ws.freeze_panes = "A2"
+            for col in ws.columns:
+                width = max(sum(2 if ord(ch) > 255 else 1 for ch in str(c.value or ""))
+                            for c in col)
+                ws.column_dimensions[col[0].column_letter].width = min(max(width + 2, 8), 60)
+        text_only(w.book)
+    return buf.getvalue()
 
 
 # ----------------------------------------------------------------- controlled exports
@@ -410,6 +594,7 @@ def detail_export(df: pd.DataFrame, cap: int, sheet: str = "明细") -> bytes:
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as w:
         df.to_excel(w, sheet_name=sheet[:31], index=False)
+        text_only(w.book)
     return buf.getvalue()
 
 
@@ -424,8 +609,8 @@ def workbook_rows(content: bytes) -> int:
 
 
 # ----------------------------------------------------------------- dashboard
-def open_items(c, reg, settings: dict | None = None) -> list[dict]:
-    """For reviewers: unprotected values, unexplained personal data, open prompts, a broken log."""
+def open_items(c, reg, settings: dict | None = None, me: str | None = None) -> list[dict]:
+    """For reviewers: unprotected values, a broken log, prompts and actions still to deal with."""
     items = []
 
     def item(priority, text, en):
@@ -444,11 +629,22 @@ def open_items(c, reg, settings: dict | None = None) -> list[dict]:
     st_ = settings or reg.security_settings()
     res = run_rules(live_events(reg.access_log(limit=None), st_["timezone"]), "live", st_,
                     {u["username"] for u in reg.list_users()})
-    rv = reg.security_reviews()
-    open_ = [f for f in res["flags"] if (rv.get(f["flag_key"]) or {}).get("status", "Open")
-             in ("Open", "Under review")]
-    if open_:
-        hi = sum(f["severity"] == "High" for f in open_)
-        item("High" if hi else "Medium", f"{len(open_)} 条行为风险提示待复核（高 {hi} 条）",
-             f"Behaviour prompts to review: {len(open_)} ({hi} high)")
+    cases, _ = case_views(reg, res["flags"], "live", st_)
+    todo = [x for x in cases if x["status"] in R.ACTIVE or x["grown"]]
+    if todo:
+        hi = sum(x["severity"] == "High" for x in todo)
+        late = sum(x["overdue"] for x in todo)
+        mine = sum(bool(me) and x["owner"] == me for x in todo)
+        item("High" if hi or late else "Medium",
+             f"{len(todo)} 条行为风险提示待处理（高 {hi} 条，超期 {late} 条"
+             + (f"，分派给你 {mine} 条" if mine else "") + "）",
+             f"Behaviour prompts to deal with: {len(todo)} ({hi} high, {late} overdue"
+             + (f", {mine} assigned to you" if mine else "") + ")")
+    acts = [x for x in cases if x["status"] == "Escalated"]
+    if acts:
+        late = sum(x["action_overdue"] for x in acts)
+        check = sum(bool(x["action_done_at"]) for x in acts)
+        item("High" if late else "Medium",
+             f"{len(acts)} 项数据安全整改未关闭（超期 {late} 项，待验证 {check} 项）",
+             f"Data security actions not closed: {len(acts)} ({late} overdue, {check} to check)")
     return items

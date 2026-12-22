@@ -48,8 +48,12 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
   AES-256-GCM vault, reveal with a recorded reason, an HMAC-chained access
   log, masked and capped exports, and 7 behaviour rules (e.g. night exports,
   unusual volume, exports just under the limit) with independent review.
+- Turned those alerts into a risk operation: cases with owner, deadline and
+  verified remediation, false-alarm rates per rule, threshold back-testing that
+  shows confirmed problems a change would miss, an Isolation Forest for
+  user-days no rule catches, and a periodic report.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 410 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 426 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -59,7 +63,7 @@ Shorter (2 lines) version:
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
   feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
-  Excel export and OneDrive team sharing (410 tests).
+  Excel export and OneDrive team sharing (426 tests).
 - Added data security controls: sensitive-data classification, tokenisation and AES-256-GCM
   encryption, a tamper-evident access log and 7 rules for risky user behaviour.
 ```
@@ -297,10 +301,33 @@ the auditor rather than force individual items.
   data unless it is set on each computer; whole databases are not encrypted;
   the levels and thresholds are examples, not legal advice.
 
-### 14. What I'd do next
+### 14. Running the alerts as an operation (V4.6)
+- **An alert nobody closes is noise:** each becomes a case with an owner, a
+  deadline, one of three outcomes and, for a real problem, an action that
+  someone else checks before it closes.
+- **Why "explained" is not "false alarm":** an authorised night export was worth
+  asking about. Counting it as false would push the threshold up and lose the
+  next real one.
+- **Tuning is a trade-off:** a trial shows false alarms removed next to
+  confirmed problems missed. On the demo, one change removes a false alarm at no
+  cost; another loses a confirmed case. Fewer alerts alone proves nothing.
+- **What the rules miss:** eight small exports on a Saturday stay under every
+  threshold. The model compares the day with the person's own usual day and
+  ranks it first of 246.
+- **The honest version of that result:** I planted that day. Of the model's top
+  7, 4 were already caught by rules and 2 are ordinary days, so it suggests and
+  a person decides.
+- **A feature I removed:** counting role changes put the administrator's normal
+  work at the top, because it is rare for everyone.
+- **Two holes I found in my own controls:** a table's built-in download button
+  skipped the export log, and a user name typed as `=...` would have become a
+  formula in the exported log. Also, a cleared alert used to hide what the same
+  account did afterwards.
+
+### 15. What I'd do next
 FastAPI + PostgreSQL backend with SSO; the key in a key-management service and
-the latest log signature kept outside the workspace; owners and deadlines for
-behaviour prompts; thresholds tuned on real logs; a supervised model once
+the latest log signature kept outside the workspace; reminders by chat or
+e-mail for overdue cases; thresholds tuned on real logs; a supervised model once
 reviewer decisions (cleared vs escalated) give enough labels.
 
 ---
@@ -314,7 +341,7 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 410 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
+| How did you test it? | 426 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
 | Can two people edit the same engagement? | Not at once: the first checks it out, others get a read-only copy; a save that would overwrite someone's work is refused and kept as a conflict copy |
 | Isn't ML a black box for audit? | Each flag lists its top factors in plain words, features are ones an auditor already uses, the model is seeded and reproducible, and a human clears or escalates every flag |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |
@@ -322,4 +349,5 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | Can an administrator change the log? | They can change the file, but without the key they cannot re-sign it, so the check shows where. Someone holding the key could re-sign it, and deleting the newest rows needs an outside copy of the latest signature to detect |
 | Why rules and not ML for user behaviour? | Few users, no labels, and a reviewer has to be able to explain the prompt. Each rule also says when it lacks the data to run; reviewed prompts could become labels later |
 | How do you set the thresholds? | They are examples an Admin can change, and each change is logged. On real data I would start from the distribution per person and role, then adjust on the reviewers' cleared vs escalated results |
+| How do you know a rule is any good? | Outcomes per rule: false alarms, explained, confirmed. No rate under 5 decided cases. That measures what was prompted; for what was missed I look at the model's list and at incidents found another way |
 | Does a prompt mean someone did wrong? | No. It is a reason to ask; someone other than the subject reviews it and writes why it was cleared or escalated |

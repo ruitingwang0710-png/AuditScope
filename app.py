@@ -58,7 +58,7 @@ TPL = os.path.join(HERE, "data", "templates")
 
 st.set_page_config(page_title="AuditScope", page_icon=":material/fact_check:",
                    layout="wide")
-APP_VERSION = "4.5"
+APP_VERSION = "4.6"
 
 # ============================================================ Language + display labels
 LANGS = {"zh": "中文", "en": "English"}
@@ -460,6 +460,10 @@ if not st.session_state.get("user"):
     st.stop()
 
 USER = st.session_state["user"]
+# V4.6: every table has a built-in "Download as CSV" that would pass the row limit and the
+# access log; Streamlit has no setting for it, so it is hidden (exports go through module 13)
+st.html('<style>[data-testid="stElementToolbar"] button[aria-label="Download as CSV"]'
+        '{display:none}</style>')
 ME = USER["display_name"]
 CAN_REVIEW = can(USER["role"], "review")
 CAN_ADMIN = can(USER["role"], "admin")
@@ -764,7 +768,7 @@ if page == "0":
         order = {"High": 0, "Medium": 1, "Low": 2}
         if CAN_REVIEW:                                   # V4.5: data security
             c = con()
-            dash["open_items"] = dash["open_items"] + security.open_items(c, REG)
+            dash["open_items"] = dash["open_items"] + security.open_items(c, REG, me=USER["username"])
             c.close()
         items = sorted((p1["open_items"] if p1 else []) + dash["open_items"],
                        key=lambda i: order.get(i["priority"], 3))

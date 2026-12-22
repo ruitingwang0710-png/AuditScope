@@ -200,6 +200,23 @@ following the approach of GB/T 43697-2024, not legal advice.
 | 10 | Dashboard open items for reviewers: plaintext left, a broken log, open prompts | 0 | done |
 | 11 | Demo: a simulated 60-day log of 8 fictional users (2,639 events) with 9 planted cases, exactly 9 prompts | 15 | done |
 
+### V4.6 - risk operations (done)
+The prompts of V4.5 run as an operation: who deals with what by when, what
+came of it, whether the rules are any good, and what they miss.
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | Cases: owner, deadline in working days by severity, outcome (false alarm / explained / confirmed), action with owner and date, check by someone else, reopen; overdue marks; the subject can do none of the steps | 15 | done |
+| 2 | Case history from the signed access log; snapshot of the prompt kept when parameters change; new activity after a decision brings the case back | 15 | done |
+| 3 | Rule results: outcomes, false-alarm and confirmed rate (from 5 decided cases), median time to decide, on time | 15 | done |
+| 4 | Trying parameters on the log before saving: prompts gained and lost, false alarms removed, confirmed problems missed; one parameter over a range | 15 | done |
+| 5 | Unusual user-days (Isolation Forest against the person's own usual day) with reasons; filed as a case by a reviewer | 15 | done |
+| 6 | Report for a period (Excel, 7 sheets) and a paragraph to paste; position at the end rebuilt from the times of the steps | 15 | done |
+| 7 | Dashboard: cases to deal with, overdue, assigned to you; actions not closed | 0 | done |
+| 8 | Text stays text in every exported workbook and CSV (formula injection); the unlogged table download of Streamlit hidden | all | done |
+| 9 | V4.5 registries extended on opening, their reviews kept | - | done |
+| 10 | Demo: a day under every threshold (2,673 events in total) and simulated handling of the 9 prompts, never stored | 15 | done |
+
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at
 acquisition and goodwill, dividends and investment income, opening retained

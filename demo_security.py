@@ -152,6 +152,17 @@ def _planted(rng) -> list[dict]:
     for k in range(14):
         ev.append(_ev(d(2026, 11, 26, 10, 0) + dt.timedelta(minutes=6 * k), "chenjing",
                       "查看完整号码", _token(rng), 1, note="编制银行询证函"))
+    # under every threshold (V4.6): a Saturday, 8 small exports (4,400 rows, limit of DS-03
+    # 5,000) and a walk through every page; no rule prompts, the model is meant to notice
+    sat = d(2026, 11, 21, 13, 10)
+    ev.append(_ev(sat, "liqiang", "登录成功", eng=""))
+    for k in range(24):
+        ev.append(_ev(sat + dt.timedelta(minutes=5 * k + 2), "liqiang", "查看模块",
+                      PAGES[k % len(PAGES)]))
+    for k in range(8):
+        ev.append(_ev(sat + dt.timedelta(minutes=15 * k + 4), "liqiang", "导出",
+                      FILES[k % len(FILES)], 1, 550, CAP))
+    ev.append(_ev(sat + dt.timedelta(minutes=125), "liqiang", "退出", eng=""))
     return ev
 
 
@@ -166,3 +177,75 @@ def csv_bytes() -> bytes:
 
 
 KNOWN_USERS = set(USERS)
+
+# ----------------------------------------------------------------- simulated handling (V4.6)
+# How a fictional team dealt with the nine prompts, so the rule metrics and the report have
+# something to show. Never written to the registry; local times; seen from AS_OF.
+AS_OF = dt.date(2026, 11, 30)
+_D = dt.datetime
+HANDLING = {   # (rule, user): opened, due, owner, decided (when, by, outcome, why), action
+    ("DS-01", "admin"): (_D(2026, 11, 4, 9, 30), dt.date(2026, 11, 9), "liuyang",
+                         (_D(2026, 11, 5, 11, 0), "liuyang", "explained",
+                          "监控脚本仍使用旧账号名，已通知更新配置"), None),
+    ("DS-01", "chenjing"): (_D(2026, 11, 9, 9, 30), dt.date(2026, 11, 10), "liuyang",
+                            (_D(2026, 11, 9, 15, 0), "liuyang", "explained",
+                             "当面与本人核实：忘记新密码，随后自行登录成功"), None),
+    ("DS-02", "liqiang"): (_D(2026, 11, 13, 9, 30), dt.date(2026, 11, 16), "chenjing",
+                           (_D(2026, 11, 13, 16, 0), "chenjing", "explained",
+                            "加班编制银行询证函，项目经理已确认"), None),
+    ("DS-03", "wangfang"): (_D(2026, 11, 23, 9, 30), dt.date(2026, 11, 24), "liuyang",
+                            (_D(2026, 11, 25, 10, 0), "liuyang", "confirmed",
+                             "离开项目前导出全年序时账留存，未经批准"),
+                            ("删除本地副本并书面确认；离组人员当日收回导出权限", "wujun",
+                             dt.date(2026, 12, 4), (_D(2026, 11, 26, 15, 0), "wujun",
+                                                    "已现场确认删除，权限已收回"),
+                             (_D(2026, 11, 27, 10, 0), "liuyang", "已检查权限清单及确认书"))),
+    ("DS-04", "zhaolei"): (_D(2026, 11, 20, 9, 30), dt.date(2026, 11, 25), "liuyang",
+                           (_D(2026, 11, 24, 14, 0), "liuyang", "confirmed",
+                            "承认分四次导出以避开单次上限，未申请"),
+                           ("超过上限的导出改为事先申请；向全组说明上限的目的", "liuyang",
+                            dt.date(2026, 11, 27), None, None)),
+    ("DS-05", "sunhao"): (_D(2026, 11, 16, 9, 30), dt.date(2026, 11, 17), "chenjing",
+                          (_D(2026, 11, 16, 11, 0), "chenjing", "confirmed",
+                           "停用账号时未结束已登录的会话，离职后仍可操作"),
+                          ("停用账号时同时结束会话；每周用离职名单核对账号", "wujun",
+                           dt.date(2026, 11, 27), (_D(2026, 11, 20, 17, 0), "wujun",
+                                                   "停用流程已增加结束会话步骤"),
+                           (_D(2026, 11, 23, 11, 0), "chenjing", "抽查 2 个停用账号，会话均已结束"))),
+    ("DS-05", "liuyang"): (_D(2026, 11, 19, 9, 30), dt.date(2026, 11, 24), "wujun",
+                           (_D(2026, 11, 20, 10, 0), "wujun", "false_alarm",
+                            "归档后按规定查阅底稿，只查看未修改"), None),
+    ("DS-06", "zhangmin"): (_D(2026, 11, 25, 9, 30), dt.date(2026, 11, 26), "chenjing", None, None),
+    ("DS-07", "chenjing"): (_D(2026, 11, 27, 9, 30), dt.date(2026, 12, 2), "wujun",
+                            (_D(2026, 11, 27, 17, 0), "wujun", "false_alarm",
+                             "集中编制 14 份银行询证函，已有审批"), None),
+}
+
+
+def handled(flags: list[dict]) -> list[dict]:
+    """HANDLING as case records (the shape of security_cases.records, but local times)."""
+    out = []
+    for f in flags:
+        h = HANDLING.get((f["rule"], f["user"]))
+        if not h:
+            continue
+        opened, due, owner, decided, action = h
+        r = {**{k: f[k] for k in ("flag_key", "rule", "user", "severity", "message",
+                                  "message_en", "at", "until", "events")},
+             "opened_at": opened, "due": due, "owner": owner, "assigned_by": "wujun",
+             "status": "Under review"}
+        if decided:
+            when, by, outcome, why = decided
+            r |= {"reviewed_at": when, "reviewed_by": by, "outcome": outcome, "rationale": why,
+                  "decided_events": f["events"],
+                  "status": "Escalated" if outcome == "confirmed" else "Cleared"}
+        if action:
+            what, who, by_when, done, checked = action
+            r |= {"action": what, "action_owner": who, "action_due": by_when}
+            if done:
+                r |= {"action_done_at": done[0], "action_done_by": done[1], "action_note": done[2]}
+            if checked:
+                r |= {"verified_at": checked[0], "verified_by": checked[1],
+                      "verify_note": checked[2], "status": "Closed"}
+        out.append(r)
+    return out

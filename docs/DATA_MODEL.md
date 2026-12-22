@@ -729,20 +729,31 @@ reveals, settings changes and prompt reviews, with:
 | rows / cap | INTEGER | rows exported and the per-export limit in force |
 | prev_hash / hash | TEXT | HMAC-SHA256 (key derived from the master key) of the previous row's hash and this row's at, username, event, detail, eng_key, object, rows, cap; rows from before V4.5 have none |
 
-### security_reviews (V4.5)
+### security_reviews (V4.5; cases from V4.6)
+
+One row per case. Columns after `reviewed_at` were added in V4.6; a V4.5
+review keeps its status and has no outcome.
 
 | Field | Type | Notes |
 |---|---|---|
-| flag_key | TEXT PK | source \| rule \| user \| start (`live`, `demo` or `file`) |
-| subject / rule | TEXT | who the prompt is about; DS-01..DS-07 |
-| status | TEXT | Open / Under review / Cleared / Escalated (a reason to clear or escalate) |
-| rationale / reviewed_by / reviewed_at | TEXT | the reviewer is never the subject |
+| flag_key | TEXT PK | source \| rule \| user \| start (`live`, `demo` or `file`); also the `object` of the case's rows in access_log |
+| subject / rule | TEXT | who the prompt is about; DS-01..DS-07, or DS-ML for a user-day the model found |
+| status | TEXT | Open / Under review / Cleared / Escalated (action not yet checked) / Closed |
+| rationale / reviewed_by / reviewed_at | TEXT | the decision; never by the subject |
+| severity, message, message_en, at, until, events | TEXT / INTEGER | snapshot of the prompt (`at`, `until` local time) |
+| opened_at, owner, assigned_by, due | TEXT | `due` is a local date |
+| outcome | TEXT | false_alarm / explained / confirmed |
+| decided_events | INTEGER | events when decided; more later means new activity |
+| action, action_owner, action_due | TEXT | for a confirmed problem |
+| action_note, action_done_by, action_done_at | TEXT | what was done |
+| verified_by, verified_at, verify_note | TEXT | the check; never by who did the action |
 
 ### security_settings (V4.5)
 
 `export_cap` (rows per export, default 10,000), `timezone` (default
 Asia/Shanghai, for the night window), `rule_params` (changes to the DS
-defaults); changes are logged.
+defaults), `case_sla_days` (V4.6: working days to decide, High 1 / Medium 3 /
+Low 5); changes are logged.
 
 ## Team folder layout (V3.11)
 

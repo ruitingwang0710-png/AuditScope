@@ -607,6 +607,40 @@ Choices made without asking:
 | Example levels in a JSON file | levels and their basis are the team's call, following GB/T 43697-2024; the code only applies them |
 | No whole-file database encryption (SQLCipher) | a native dependency for a prototype; the sensitive columns and files are encrypted instead, and the limit is stated |
 
+## 5g. Architecture (V4.6 - risk operations)
+
+```
+UI          pages_security.py  behaviour tab in five parts: cases, rule
+                               results, trying parameters, model, report
+Service     security_cases.py  one function per step (file, assign, decide,
+                               complete, verify, reopen), sync, views, history
+            security.py        case_views, backtest, sweep, period figures,
+                               report, dashboard items
+            registry.py        case columns, write() = one transaction with
+                               its log row
+Engines     risk_ops           matching prompts, status, results, comparing
+                               parameter sets (no database, no clock)
+            user_days          features per user-day, Isolation Forest
+            safe_export        text stays text in xlsx / csv
+Demo        demo_security.py   HANDLING: a fictional team's decisions
+```
+
+| Choice | Reason |
+|---|---|
+| Extend `security_reviews` rather than add a table | a prompt has one record; two would disagree |
+| State check, change and log row in one write transaction | two reviewers cannot both decide; no step without its log row |
+| Case history read from the access log | the log is signed, a history table would not be |
+| Prompts matched by key, else rule + user + overlapping times | a changed threshold moves where a burst starts; without this it would count as one lost and one gained |
+| Events counted at the decision | a cleared prompt would otherwise hide the same account's later activity |
+| Three outcomes, "explained" apart from "false alarm" | an authorised night export is a good prompt; counting it as false would push the thresholds the wrong way |
+| No rate under 5 decided cases | 100% of one case says nothing |
+| Lost confirmed problems shown beside removed false alarms | fewer prompts alone is not an improvement |
+| Model on deviations from the person's own median, more than usual only | comparing with colleagues produced DS-03's false alarms; a quiet day is no risk |
+| Role and account changes left out of the model | they are rare for everyone, so an Admin's ordinary work topped the list; DS-06 covers them |
+| Model days filed by hand | there is always a top 3%, whether or not anything is wrong |
+| Simulated handling only in memory, marked | invented decisions must not reach a real register |
+| Deadlines Monday to Friday | public holidays need a calendar that changes every year; stated instead |
+
 ## 6. V1 MVP implementation boundary
 
 **In:** Modules 1-7 + Module 9 lite dashboard; exact-match hash; SQLite

@@ -25,6 +25,7 @@ import db
 import intake
 from engines import analytics, cross_checks, fs_mapping, group_scoping, group_structure
 from engines import journal_checks, pbc, risk, tb_checks
+from engines.safe_export import text_only
 from ingest import reader
 from ingest.amounts import UNIT_FACTORS, AmountError, norm_text, parse_amount
 
@@ -1110,6 +1111,7 @@ def pbc_excel(c, eid: int, bilingual: bool = False) -> bytes:
             cell.alignment = Alignment(wrap_text=True, vertical="top")
     ws.freeze_panes = "A4"
     buf = io.BytesIO()
+    text_only(wb)
     wb.save(buf)
     return buf.getvalue()
 

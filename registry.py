@@ -10,7 +10,8 @@ engagement databases:
   access_log   sign-ins, failed sign-ins and administrative changes; from V4.5
                also module views, exports and full-number reveals, each row
                chained to the one before by an HMAC (verify_log finds edits)
-  security_reviews  reviews of the behaviour prompts DS-01..DS-07 (V4.5)
+  security_reviews  the cases behind the behaviour prompts (V4.5; from V4.6 with
+               owner, deadline, outcome and remediation - security_cases.py)
 
 Roles (cumulative):
   Preparer  import data, run materiality / scoping / red flags / sampling,
@@ -76,13 +77,25 @@ CREATE TABLE IF NOT EXISTS security_reviews (
 LOG_COLUMNS = [("eng_key", "INTEGER"), ("object", "TEXT"), ("rows", "INTEGER"),
                ("cap", "INTEGER"), ("prev_hash", "TEXT"), ("hash", "TEXT")]
 LOG_FIELDS = ["at", "username", "event", "detail", "eng_key", "object", "rows", "cap"]
-SECURITY_STATUSES = ["Open", "Under review", "Cleared", "Escalated"]
-SECURITY_DEFAULTS = {"export_cap": 10_000, "timezone": "Asia/Shanghai", "rule_params": {}}
+# V4.6: a review becomes a case (the snapshot of the prompt, owner, deadline, outcome, remediation)
+CASE_COLUMNS = [
+    ("severity", "TEXT"), ("message", "TEXT"), ("message_en", "TEXT"), ("at", "TEXT"),
+    ("until", "TEXT"), ("events", "INTEGER"), ("opened_at", "TEXT"), ("owner", "TEXT"),
+    ("assigned_by", "TEXT"), ("due", "TEXT"), ("outcome", "TEXT"), ("decided_events", "INTEGER"),
+    ("action", "TEXT"), ("action_owner", "TEXT"), ("action_due", "TEXT"),
+    ("action_note", "TEXT"), ("action_done_by", "TEXT"), ("action_done_at", "TEXT"),
+    ("verified_by", "TEXT"), ("verified_at", "TEXT"), ("verify_note", "TEXT")]
+SECURITY_DEFAULTS = {"export_cap": 10_000, "timezone": "Asia/Shanghai", "rule_params": {},
+                     "case_sla_days": {"High": 1, "Medium": 3, "Low": 5}}
 
 
-def _log_columns_missing(c) -> list[tuple[str, str]]:
-    have = {r[1] for r in c.execute("PRAGMA table_info(access_log)")}
-    return [x for x in LOG_COLUMNS if x[0] not in have]
+def _missing(c) -> list[tuple[str, str, str]]:
+    """(table, column, type) still to be added to a registry from an earlier version."""
+    out = []
+    for table, cols in (("access_log", LOG_COLUMNS), ("security_reviews", CASE_COLUMNS)):
+        have = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+        out += [(table, n, t) for n, t in cols if n not in have]
+    return out
 
 
 def _chain_hash(prev: str, row: dict) -> str:
@@ -126,13 +139,13 @@ class Registry:
         if not self.team:
             with self._con() as c:
                 c.executescript(SCHEMA)
-                for name, ctype in _log_columns_missing(c):
-                    c.execute(f"ALTER TABLE access_log ADD COLUMN {name} {ctype}")
+                for table, name, ctype in _missing(c):
+                    c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ctype}")
         elif not self._has_schema():           # don't rewrite a shared file needlessly
             with self._con(write=True) as c:
                 c.executescript(SCHEMA)
-                for name, ctype in _log_columns_missing(c):
-                    c.execute(f"ALTER TABLE access_log ADD COLUMN {name} {ctype}")
+                for table, name, ctype in _missing(c):
+                    c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ctype}")
 
     def _has_schema(self) -> bool:
         if not os.path.exists(self.path):
@@ -144,7 +157,7 @@ class Registry:
                 "security_settings"} <= have:
             return False
         with self._con() as c:
-            return not _log_columns_missing(c)
+            return not _missing(c)
 
     @contextmanager
     def _con(self, write: bool = False):
@@ -175,18 +188,32 @@ class Registry:
                 if os.path.exists(tmp):
                     os.remove(tmp)
 
-    def log(self, username: str | None, event: str, detail: str = "", **kw) -> None:
-        """kw: eng_key, obj, rows, cap (V4.5)."""
+    @contextmanager
+    def write(self):
+        """One write transaction: read, change and log as a single step."""
         with self._con(write=True) as c:
             if not self.team:
-                c.execute("BEGIN IMMEDIATE")       # read the last hash and append as one step
+                c.execute("BEGIN IMMEDIATE")
+            yield c
+
+    def log(self, username: str | None, event: str, detail: str = "", **kw) -> None:
+        """kw: eng_key, obj, rows, cap (V4.5)."""
+        with self.write() as c:
             append_log(c, username, event, detail, **kw)
 
-    def access_log(self, limit: int | None = 200) -> list[dict]:
+    def access_log(self, limit: int | None = 200, obj: str | None = None) -> list[dict]:
         cols = ["log_id", "at", "username", "event", "detail", "eng_key", "object", "rows", "cap"]
-        q = f"SELECT {', '.join(cols)} FROM access_log ORDER BY log_id DESC"
+        q = f"SELECT {', '.join(cols)} FROM access_log"
+        args: list = []
+        if obj is not None:
+            q += " WHERE object=?"
+            args.append(obj)
+        q += " ORDER BY log_id DESC"
+        if limit:
+            q += " LIMIT ?"
+            args.append(limit)
         with self._con() as c:
-            rows = (c.execute(q + " LIMIT ?", (limit,)) if limit else c.execute(q)).fetchall()
+            rows = c.execute(q, args).fetchall()
         return [dict(zip(cols, r)) for r in rows]
 
     def verify_log(self) -> dict:
@@ -235,6 +262,10 @@ class Registry:
             raise ValueError(f"Unknown setting {key}")
         if key == "export_cap" and (not isinstance(value, int) or value < 100):
             raise ValueError("单次导出上限至少 100 行")
+        if key == "case_sla_days" and not (isinstance(value, dict) and set(value) == {
+                "High", "Medium", "Low"} and all(isinstance(v, int) and 1 <= v <= 60
+                                                 for v in value.values())):
+            raise ValueError("处理期限须为 1 – 60 个工作日")
         old = self.security_settings().get(key)
         with self._con(write=True) as c:
             if not self.team:
@@ -242,35 +273,6 @@ class Registry:
             c.execute("INSERT OR REPLACE INTO security_settings (k, v) VALUES (?,?)",
                       (key, json.dumps(value, ensure_ascii=False)))
             append_log(c, by, "security setting changed", f"{key}: {old} -> {value}")
-
-    # ------------------------------------------------------------- security reviews
-    def security_reviews(self) -> dict[str, dict]:
-        with self._con() as c:
-            rows = c.execute("SELECT flag_key, subject, rule, status, rationale, reviewed_by, "
-                             "reviewed_at FROM security_reviews").fetchall()
-        cols = ["flag_key", "subject", "rule", "status", "rationale", "reviewed_by", "reviewed_at"]
-        return {r[0]: dict(zip(cols, r)) for r in rows}
-
-    def review_security_flag(self, flag_key: str, subject: str | None, rule: str, status: str,
-                             rationale: str, by: str) -> None:
-        """A reviewer other than the person the prompt is about; clear / escalate need reasons."""
-        if status not in SECURITY_STATUSES:
-            raise ValueError(f"Status must be one of {SECURITY_STATUSES}")
-        if subject and by == subject:
-            raise ValueError("不能复核关于自己的提示（职责分离）")
-        rationale = (rationale or "").strip()
-        if status in ("Cleared", "Escalated") and len(rationale) < 4:
-            raise ValueError("排除或上报需要写明理由")
-        with self._con(write=True) as c:
-            if not self.team:
-                c.execute("BEGIN IMMEDIATE")
-            c.execute("INSERT INTO security_reviews (flag_key, subject, rule, status, rationale, "
-                      "reviewed_by, reviewed_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(flag_key) DO "
-                      "UPDATE SET status=excluded.status, rationale=excluded.rationale, "
-                      "reviewed_by=excluded.reviewed_by, reviewed_at=excluded.reviewed_at",
-                      (flag_key, subject, rule, status, rationale, by, _utc_now()))
-            append_log(c, by, "security flag reviewed", f"{rule} {subject or ''}: {status}",
-                       obj=flag_key)
 
     # ------------------------------------------------------------- users
     @staticmethod
