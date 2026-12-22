@@ -24,10 +24,12 @@ import pandas as pd
 import streamlit as st
 
 import db
+import agents
 import bank
 import einvoice
 import fieldwork
 import intake
+import pages_agents
 import pages_cn
 import pages_p1
 import pages_bank
@@ -58,7 +60,7 @@ TPL = os.path.join(HERE, "data", "templates")
 
 st.set_page_config(page_title="AuditScope", page_icon=":material/fact_check:",
                    layout="wide")
-APP_VERSION = "4.6"
+APP_VERSION = "5.0"
 
 # ============================================================ Language + display labels
 LANGS = {"zh": "中文", "en": "English"}
@@ -488,11 +490,22 @@ st.sidebar.caption(L("集团审计辅助系统（中国注册会计师审计准�
 
 def _check_in(key: int, release: bool = True, quiet: bool = False) -> None:
     """Team folder: save a checked-out engagement back (and release it)."""
+    path = teamfolder.cache_paths(WS.cache, key)[0]
+    if agents.active(path):                      # V5.0: agents still write to this copy
+        if not quiet:
+            st.session_state["flash_team"] = (
+                "error", L("智能体正在运行，请等待完成，或在“16 智能体协作”中停止后再保存。",
+                           "Agents are running: wait for them, or stop them on "
+                           "'16 Agent Team', then save."))
+            st.session_state["team_rerun"] = True      # the message is on the main page
+            return
+        agents.stop(path)
     try:
         r = teamfolder.save(WS.home, WS.cache, key, REG.engagement_path(key),
                             USER["username"], release=release)
     except teamfolder.ConflictError as e:
         st.session_state["flash_team"] = ("error", str(e))
+        st.session_state["team_rerun"] = True
         return
     except ValueError:
         return                                   # not checked out here
@@ -578,7 +591,8 @@ def audit(event: str, detail: str = "", **kw) -> None:
 def base_ctx() -> dict:
     return {"con": con, "me": ME, "can_review": CAN_REVIEW, "can_admin": CAN_ADMIN,
             "go_to": go_to, "username": USER["username"], "role": USER["role"],
-            "audit": audit, "reg": REG, "home": WS.home, "eng_key": ENG_KEY}
+            "audit": audit, "reg": REG, "home": WS.home, "eng_key": ENG_KEY,
+            "db_path": DB_PATH, "readonly": bool(WS.team and TEAM["mode"] == "readonly")}
 
 
 
@@ -639,7 +653,7 @@ PAGE_NAMES = {   # id: (中文, English)
     "10.3": ("模糊匹配", "Fuzzy Matching"), "11": ("审计证据及复用", "Evidence & Reuse"),
     "12": ("审计错报管理", "Misstatements"),
     "13": ("审计底稿及导出", "Working Papers & Export"), "14": ("系统管理", "Administration"),
-    "15": ("数据安全", "Data Security")}
+    "15": ("数据安全", "Data Security"), "16": ("智能体协作", "Agent Team")}
 PAGES = list(PAGE_NAMES)
 
 
@@ -769,6 +783,12 @@ if page == "0":
         if CAN_REVIEW:                                   # V4.5: data security
             c = con()
             dash["open_items"] = dash["open_items"] + security.open_items(c, REG, me=USER["username"])
+            n_ai = agents.open_findings(c, intake.engagement_id(c))
+            if n_ai:                                     # V5.0: agents' drafts
+                dash["open_items"].append({
+                    "priority": "Medium", "area": "智能体协作", "area_en": "Agent team",
+                    "item": f"{n_ai} 条智能体结论待人工确认",
+                    "item_en": f"Agent findings waiting for a decision: {n_ai}", "page": 16})
             c.close()
         items = sorted((p1["open_items"] if p1 else []) + dash["open_items"],
                        key=lambda i: order.get(i["priority"], 3))
@@ -2774,3 +2794,9 @@ elif page == "14":
 elif page == "15":
     st.title(page_label("15"))
     pages_security.page_security(base_ctx())
+
+
+# ============================================================ Page 16: Agent Team (V5.0)
+elif page == "16":
+    st.title(page_label("16"))
+    pages_agents.page_agents(base_ctx())

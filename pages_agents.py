@@ -1,0 +1,333 @@
+"""
+pages_agents.py - Module 16 智能体协作 Agent Team (V5.0)
+========================================================
+Start a run on a model installed on this computer, watch it, read what each
+agent looked at, and decide on every finding: adopt it (noted, into the risk
+register, or as a client request) or reject it with a reason. Findings are
+written in Chinese in either interface language, as the client data is.
+"""
+from __future__ import annotations
+
+import json
+
+import pandas as pd
+import streamlit as st
+
+import agents
+import intake
+import llm
+import planning
+from engines import risk
+from pages_cn import L
+
+VERDICT = {"支持": (":material/check_circle: 支持", ":material/check_circle: Supported"),
+           "证据不足": (":material/help: 证据不足", ":material/help: Not enough evidence"),
+           "不同意": (":material/cancel: 不同意", ":material/cancel: Disagrees"),
+           "未复核": (":material/remove: 未复核", ":material/remove: Not reviewed")}
+SEV = {"高": ("red", "High"), "中": ("orange", "Medium"), "低": ("gray", "Low")}
+STATUS_EN = {agents.RUNNING: "Running", agents.DONE: "Finished", agents.STOPPED: "Stopped",
+             agents.FAILED: "Failed", agents.DRAFT: "To decide",
+             agents.UNVERIFIED: "Failed the check", agents.ADOPTED: "Adopted",
+             agents.REJECTED: "Rejected"}
+KIND_EN = {"疑似错报": "Possible misstatement", "风险": "Risk", "数据问题": "Data issue",
+           "需补充资料": "Needs documents", "可以解释": "Explainable"}
+STEP = {"model": ("模型回答", "Model reply"), "tool": ("查询", "Look-up"),
+        "refused": ("拒绝的调用", "Refused call"), "check": ("代码核验", "Code check"),
+        "plan": ("计划", "Plan"), "limit": ("限制", "Limit"), "error": ("错误", "Error")}
+TARGETS = {"note": ("仅记录采纳", "Adopt, note only"),
+           "risk": ("采纳并登记风险", "Adopt into the risk register"),
+           "pbc": ("采纳并加入客户资料清单", "Adopt as a client request")}
+
+
+def _name(key: str) -> str:
+    return L(*agents.NAMES.get(key, (key, key)))
+
+
+def _st(s: str) -> str:
+    return L(s, STATUS_EN.get(s, s))
+
+
+def _setup() -> None:
+    st.markdown(L("**首次使用：在终端依次运行**（模型约 6.6 GB，只需下载一次）",
+                  "**First use: run these in a terminal** (the model is about 6.6 GB, once)"))
+    st.code("brew install ollama\nOLLAMA_NO_CLOUD=1 ollama serve\n"
+            f"ollama pull {llm.DEFAULT_MODEL}", language="bash")
+    st.caption(L("第二条命令需保持运行，第三条在另一个终端窗口中执行。OLLAMA_NO_CLOUD=1 会关闭 Ollama 的"
+                 "云端模型；即使没有设置，本系统也拒绝使用云端模型和非本机地址。",
+                 "Keep the second command running and use another window for the third. "
+                 "OLLAMA_NO_CLOUD=1 turns off Ollama's cloud models; AuditScope refuses "
+                 "cloud models and other addresses in any case."))
+
+
+# ----------------------------------------------------------------- start
+def _start_box(ctx: dict, eid: int) -> None:
+    try:
+        have = llm.LocalModel().models()
+    except llm.LLMError as e:
+        st.warning(L(f"{e}，智能体暂时不能运行。",
+                     "No local model service is running, so the agents cannot start."),
+                   icon=":material/power_off:")
+        _setup()
+        return
+    local = [m for m in have if not m["cloud"]]
+    if len(local) < len(have):
+        st.caption(L(f"已隐藏 {len(have) - len(local)} 个云端模型（会把内容发送到外部服务器）。",
+                     f"Cloud models hidden, as they send content away: {len(have) - len(local)}."))
+    if not local:
+        st.warning(L("本机没有安装模型。", "No model is installed on this computer."))
+        _setup()
+        return
+    if ctx["readonly"]:
+        st.info(L("只读副本中不能运行，请先签出。", "Check the engagement out to run agents."))
+        return
+    names = [m["name"] for m in local]
+    size = {m["name"]: (m["size"] or 0) / 1e9 for m in local}
+    with st.form("ag_start"):
+        cc = st.columns([2, 3])
+        model = cc[0].selectbox(L("本机模型", "Model on this computer"), names,
+                                index=names.index(llm.DEFAULT_MODEL)
+                                if llm.DEFAULT_MODEL in names else 0,
+                                format_func=lambda n: f"{n}（{size[n]:.1f} GB）")
+        only = cc[1].multiselect(L("参与的专业 agent", "Specialists"), list(agents.ROLES),
+                                 default=list(agents.ROLES), format_func=_name)
+        go = st.form_submit_button(L("开始运行", "Start"), type="primary",
+                                   icon=":material/play_arrow:")
+    st.caption(L("模型运行时约占用 6 GB 内存，结束后立即释放。内存不足时会明显变慢，请先关闭不用的程序；"
+                 "也可以每次只选一两个 agent。运行期间可以离开本页面。",
+                 "The model uses about 6 GB of memory while it runs and gives it back at the end. "
+                 "Short of memory it slows down a lot: close programs you do not need, or pick one "
+                 "or two agents at a time. You can leave this page while it runs."))
+    if go:
+        reg, user, key = ctx["reg"], ctx["username"], ctx["eng_key"]
+        try:
+            agents.start(ctx["db_path"], eid, ctx["me"], llm.LocalModel(model),
+                         log=lambda ev, d, obj: reg.log(user, ev, d, eng_key=key, obj=obj),
+                         only=tuple(only))
+        except (ValueError, llm.LLMError) as e:
+            st.error(str(e))
+            return
+        st.rerun()
+
+
+@st.fragment(run_every="2s")
+def _progress(path: str, eid: int, run_id: int) -> None:
+    import db
+    c = db.connect(path)
+    try:
+        r = agents.get_run(c, run_id)
+        ss = agents.steps(c, run_id)[-6:]
+        done = [k for (k,) in c.execute("SELECT DISTINCT agent FROM agent_findings WHERE "
+                                        "run_id=?", (run_id,))]
+    finally:
+        c.close()
+    if r["status"] != agents.RUNNING or not agents.active(path):
+        st.rerun()
+    with st.container(border=True):
+        cc = st.columns([5, 1], vertical_alignment="center")
+        cc[0].markdown(L(f"**正在运行：{r['phase']}** · 第 {r['steps']} 步 · {r['model']}",
+                         f"**Running: {r['phase']}** · step {r['steps']} · {r['model']}"))
+        if cc[1].button(L("停止", "Stop"), icon=":material/stop:", width="stretch"):
+            agents.stop(path)
+            st.rerun()
+        for s in ss:
+            st.caption(f"{s['at'][11:]} · {_name(s['agent'])} · {L(*STEP[s['kind']])} "
+                       f"{s['name'] or ''}" + (f" · {s['seconds']:.0f} s" if s["seconds"] else ""))
+        if done:
+            st.caption(L("已有结论：", "Findings from: ") + "、".join(_name(k) for k in done))
+
+
+# ----------------------------------------------------------------- findings
+def _decide(c, eid: int, f: dict, ctx: dict) -> None:
+    fid = f["finding_id"]
+    cc = st.columns([1, 1, 3])
+    with cc[0].popover(L("采纳", "Adopt"), icon=":material/check:", width="stretch"):
+        to = st.radio(L("采纳方式", "How"), list(TARGETS), format_func=lambda k: L(*TARGETS[k]),
+                      key=f"ag_to_{fid}")
+        kw: dict = {"to": None if to == "note" else to}
+        if kw["to"]:
+            _, _, fs = intake.reference()
+            kw["fs_line"] = st.selectbox(L("报表项目", "FS line"), [r["line"] for r in fs],
+                                         index=None, key=f"ag_line_{fid}",
+                                         placeholder=L("请选择", "Choose"))
+        if to == "risk":
+            opts = list(dict.fromkeys(risk.TRANSACTION_ASSERTIONS + risk.BALANCE_ASSERTIONS))
+            kw["assertions"] = st.multiselect(
+                L("相关认定", "Assertions"), opts, key=f"ag_as_{fid}",
+                placeholder=L("请选择", "Choose"),
+                format_func=lambda a: L(a, risk.ASSERTIONS_EN.get(a, a)))
+        if to == "pbc":
+            kw["item"] = st.text_input(L("资料名称", "Document"), key=f"ag_item_{fid}",
+                                       placeholder=L("例如：代付协议", "e.g. payment agreement"))
+        note = st.text_input(L("备注（可选）", "Note (optional)"), key=f"ag_note_{fid}")
+        if st.button(L("确认采纳", "Adopt"), key=f"ag_ok_{fid}", type="primary"):
+            try:
+                link = agents.adopt(c, eid, fid, ctx["me"], note, **kw)
+            except ValueError as e:
+                st.error(str(e))
+            else:
+                st.session_state["ag_flash"] = L("已采纳", "Adopted") + (f"：{link}" if link
+                                                                        else "")
+                st.rerun()
+    with cc[1].popover(L("驳回", "Reject"), icon=":material/close:", width="stretch"):
+        why = st.text_input(L("驳回理由", "Reason"), key=f"ag_why_{fid}")
+        if st.button(L("确认驳回", "Reject"), key=f"ag_no_{fid}"):
+            try:
+                agents.reject(c, eid, fid, why, ctx["me"])
+            except ValueError as e:
+                st.error(str(e))
+            else:
+                st.session_state["ag_flash"] = L("已驳回", "Rejected")
+                st.rerun()
+
+
+def _card(c, eid: int, f: dict, ctx: dict) -> None:
+    color, sev_en = SEV[f["severity"]]
+    with st.container(border=True):
+        st.markdown(f":{color}-badge[{L(f['severity'], sev_en)}] **{f['title']}**")
+        st.caption(" · ".join(x for x in (
+            f"#{f['finding_id']}", _name(f["agent"]), f["entity"],
+            L(f["kind"], KIND_EN.get(f["kind"], f["kind"])), _st(f["status"]),
+            f["linked_to"]) if x))
+        st.write(f["detail"])
+        if f["next_step"]:
+            st.markdown(L("**下一步**：", "**Next step:** ") + f["next_step"])
+        if f["problems"]:
+            st.error(L("没有通过核验，不能采纳：", "Failed the check, cannot be adopted: ")
+                     + "；".join(f["problems"]))
+        elif f["verdict"]:
+            st.markdown(L("**质量复核**：", "**Reviewer:** ") + L(*VERDICT[f["verdict"]])
+                        + (f" - {f['verdict_reason']}" if f["verdict_reason"] else ""))
+            if f["alternative"]:
+                st.markdown(L("**可能的正常解释**：", "**Possible ordinary explanation:** ")
+                            + f["alternative"])
+        with st.expander(L(f"引用的证据（{len(f['evidence'])} 条）",
+                           f"Evidence cited ({len(f['evidence'])})")):
+            for e in f["evidence"]:
+                st.markdown(f"`{e['ref']}` " + "；".join(f"{k}：{v}" for k, v in e.items()
+                                                        if k != "ref"))
+        if f["status"] in (agents.ADOPTED, agents.REJECTED):
+            st.caption(f"{f['decided_by']} · {f['decided_at']}"
+                       + (f" · {f['decision_reason']}" if f["decision_reason"] else ""))
+        elif f["status"] == agents.DRAFT and not ctx["readonly"]:
+            if ctx["can_review"]:
+                _decide(c, eid, f, ctx)
+            else:
+                st.caption(L("由复核人或管理员决定是否采纳。",
+                             "A Reviewer or Admin decides on it."))
+
+
+def _findings_tab(c, eid: int, run: dict, ctx: dict) -> None:
+    fs = agents.findings(c, run["run_id"])
+    if run["summary"]:
+        with st.container(border=True):
+            st.markdown(L("**汇总**（", "**Summary** (")
+                        + L("调度 agent 编写，待确认", "by the coordinator, to be confirmed")
+                        * (run["summary_by"] == "调度")
+                        + L("系统生成", "by the system") * (run["summary_by"] != "调度")
+                        + L("）", ")"))
+            st.write(run["summary"])
+    if not fs:
+        st.info(L("本次运行没有结论。", "This run has no findings."))
+        return
+    n = {s: sum(f["status"] == s for f in fs) for s in
+         (agents.DRAFT, agents.ADOPTED, agents.REJECTED, agents.UNVERIFIED)}
+    for col, (s, k) in zip(st.columns(4), n.items()):
+        col.metric(_st(s), k)
+    pick = st.segmented_control(L("显示", "Show"), list(n), default=[s for s in n if n[s]],
+                                selection_mode="multi", format_func=_st,
+                                key=f"ag_show_{run['run_id']}")
+    order = {"高": 0, "中": 1, "低": 2}
+    for f in sorted((f for f in fs if f["status"] in (pick or [])),
+                    key=lambda f: (order[f["severity"]], f["finding_id"])):
+        _card(c, eid, f, ctx)
+
+
+# ----------------------------------------------------------------- the record
+def _trace_tab(c, run: dict) -> None:
+    ss = agents.steps(c, run["run_id"])
+    if run["status"] != agents.RUNNING:
+        if agents.verify_steps(c, run["run_id"]):
+            st.success(L("记录链完整：运行记录没有被改动。", "Record chain intact: no step changed."))
+        else:
+            st.error(L("记录链校验未通过：运行记录被改动或删除。",
+                       "Record chain broken: a step was changed or removed."))
+    p = json.loads(run["plan"] or "{}")
+    if p.get("tasks"):
+        st.markdown(L("**工作安排**", "**Plan**"))
+        st.dataframe(pd.DataFrame([{L("顺序", "Order"): i, "Agent": _name(t["agent"]),
+                                    L("重点", "Focus"): t["focus"] or "-",
+                                    L("安排者", "Set by"): t["by"]}
+                                   for i, t in enumerate(p["tasks"], 1)]),
+                     hide_index=True, width="stretch")
+        for n in p.get("notes") or []:
+            st.caption(n)
+    if not ss:
+        return
+    st.markdown(L("**每一步**", "**Every step**"))
+    who = st.selectbox("Agent", [None, *dict.fromkeys(s["agent"] for s in ss)],
+                       format_func=lambda k: L("全部", "All") if k is None else _name(k),
+                       key=f"ag_who_{run['run_id']}")
+    show = [s for s in ss if who in (None, s["agent"])]
+    ev = st.dataframe(pd.DataFrame([{
+        "#": s["seq"], L("时间", "Time"): s["at"][11:], "Agent": _name(s["agent"]),
+        L("动作", "Action"): L(*STEP[s["kind"]]), L("名称", "Name"): s["name"],
+        L("参数", "Arguments"): s["input"] if s["kind"] in ("tool", "refused") else "",
+        L("用时（秒）", "Seconds"): s["seconds"] or None} for s in show]),
+        hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
+        key=f"ag_steps_{run['run_id']}_{who}")
+    rows = ev.selection.rows
+    if rows and rows[0] < len(show):
+        s = show[rows[0]]
+        for label, text in ((L("输入", "Input"), s["input"]), (L("输出", "Output"), s["output"])):
+            if text:
+                st.markdown(f"**{label}**")
+                st.code(text, language=None, wrap_lines=True)
+    else:
+        st.caption(L("选中一行查看完整的输入和输出。", "Select a row to read its input and output."))
+
+
+# ----------------------------------------------------------------- page
+def page_agents(ctx: dict) -> None:
+    st.caption(L("一组在本机运行的 agent 查看系统已算出的结果并写出待确认的结论：调度 → 数据、风险、分录、"
+                 "资金、合并 → 代码核验 → 质量复核 → 汇总。agent 不计算金额、不能修改数据，结论由人决定。",
+                 "Agents on this computer read what the engines have computed and draft findings: "
+                 "coordinator, five specialists, a check in code, a reviewer, a summary. They "
+                 "calculate nothing and change nothing; a person decides."))
+    if msg := st.session_state.pop("ag_flash", None):
+        st.toast(msg, icon=":material/check:")
+    c = ctx["con"]()
+    try:
+        eid = intake.engagement_id(c)
+        if eid is None or not intake.entities(c, eid):
+            st.info(L("该项目还没有客户资料，请先完成“1 客户资料接收”。",
+                      "No client data yet: start on '1 Client Data Intake'."))
+            return
+        if not ctx["readonly"]:
+            agents.close_interrupted(c, eid, ctx["db_path"])
+        job = agents.active(ctx["db_path"])
+        if job:
+            _progress(ctx["db_path"], eid, job.run_id)
+        else:
+            if not planning.get_setting(c, eid, "analytics_findings"):
+                st.caption(L("提示：尚未运行“4 初步分析程序”，风险 agent 看不到变动分析。",
+                             "Note: '4 Preliminary Analytical Review' has not been run, so the "
+                             "risk agent has no movements to read."))
+            _start_box(ctx, eid)
+        rs = [r for r in agents.runs(c, eid) if not (job and r["run_id"] == job.run_id)]
+        if not rs:
+            return
+        st.divider()
+        by_id = {r["run_id"]: r for r in rs}
+        rid = st.selectbox(L("运行记录", "Runs"), list(by_id), key="ag_run", format_func=lambda i: (
+            f"#{i} · {by_id[i]['started_at']} · {by_id[i]['model']} · {_st(by_id[i]['status'])}"
+            f" · {by_id[i]['started_by']}"))
+        run = by_id[rid]
+        if run["error"]:
+            st.warning(run["error"])
+        t = st.tabs([L("结论", "Findings"), L("过程记录", "Record")])
+        with t[0]:
+            _findings_tab(c, eid, run, ctx)
+        with t[1]:
+            _trace_tab(c, run)
+    finally:
+        c.close()

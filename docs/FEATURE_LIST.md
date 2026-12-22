@@ -217,6 +217,21 @@ came of it, whether the rules are any good, and what they miss.
 | 9 | V4.5 registries extended on opening, their reviews kept | - | done |
 | 10 | Demo: a day under every threshold (2,673 events in total) and simulated handling of the 9 prompts, never stored | 15 | done |
 
+### V5.0 - agent team (done)
+Agents over the results of modules 1-12, on a model that runs on this computer.
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | Coordinator, five specialists (data, risk, journal, cash, consolidation), reviewer; areas with open items cannot be left out | 16 | done |
+| 2 | 16 read-only look-ups, 3 to 5 per specialist, paged, account numbers masked; calls outside its own tools refused and recorded | 16 | done |
+| 3 | Check in code of figures, dates, voucher numbers, identifiers, references and companies; one correction; failed findings shown, not adoptable | 16 | done |
+| 4 | Reviewer compares each statement with the evidence; verdict derived in code; possible ordinary explanation | 16 | done |
+| 5 | A person adopts (note, risk to assess, client request) or rejects with a reason | 16, 6, 8 | done |
+| 6 | Local only: loopback address, no proxy, cloud models refused; memory released after a run | 16 | done |
+| 7 | Runs in the background, stops at once; a closed app's run is marked interrupted; a team check-in waits for it | 16 | done |
+| 8 | Every step recorded in full, signed and chained; start and end in the access log | 16, 14 | done |
+| 9 | Dashboard: findings waiting for a decision | 0 | done |
+
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at
 acquisition and goodwill, dividends and investment income, opening retained

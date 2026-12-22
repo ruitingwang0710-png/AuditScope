@@ -348,6 +348,18 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | 期间运营报告 | `security.ops_report` | `test_the_report_rebuilds_the_position_at_the_end` |
 | 导出文件中的文本不会变成公式；隐藏不记日志的表格下载按钮 | `engines/safe_export.py`、`app.py` | `test_text_stays_text_in_exports`、浏览器检查 |
 
+### 已完成（V5.0）：智能体协作
+
+| 功能 | 位置 | 测试（`test_v50_agents.py`） |
+|---|---|---|
+| 只使用本机模型：拒绝非本机地址及云端模型 | `llm.py` | `test_only_a_loopback_address_is_accepted`、`test_cloud_models_are_refused` |
+| 只读查询、账号脱敏、分页 | `agent_tools.py` | `test_tools_cannot_write_and_hide_account_numbers`、`test_long_lists_are_paged_not_cut` |
+| 调度不能漏掉有待处理事项的领域；基本记录必查 | `agents.plan`、`agents.specialist` | `test_the_plan_cannot_leave_an_area_out`、`test_the_basic_records_are_always_read` |
+| 金额、日期、凭证号核验，退回更正一次 | `engines/grounding.py` | `test_unsupported_statements_do_not`、`test_made_up_figures_are_sent_back_then_marked` |
+| 每个 agent 只能用自己的工具；客户资料中的指令不能触发写入 | `agents._tool` | `test_an_agent_keeps_to_its_own_tools`、`test_instructions_in_client_data_reach_no_tool` |
+| 由人采纳或驳回，采纳后登记风险或客户资料 | `agents.adopt`、`agents.reject` | `test_adopting_and_rejecting` |
+| 停止立即生效；过程记录被改动可以发现 | `agents.Job`、`agents.verify_steps` | `test_stop_takes_effect_at_once`、`test_a_changed_record_is_noticed` |
+
 ### 未完成
 
 | 内容 | 阶段 | 说明 |

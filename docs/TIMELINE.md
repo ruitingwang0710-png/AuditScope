@@ -301,6 +301,19 @@ Deliverables:
       the browser; every export button of modules 13 and 15 clicked and found
       in the log
 
+### V5.0 - agent team (done)
+- [x] `llm.py` client for Ollama on this computer (standard library only)
+- [x] `agent_tools.py` 16 read-only look-ups; `engines/grounding.py` the check
+- [x] `agents.py` plan, specialists, reviewer, summary, record chain, decisions
+- [x] Module 16; dashboard item; team check-in waits for a run
+- [x] 66 new tests (492 in total) with a scripted model and a stand-in
+      Ollama server; module 16 opened in zh and en, and a run, an adoption and
+      the record checked in the browser
+- [x] Runs on qwen3.5:9b with the demo data: found and fixed a fault in the
+      check itself (a figure right after a Chinese character was misread), a
+      reviewer that rejected everything, and look-ups that missed the recorded
+      misstatements
+
 ---
 
 ## Milestones

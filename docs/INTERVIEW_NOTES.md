@@ -52,8 +52,11 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
   verified remediation, false-alarm rates per rule, threshold back-testing that
   shows confirmed problems a change would miss, an Isolation Forest for
   user-days no rule catches, and a periodic report.
+- Added a seven-agent team on a local LLM (coordinator, five audit specialists,
+  reviewer) with read-only tools, a code check of every figure against its cited
+  evidence, a signed step log and human approval of each finding.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 426 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 492 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -63,7 +66,7 @@ Shorter (2 lines) version:
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
   feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
-  Excel export and OneDrive team sharing (426 tests).
+  Excel export and OneDrive team sharing (492 tests).
 - Added data security controls: sensitive-data classification, tokenisation and AES-256-GCM
   encryption, a tamper-evident access log and 7 rules for risky user behaviour.
 ```
@@ -324,7 +327,30 @@ the auditor rather than force individual items.
   formula in the exported log. Also, a cleared alert used to hide what the same
   account did afterwards.
 
-### 15. What I'd do next
+### 15. A team of agents on a local model (V5.0)
+- **Shape:** a coordinator, five specialists by audit area, a check in code, a
+  reviewing agent, then a person. Seven agents, 16 read-only look-ups.
+- **Why local:** client data cannot go to a hosted model. The price is a 9B
+  model, so the design has to assume it will be wrong.
+- **What I don't leave to the model:** arithmetic, which areas are covered, the
+  first look-ups, whether a figure is in the evidence, and the decision.
+- **What running a real model taught me:** all my tests passed with a scripted
+  one, then the first real run showed (1) my own check misread figures written
+  straight after a Chinese character and failed good findings, (2) the reviewer
+  answered "disagree" to everything until I asked it statement by statement and
+  derived the verdict in code, (3) it never opened the recorded misstatements
+  until code did that first.
+- **Prompt injection:** a voucher description can contain orders. The defence is
+  not the prompt: no tool can write, send or adopt anything.
+- **Numbers I can defend:** five areas in about 18 minutes on a laptop, 19
+  findings, every one passing the check in the end, 10 of the 12 planted
+  problems I looked for. The reviewer got 6 of 7 calibration cases.
+- **What they don't show:** the demo's problems are ones my rules already
+  prompt. The agents connect and explain them (a bank transfer in and out, the
+  missing journal entries and the similar company names became one finding);
+  I have not shown they find something new, and I have not tested real data.
+
+### 16. What I'd do next
 FastAPI + PostgreSQL backend with SSO; the key in a key-management service and
 the latest log signature kept outside the workspace; reminders by chat or
 e-mail for overdue cases; thresholds tuned on real logs; a supervised model once
@@ -341,7 +367,7 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 426 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
+| How did you test it? | 492 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
 | Can two people edit the same engagement? | Not at once: the first checks it out, others get a read-only copy; a save that would overwrite someone's work is refused and kept as a conflict copy |
 | Isn't ML a black box for audit? | Each flag lists its top factors in plain words, features are ones an auditor already uses, the model is seeded and reproducible, and a human clears or escalates every flag |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |
@@ -350,4 +376,6 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | Why rules and not ML for user behaviour? | Few users, no labels, and a reviewer has to be able to explain the prompt. Each rule also says when it lacks the data to run; reviewed prompts could become labels later |
 | How do you set the thresholds? | They are examples an Admin can change, and each change is logged. On real data I would start from the distribution per person and role, then adjust on the reviewers' cleared vs escalated results |
 | How do you know a rule is any good? | Outcomes per rule: false alarms, explained, confirmed. No rate under 5 decided cases. That measures what was prompted; for what was missed I look at the model's list and at incidents found another way |
+| Isn't "multi-agent" just several prompts? | Partly. What makes it more: separate tools and context per agent, a reviewer that never sees the reasoning, and code between them that can refuse a result |
+| How do you stop hallucinated numbers? | Code extracts every figure, date and voucher number and looks for it in the records cited. One correction, then it is marked and cannot be adopted. A right figure read wrongly still gets through, so a person decides |
 | Does a prompt mean someone did wrong? | No. It is a reason to ask; someone other than the subject reviews it and writes why it was cleared or escalated |

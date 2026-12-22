@@ -340,8 +340,9 @@ Separation, as the brief asks:
   decision is written to `review_logs` with who, when and why.
 - **Nothing is overwritten.** Each import is a new data version; V3 CSV data is
   replaced only on an explicit tick.
-- **No external services.** All processing is local; no LLM or third-party API
-  sees client data. Mapping uses deterministic, explainable scoring.
+- **No external services.** All processing is local; no third-party API sees
+  client data. V5.0 adds an optional language model that runs on the same
+  computer (5h). Mapping uses deterministic, explainable scoring.
 
 Choices made without asking (ordinary technical questions):
 
@@ -640,6 +641,36 @@ Demo        demo_security.py   HANDLING: a fictional team's decisions
 | Model days filed by hand | there is always a top 3%, whether or not anything is wrong |
 | Simulated handling only in memory, marked | invented decisions must not reach a real register |
 | Deadlines Monday to Friday | public holidays need a calendar that changes every year; stated instead |
+
+## 5h. Architecture (V5.0 - agent team)
+
+```
+UI          pages_agents.py    start, progress, findings, decision, record
+Service     agents.py          plan -> specialists -> check -> reviewer ->
+                               summary; runs in a thread; adopt / reject
+            agent_tools.py     16 look-ups over what the engines computed,
+                               paged, masked, on a read-only connection
+            llm.py             Ollama on 127.0.0.1: chat, tools, JSON schema
+Engines     grounding          figures, dates, vouchers of a text against the
+                               records it cites (no database, no model)
+Tables      agent_runs, agent_steps (signed chain), agent_findings
+```
+
+| Choice | Reason |
+|---|---|
+| A local model | client data must not leave the computer; costs quality and speed against a hosted one |
+| No agent framework | a plan, a loop and a check are a few hundred lines; every step has to be recorded and signed anyway |
+| Specialists by audit area, few tools each | a 9B model loses its way with 16 tools and every record in one context |
+| Agents read results and calculate nothing | the engines are tested; a model's arithmetic is not |
+| The first two look-ups are made by code | left to itself the model queried company by company and never opened the recorded misstatements, so it reported AJE-001 as new |
+| A look-up turn ends after 250 tokens | told to answer only "done", the model still wrote an essay of 100 to 150 seconds that nobody reads |
+| The check in code comes before the reviewer | whether a figure is in a record needs no judgement and should not depend on a model |
+| Verdict derived from statement-by-statement answers | asked for a verdict directly, the reviewer rejected all of 5 sound findings; asked statement by statement it got 6 of 7 calibration cases right |
+| Companies chosen from a list in the schema | a finding naming three companies in one field failed the check for its form, not its content |
+| Failed findings are shown, not dropped | how often the model is wrong is information |
+| Adopted findings enter as "to assess" / a request not sent | adopting is the start of the usual workflow, not a way round it |
+| Chain head in the access log, steps in the engagement | full prompts in the registry would copy client data out of the engagement |
+| The model's memory is released after a run | about 6 GB; on a 24 GB computer with many programs open the first full run pushed it into heavy swapping |
 
 ## 6. V1 MVP implementation boundary
 

@@ -397,6 +397,25 @@ CREATE TABLE IF NOT EXISTS protect_meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS data_inventory_reviews (
     item TEXT PRIMARY KEY, decision TEXT, reason TEXT, decided_by TEXT, decided_at TEXT
 );
+-- V5.0: agent runs on a local model. agent_steps keeps every model reply, tool call and
+-- check in order, chained by an HMAC; agent_findings are drafts until a person decides
+CREATE TABLE IF NOT EXISTS agent_runs (
+    run_id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id INTEGER, model TEXT,
+    model_digest TEXT, settings TEXT, status TEXT, phase TEXT, plan TEXT, summary TEXT,
+    summary_by TEXT, error TEXT, started_by TEXT, started_at TEXT, finished_at TEXT,
+    steps INTEGER, tokens_in INTEGER, tokens_out INTEGER, chain_head TEXT
+);
+CREATE TABLE IF NOT EXISTS agent_steps (
+    run_id INTEGER, seq INTEGER, agent TEXT, kind TEXT, name TEXT, input TEXT, output TEXT,
+    refs TEXT, seconds REAL, at TEXT, hash TEXT, PRIMARY KEY (run_id, seq)
+);
+CREATE TABLE IF NOT EXISTS agent_findings (
+    finding_id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER, engagement_id INTEGER,
+    agent TEXT, title TEXT, detail TEXT, kind TEXT, severity TEXT, entity TEXT,
+    next_step TEXT, refs TEXT, evidence TEXT, grounded INTEGER, problems TEXT,
+    verdict TEXT, verdict_reason TEXT, alternative TEXT, status TEXT, decision_reason TEXT,
+    decided_by TEXT, decided_at TEXT, linked_to TEXT
+);
 """
 
 

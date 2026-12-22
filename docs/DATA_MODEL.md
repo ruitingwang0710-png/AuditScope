@@ -691,6 +691,38 @@ rebuilds a V4.4 database from the demo and reads the raw file afterwards).
 
 ---
 
+## Agent team (V5.0)
+
+### agent_runs
+
+| Field | Type | Notes |
+|---|---|---|
+| run_id | INTEGER PK | |
+| model, model_digest, settings | TEXT | which model exactly; context size, seed, agents chosen |
+| status, phase | TEXT | 运行中 / 已完成 / 已停止 / 失败; what it is doing now |
+| plan | TEXT | JSON: tasks (agent, focus, set by the coordinator or added by the system), notes |
+| summary, summary_by | TEXT | 调度 (the model, checked) or 系统 (counted by code) |
+| started_by, started_at, finished_at, error | TEXT | |
+| steps, tokens_in, tokens_out | INTEGER | |
+| chain_head | TEXT | hash of the last step; also in the access log |
+
+### agent_steps
+
+One row per model reply, look-up, refused call, check or limit. `input` and
+`output` are kept in full, so a finding can be traced to what the model saw.
+`hash` is HMAC-SHA256 (the access log's key) over the previous hash and the row.
+
+### agent_findings
+
+| Field | Type | Notes |
+|---|---|---|
+| agent, title, detail, kind, severity, entity, next_step | TEXT | the draft |
+| refs, evidence | TEXT | JSON: records cited, and their content at the time |
+| grounded, problems | INTEGER / TEXT | result of the check in code |
+| verdict, verdict_reason, alternative | TEXT | the reviewer: 支持 / 证据不足 / 不同意 / 未复核 |
+| status | TEXT | 待确认 / 未通过核验 / 已采纳 / 已驳回; the decision is also in review_logs |
+| decision_reason, decided_by, decided_at, linked_to | TEXT | linked_to: risk or request number |
+
 ## Registry database (V3.7)
 
 `auditscope_registry.db` sits beside the engagement databases; every
