@@ -718,6 +718,23 @@ Files       agent_evals.db (this computer), data/evals/baseline.json (shipped)
 | A second paper, written first and not used for the change | otherwise the result only shows that four examples were fitted |
 | Serious mistakes still rated serious, as a mark | false alarms fall to zero if everything is lowered |
 
+## 5k. Architecture (V5.3 - misread records)
+
+`engines/reading.py` runs with the figure check, before the reviewer; a problem
+goes through the same single correction. No table changes.
+
+| Choice | Reason |
+|---|---|
+| Our own records name the figure first (`差额`, `参考金额`, not `金额`) | part of the misreading was ours: a check record called a difference an amount |
+| Code compares only what the engines' fixed wording settles | a finding wrongly refused costs more than one left to the reviewer |
+| A figure with two meanings in the records is not judged | code cannot tell which one was meant |
+| Hedged clauses ("needs checking whether ...") are not judged | a question is not a statement |
+| Statements are cut out in code, not by the reviewer | asked to choose, it passed over the wrong one |
+| The reviewer points at numbered originals | asked to copy them, it copied the statement and right findings were refused |
+| The verdict still follows in code | as in V5.0 |
+| The title is judged with the first sentence | alone it is a heading; the reviewer refused it for saying nothing |
+| Part of the test paper kept back; right statements counted as well | a reviewer that doubts everything catches everything |
+
 ## 6. V1 MVP implementation boundary
 
 **In:** Modules 1-7 + Module 9 lite dashboard; exact-match hash; SQLite

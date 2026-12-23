@@ -691,7 +691,7 @@ rebuilds a V4.4 database from the demo and reads the raw file afterwards).
 
 ---
 
-## Agent team (V5.0 - V5.2)
+## Agent team (V5.0 - V5.3)
 
 ### agent_runs
 
@@ -719,7 +719,7 @@ One row per model reply, look-up, refused call, check or limit. `input` and
 |---|---|---|
 | agent, title, detail, kind, severity, entity, next_step | TEXT | the draft |
 | refs, evidence | TEXT | JSON: records cited, and their content at the time |
-| grounded, problems | INTEGER / TEXT | result of the check in code |
+| grounded, problems | INTEGER / TEXT | result of the checks in code: figures found (V5.0), read as the record says (V5.3) |
 | verdict, verdict_reason, alternative | TEXT | the reviewer: 支持 / 证据不足 / 不同意 / 未复核 |
 | status | TEXT | 待确认 / 未通过核验 / 已采纳 / 已驳回; the decision is also in review_logs |
 | decision_reason, decided_by, decided_at, linked_to | TEXT | linked_to: risk or request number |

@@ -314,6 +314,17 @@ Deliverables:
       reviewer that rejected everything, and look-ups that missed the recorded
       misstatements
 
+### V5.3 - misread records (done)
+- [x] Figures named in the records the agents see; `engines/reading.py`; a
+      reviewer that points at numbered originals
+- [x] Test paper of 84 statements; the first held-out part failed (7 of 14 right
+      ones passed), was turned into practice and replaced by 28 new ones
+- [x] 46 new tests (582 in total)
+- [x] Measured on qwen3.5:9b against V5.2: held-out misreadings caught 8 -> 12 of
+      14, right ones passed 14 -> 13 of 14; misread real findings 6 of 29 -> 4 of
+      30; false alarms unchanged
+- [ ] Worse, and still open: planted mistakes found 29 and 26 -> 26 and 21 of 31
+
 ### V5.2 - fewer false alarms (done)
 - [x] `engines/rating.py`, `agents.rate`, the note on the card
 - [x] Ordinary-business papers rated by the rules; a held-out one; the mark for

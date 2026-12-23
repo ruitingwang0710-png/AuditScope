@@ -39,8 +39,7 @@ def _shape(r: dict) -> tuple:
 
 
 def _amount(r: dict) -> float:
-    v = r.get("金额")
-    return abs(v) if isinstance(v, (int, float)) else 0.0
+    return abs(grounding.amount(r) or 0.0)
 
 
 def _size(r: dict) -> float:
@@ -121,4 +120,4 @@ def label(m: list[dict]) -> dict:
     top = max(m, key=_amount)
     return {"ref": top["ref"], "事项": _name(top), "公司": top.get("公司"),
             "项目": top.get("凭证") or top.get("项目") or top.get("对方") or top.get("报表项目"),
-            "金额": top.get("金额"), "说明": top.get("说明"), "条数": len(m)}
+            "金额": grounding.amount(top), "说明": top.get("说明"), "条数": len(m)}

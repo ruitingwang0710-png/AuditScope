@@ -59,9 +59,11 @@ class Scripted:
             out = self.fs.get(who, [])
             n = sum("没有通过核验" in m["content"] for m in messages if m["role"] == "user")
             out = {"findings": out(n) if callable(out) else out}
-        elif schema is agents.REVIEW_SCHEMA:
-            out = {"claims": [{"claim": "期后冲回", "evidence": "反向冲回", "found": x}
-                              for x in (self.review or ["有"])], "alternative": "无"}
+        elif "checks" in schema["properties"]:
+            n = schema["properties"]["checks"]["minItems"]
+            said = (self.review or [agents.SAME]) * n
+            out = {"checks": [{"n": i, "at": [1], "diff": "无", "same": x}
+                              for i, x in enumerate(said[:n], 1)], "alternative": "无"}
         elif schema is agents.REASON_SCHEMA:
             q, ok = self.reason(messages[1]["content"]) if self.reason else ("无", False)
             out = {"quote": q, "explains": agents.EXPLAINS[0 if ok else 1]}
@@ -239,7 +241,8 @@ def test_a_run_from_plan_to_summary(agents_demo):
     assert m.log[-1][2] == "release"                    # the memory is given back
     assert len(logged) == 2 and r["chain_head"][:16] in logged[1][1]
     # the reviewer saw the finding and its evidence, not how it was reached
-    critic = next(x[0] for x in m.log if x[2] is agents.REVIEW_SCHEMA)
+    critic = next(x[0] for x in m.log if isinstance(x[2], dict)
+                  and "checks" in x[2]["properties"])
     assert len(critic) == 2 and "先看期末" not in json.dumps(critic, ensure_ascii=False)
 
 
@@ -290,11 +293,12 @@ def test_evidence_must_be_what_this_agent_was_shown(agents_demo, bad, why):
 
 
 @pytest.mark.parametrize("review, verdict", [
-    (["有", "有"], "支持"), (["有", "没有"], "证据不足"), (["没有", "相反"], "不同意"),
+    (["一致"], "支持"), (["一致", "没有写"], "证据不足"), (["没有写", "不一致"], "不同意"),
     (["也许"], "未复核")])
 def test_the_verdict_follows_from_the_reviewers_answers(agents_demo, review, verdict):
     path, eid, c = agents_demo
-    run(agents_demo, Scripted(LOOK, {"journal": [finding()]}, review=review))
+    two = finding(detail="2026-12 记-6 确认 2,800,000.00。期后冲回。")
+    run(agents_demo, Scripted(LOOK, {"journal": [two]}, review=review))
     assert agents.findings(c, agents.runs(c, eid)[0]["run_id"])[0]["verdict"] == verdict
 
 

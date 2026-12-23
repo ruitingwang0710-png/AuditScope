@@ -367,7 +367,7 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | 没有写进结论的事项由代码找出；只引用、没写明的不算 | `engines/coverage.py` | `test_the_lost_bank_break_is_on_the_list`、`test_citing_without_naming_is_not_enough` |
 | 退回补查一次，结论同样核验；agent 的理由不能关闭事项 | `agents.second_look` | `test_the_second_look_finds_and_the_rest_is_listed`、`test_a_second_finding_is_checked_like_any_other` |
 | 标准答案与打分 | `engines/agent_score.py` | `test_every_case_can_be_found_from_the_records`、`test_citing_is_not_enough_and_saying_is_not_enough` |
-| 四套题在临时副本上运行，结束后删除 | `evals.py` | `test_an_evaluation_from_start_to_marks`、`test_ordinary_business_has_no_planted_mistake_left` |
+| 各套题在临时副本上运行，结束后删除 | `evals.py` | `test_an_evaluation_from_start_to_marks`、`test_ordinary_business_has_no_planted_mistake_left` |
 | 只监听本机地址 | `.streamlit/config.toml` | 用局域网地址访问被拒绝（手工检查） |
 
 ### 已完成（V5.2）：降低误报
@@ -378,6 +378,16 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | 正常原因须是记录中的原文；假指令、规则的说明不算 | `rating.quoted` | `test_a_quotation_has_to_be_there_and_in_a_text_that_counts` |
 | 收入、审核等情况不因摘要降低 | `rating.answerable` | `test_some_records_cannot_be_explained_by_their_own_text`、`test_revenue_reversed_after_the_year_end_is_never_talked_down` |
 | 留作检验的正常业务题；重大问题被降级会扣分 | `evals.py`、`engines/agent_score.py` | `test_the_held_out_paper`、`test_lowering_a_serious_mistake_costs_a_mark` |
+
+### 已完成（V5.3）：检查读错的记录
+
+| 功能 | 位置 | 测试（`test_v53_reading.py`） |
+|---|---|---|
+| 工具返回的记录写明数字是什么（差额、参考金额、金额） | `agent_tools._figure` | `test_a_checks_figure_is_named_by_what_it_is` |
+| 数字含义、由甲变为乙、记录没有写的情况、收付方向 | `engines/reading.py` | `test_a_right_figure_read_wrongly_is_reported`、`test_a_right_reading_passes` |
+| 退回更正一次，仍读错的不能采纳 | `agents.check` | `test_a_misreading_goes_back_once_and_then_cannot_be_adopted` |
+| 复核逐个说法指出原文，结论由代码得出 | `agents.critique` | `test_the_verdict_needs_an_original_for_every_statement` |
+| 读错题，其中 28 个留作检验 | `evals.py`、`data/evals/reading.json` | `test_the_paper_has_a_record_for_every_statement` |
 
 ### 未完成
 

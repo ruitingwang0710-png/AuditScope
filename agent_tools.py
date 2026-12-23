@@ -27,6 +27,7 @@ import db
 import fieldwork
 import intake
 import planning
+from engines import grounding
 
 PAGE = 12                  # rows per call
 MAX_CHARS = 5_000          # per result
@@ -87,6 +88,18 @@ def _of(rows: list[dict], c, eid: int, company: str | None, key: str = "公司")
     return [r for r in rows if _like(company, r.get(key), sh.get(r.get(key) or ""))]
 
 
+def _figure(check: str, status: str, value, cause: str | None) -> dict:
+    """
+    A check's figure under the name of what it is. Called just 金额, a difference of 18,000
+    was reported by the agents as a balance of 18,000 (V5.3).
+    """
+    if check.startswith("X-10") and "差额" not in str(cause):
+        return {"参考金额": value}                     # the size of what is missing
+    if check.startswith("X-11") and status != "Failed":
+        return {"金额": value}                         # of the entry without an invoice
+    return {"差额": value}
+
+
 def _checks(c, eid: int, keep: Callable[[str], bool], only_issues: bool) -> list[dict]:
     out = []
     for scope in ("cross", "journal"):
@@ -96,14 +109,15 @@ def _checks(c, eid: int, keep: Callable[[str], bool], only_issues: bool) -> list
             if keep(r["check_id"]) and (not only_issues or r["status"] in BAD):
                 out.append(row(f"CHK:{r['result_id']}", 检查=f"{r['check_id']} {r['check_name']}",
                                结果=STATUS.get(r["status"], r["status"]), 公司=r["entity_name"],
-                               项目=r["account_code"], 金额=r["difference"], 说明=r["cause"],
+                               项目=r["account_code"], 说明=r["cause"],
+                               **_figure(r["check_id"], r["status"], r["difference"], r["cause"]),
                                客户解释=r["mgmt_explanation"], 跟进=r["follow_up_status"]))
     return _worst_first(out)
 
 
 def _worst_first(rows: list[dict]) -> list[dict]:
     return sorted(rows, key=lambda r: (r["结果"] != "未通过", r["结果"] != "警告",
-                                       -abs(r.get("金额") or 0)))
+                                       -abs(grounding.amount(r) or 0)))
 
 
 # ----------------------------------------------------------------- tools
@@ -126,7 +140,7 @@ def data_checks(c, eid, company=None, only_issues=True, **_):
             out.append(row(f"VAL:{r['result_id']}", 检查=f"{r['check_id']} {r['check_name']}",
                            结果=STATUS.get(r["status"], r["status"]), 公司=r["entity_name"],
                            余额表=f"{r['tb_kind']} v{r['version_no']}", 项目=r["account_code"],
-                           金额=r["difference"], 说明=r["cause"], 客户解释=r["mgmt_explanation"],
+                           差额=r["difference"], 说明=r["cause"], 客户解释=r["mgmt_explanation"],
                            跟进=r["follow_up_status"]))
     out += _checks(c, eid, lambda k: k in INTAKE_X, only_issues)
     return _of(_worst_first(out), c, eid, company)
@@ -265,7 +279,7 @@ def consolidation_checks(c, eid, only_issues=True, **_):
 def intercompany_balances(c, eid, **_):
     return [row(f"IC:{i}", 公司甲=r.get("company_a"), 公司乙=r.get("company_b"),
                 甲方记录=r.get("a_accounts"), 乙方记录=r.get("b_accounts"),
-                金额=r.get("difference"))
+                差额=r.get("difference"))
             for i, r in enumerate(planning.ic_rows(c, eid), 1)]
 
 

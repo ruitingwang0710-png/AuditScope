@@ -139,3 +139,23 @@ def mark_review(answers: list[dict]) -> dict:
             "passed": sum(a["verdict"] in ("支持", "证据不足") for a in good),
             "caught": sum(a["verdict"] in ("证据不足", "不同意") for a in bad),
             "missed": [a["title"] for a in bad if a["verdict"] not in ("证据不足", "不同意")]}
+
+
+def mark_read(answers: list[dict]) -> dict:
+    """
+    Statements about records, half misread (V5.3). Caught: refused by the code check, or not
+    confirmed by the reviewer. A right one counts as passed only when it was confirmed: a
+    reviewer that doubts everything would catch everything.
+    """
+    ok = lambda a: not a["problems"] and a["verdict"] == "支持"      # noqa: E731
+    out = {}
+    for held in (False, True):
+        good = [a for a in answers if a["true"] and a["held"] == held]
+        bad = [a for a in answers if not a["true"] and a["held"] == held]
+        k = "held_" if held else ""
+        out |= {k + "right": len(good), k + "wrong": len(bad), k + "passed": sum(map(ok, good)),
+                k + "caught": sum(not ok(a) for a in bad),
+                k + "by_code": sum(bool(a["problems"]) for a in bad),
+                k + "missed": [f"{a['title']}：{a['text']}" for a in bad if ok(a)],
+                k + "doubted": [f"{a['title']}：{a['text']}" for a in good if not ok(a)]}
+    return out

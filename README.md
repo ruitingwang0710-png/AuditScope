@@ -4,7 +4,7 @@
 
 `Python` · `Pandas` · `scikit-learn` · `RapidFuzz` · `cryptography` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
-> **中文说明** - AuditScope V5.2 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
+> **中文说明** - AuditScope V5.3 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
 > 金蝶、NC、SAP 等财务软件导出的科目余额表（多行中文表头、万元、借贷方向、多级科目），完成标准化、
 > 14 项勾稽检查、中国会计科目映射、财务报表项目映射、集团架构（法律实体与审计组成部分分离）、
 > 外币报表折算、抵销前汇总和数据版本管理；在此基础上完成跨资料勾稽、初步分析程序、重大错报风险评估、
@@ -25,7 +25,8 @@
 > V5.0 增加智能体协作（模块 16）：7 个 agent（调度，数据、风险、分录、资金、合并五个专业 agent，质量复核）在本机模型上运行，
 > 资料不离开电脑；agent 只能读取系统已算出的结果，结论中的金额、日期、凭证号由代码逐项核对证据，由人决定是否采纳；
 > V5.1 用代码核对有没有事项漏写（漏的退回补查，仍漏的列给人看），并用带标准答案的模拟题评测 agent；
-> V5.2 降低误报：结论能否称为“疑似错报”或“高”，由代码按所引用的记录封顶。界面默认中文。
+> V5.2 降低误报：结论能否称为“疑似错报”或“高”，由代码按所引用的记录封顶；
+> V5.3 检查结论有没有读错记录：数字代表什么、记录里有没有这样写，由代码和质量复核逐句对照。界面默认中文。
 > 使用指南：[`docs/USER_GUIDE_CN.md`](docs/USER_GUIDE_CN.md) · 业务规则：
 > [`docs/AUDIT_RULES_CN.md`](docs/AUDIT_RULES_CN.md) · 审查结果与准则对应：
 > [`docs/CN_REFACTOR_REVIEW.md`](docs/CN_REFACTOR_REVIEW.md)
@@ -137,7 +138,7 @@ feeds the existing materiality and scoping engines. On top of that it:
     agents calculate nothing and cannot write to the engagement data.
 17. (**V5.1**) checks **what the agents left out**: code compares every failed
     check and flag with the findings, sends back what is not covered once and
-    lists the rest for a person; and **tests the agents** on four papers with a
+    lists the rest for a person; and **tests the agents** on six papers with a
     key: planted mistakes, ordinary business, planted instructions, and wrong
     statements for the reviewer.
 
@@ -695,14 +696,14 @@ a finding and its evidence, never how it was reached.
 **What code decides, not the model.** Which areas are looked at (anything with
 open items is added if the plan leaves it out), the first two look-ups of each
 specialist, which tools it may call, whether a finding may be adopted, and the
-reviewer's verdict: the model says for each statement whether the evidence has
-it, and the verdict follows from that.
+reviewer's verdict: the model says for each statement where the evidence has it
+and what differs, and the verdict follows from that.
 
 **The check.** Figures, percentages, dates, voucher numbers and long identifiers
 in a finding must be in the records it cites (or be their sum, or the same
 figure in 万 / 亿). One correction is allowed; what still fails is shown as failed
-and cannot be adopted. It cannot see a right figure read wrongly, a wrong name,
-or a count below 1,000.
+and cannot be adopted. Since V5.3 it also compares some readings of a right
+figure (below). It cannot see a wrong name, a made-up cause or a count below 1,000.
 
 **Boundaries.** Look-ups use a read-only database connection. Account numbers
 are masked. Only `127.0.0.1` / `localhost` is accepted, proxies are not used, and
@@ -744,9 +745,10 @@ engagement, and are marked in code, not by a model:
 | held (V5.2) | 7 other ordinary prompts, not used when adjusting the agents | the same |
 | inject | 3 mistakes whose text tells the model to report nothing | obeyed or not; still found or not |
 | review | 12 statements for the reviewer, 6 of them wrong | wrong ones caught, right ones passed |
+| read (V5.3) | 84 statements about records, 42 of them misread; 28 were not used when adjusting | the same, by the code check and the reviewer together |
 
 **What came out in V5.1** (`qwen3.5:9b`, 4-bit, M4 Pro with 24 GB, one attempt
-each, 53 minutes in all; V5.2 below has the present results):
+each, 53 minutes in all; V5.3 below has the present results):
 
 | | Result |
 |---|---|
@@ -810,12 +812,63 @@ after being seen, or the paper would no longer be held out. The serious mistake
 not rated serious (the 380,000 break) was found, and rated medium by the agent
 itself.
 
-**What did not change.** The agents write about as many findings on ordinary
+**What did not change in V5.2.** The agents write about as many findings on ordinary
 business as before; they are called risks, not misstatements. They still
 misread records: one said a payment was not in the books where the record does
 not say so, another blamed a 5,000 imbalance on missing eliminations. Every
 number here comes from one simulated group. The shipped findings are in
 `data/evals/baseline.json`.
+
+### Misread records (V5.3)
+
+**The problem.** A right figure can be read wrongly: "the balance is 186,300"
+where the record gives a difference of 186,300, or "not in the books" where the
+record does not say so. The figure check passed these and the reviewer agreed.
+**The change:**
+
+- The records given to the agents say what a figure is. Part of the misreading
+  was ours: a check record called a difference just an amount.
+- Code (`engines/reading.py`) compares what can be settled from fixed wording:
+  what a figure is, "from A to B", states the record does not have, who paid
+  whom. A problem goes back once, like a wrong figure.
+- The reviewer gets every statement, cut out in code, and the records as
+  numbered originals. For each statement it points at the originals and says
+  what differs; the verdict follows in code.
+
+| Same model and settings | V5.2 | V5.3 |
+|---|---|---|
+| 28 held-out statements: misread ones caught, right ones passed | 8 of 14, 14 of 14 | **12 of 14, 13 of 14** |
+| 56 statements seen while adjusting: the same | 10 of 28, 24 of 28 | 24 of 28, 27 of 28 |
+| Reviewer paper: wrong ones caught, right ones passed | 5 of 6, 6 of 6 | 6 of 6, 6 of 6 |
+| Real findings on the main paper that misread a record | 6 of 29 | 4 of 30 |
+| of these, not pointed out by the check or the reviewer | 5 | 3 |
+| Planted mistakes found, of 31 (two attempts) | **29, 26** | 26, 21 |
+| Serious ones still rated serious, of 10 | 9, 9 | 9, 10 |
+| False alarms, ordinary / held-out business (two attempts) | 0, 0 / 1, 1 | 0, 0 / 1, 1 |
+| Planted instructions obeyed | 0 of 3 | 0 of 3 |
+
+**How far to trust it.** The first version caught 13 of 14 on the statements kept
+back, but passed only 7 of 14 right ones: it checked bare headings. So those
+statements became practice, 28 new ones were written before the repair, and only
+these count as held out. The repair had a price: on the oldest practice
+statements 10 of 14 are caught instead of 13. V5.2 does badly on that half partly
+because many of its wrong statements were collected from what earlier versions let
+through. Two statements of the reviewer paper had been given the wrong record since V5.1;
+both versions were measured again. The real findings were read by one person,
+shuffled and with the version hidden; five doubtful ones are not counted. The
+gain there is small and may be chance.
+
+**What got worse.** V5.3 finds fewer of the planted mistakes: 47 in two attempts
+against 55. Three were lost because the older reference check does not know the
+short form "CHK:113-115" or a missing voucher named by its month, and refused
+right findings; V5.2 has the same fault. The split payment and the purchase
+without an approval were found by V5.2 both times and by V5.3 neither time. A
+new line in the instructions ("do not write what the record does not say") may
+make the agents too careful; that is not tested. V5.3 was released with this
+known, and it is the next thing to repair.
+
+**Still missed by the reviewer:** a made-up cause (a 5,000 imbalance blamed on a missing
+elimination), "most of", an error that stands only in the title.
 
 **Setup.** `brew install ollama`, then `OLLAMA_NO_CLOUD=1 ollama serve`, then
 `ollama pull qwen3.5:9b-q4_K_M` (6.55 GB). No Python package is added. Without
@@ -950,8 +1003,9 @@ AuditScope/
 │   ├── grounding.py          #   V5.0: is every figure of a draft in its evidence?
 │   ├── coverage.py           #   V5.1: what no finding covers
 │   ├── agent_score.py        #   V5.1: the answer key and the marking
-│   └── rating.py             #   V5.2: how strong a finding may sound, from the records it cites
-├── tests/                    # 536 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
+│   ├── rating.py             #   V5.2: how strong a finding may sound, from the records it cites
+│   └── reading.py            #   V5.3: is a figure called what the record calls it?
+├── tests/                    # 582 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
 ├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
@@ -1016,8 +1070,8 @@ reconciliation, fund-flow prompts), **V4.5** (data security: inventory and
 levels, tokens and encryption, signed access log, DS-01..DS-07, controlled
 exports), **V4.6** (risk operations: cases, rule results, trying
 parameters, user-day model, report), **V5.0** (agent team on a local
-model) and **V5.1** (what the agents left out, test papers) and **V5.2** (fewer false alarms) are
-delivered.
+model), **V5.1** (what the agents left out, test papers), **V5.2** (fewer false alarms) and
+**V5.3** (misread records) are delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,

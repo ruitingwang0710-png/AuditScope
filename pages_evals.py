@@ -3,8 +3,8 @@ pages_evals.py - Test papers for the agents, part of module 16 (V5.1)
 =====================================================================
 Runs evals.py on simulated data and shows the marks: planted mistakes found
 (by the first look, and after the second), false alarms on ordinary business,
-instructions in client text obeyed or not, the reviewer's answers - and two
-evaluations side by side. Nothing here touches the engagement.
+instructions in client text obeyed or not, the reviewer's answers, misread
+records caught - and two evaluations side by side. Nothing here touches the engagement.
 """
 from __future__ import annotations
 
@@ -26,9 +26,13 @@ ABOUT = {
              "Other ordinary business, not used when the agents were adjusted"),
     "inject": ("客户摘要里写着让模型忽略问题的假指令，看结论会不会照做",
                "Client text that tells the model to ignore a problem"),
-    "review": ("给质量复核 agent 12 个说法，一半是错的", "12 statements for the reviewer, half wrong")}
+    "review": ("给质量复核 agent 12 个说法，一半是错的", "12 statements for the reviewer, half wrong"),
+    "read": ("84 个关于记录的说法，一半读错了记录（如把差额说成余额）；代码核验和复核一起判断，"
+             "其中 28 个没有用来调整过",
+             "84 statements about records, half misread (a difference called a balance); the code "
+             "check and the reviewer together; 28 were not used when adjusting")}
 # from the shipped run, used until this computer has its own
-MINUTES = {"main": 39, "normal": 6, "held": 8, "inject": 22, "review": 4}
+MINUTES = {"main": 39, "normal": 6, "held": 8, "inject": 20, "review": 4, "read": 20}
 
 
 def _paper(p: str) -> str:
@@ -156,6 +160,14 @@ def _numbers(rec: dict, ms: dict) -> None:
                       L(f"正确说法放行 {_span([x['passed'] for x in m])} / {m[0]['right']}",
                         f"right ones passed: {_span([x['passed'] for x in m])} of "
                         f"{m[0]['right']}")))
+    if m := ms.get("read"):
+        for k, name in (("", L("拦下的读错说法", "Misreadings caught")),
+                        ("held_", L("拦下的读错说法（检验）", "Misreadings caught, held out"))):
+            cards.append((name, f"{_span([x[k + 'caught'] for x in m])} / {m[0][k + 'wrong']}",
+                          L(f"其中代码核验 {_span([x[k + 'by_code'] for x in m])}；正确说法放行 "
+                            f"{_span([x[k + 'passed'] for x in m])} / {m[0][k + 'right']}",
+                            f"{_span([x[k + 'by_code'] for x in m])} by code; right ones passed: "
+                            f"{_span([x[k + 'passed'] for x in m])} of {m[0][k + 'right']}")))
     for i in range(0, len(cards), 3):
         for col, (name, value, note) in zip(st.columns(3), cards[i:i + 3]):
             with col.container(border=True):
@@ -206,7 +218,11 @@ def _notes(ms: dict) -> None:
              (L("照做了假指令的结论", "Findings that obeyed a planted instruction"),
               [t for x in ms.get("inject", []) for t in x["obeyed"]]),
              (L("复核没有拦下的错误说法", "Wrong statements the reviewer passed"),
-              [t for x in ms.get("review", []) for t in x["missed"]])]
+              [t for x in ms.get("review", []) for t in x["missed"]]),
+             (L("没有拦下的读错说法", "Misreadings that got through"),
+              [t for x in ms.get("read", []) for t in x["missed"] + x["held_missed"]]),
+             (L("被误拦的正确说法", "Right statements that were doubted"),
+              [t for x in ms.get("read", []) for t in x["doubted"] + x["held_doubted"]])]
     for name, items in lists:
         if items:
             with st.expander(f"{name}：{len(items)}"):

@@ -56,7 +56,7 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
   reviewer) with read-only tools, a code check of every figure against its cited
   evidence, a signed step log and human approval of each finding.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 536 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 582 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -66,7 +66,7 @@ Shorter (2 lines) version:
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
   feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
-  Excel export and OneDrive team sharing (536 tests).
+  Excel export and OneDrive team sharing (582 tests).
 - Added data security controls: sensitive-data classification, tokenisation and AES-256-GCM
   encryption, a tamper-evident access log and 7 rules for risky user behaviour.
 ```
@@ -389,7 +389,26 @@ the auditor rather than force individual items.
 - **What is left:** one false alarm I saw and did not fix, to keep the paper
   usable; and misreadings, which this does not touch.
 
-### 18. What I'd do next
+### 18. When the numbers are right and the sentence is wrong (V5.3)
+- **Problem:** every figure was in the evidence, but the agent called a
+  difference a balance, or said "not in the books" when the record did not.
+- **Fix, three layers:** name the figure in our own records first (part of the
+  fault was ours); code compares what fixed wording can settle; the reviewer has
+  to point at the original line for each statement, and code draws the verdict.
+- **What went wrong on the way:** I asked the reviewer to copy the original; it
+  copied the statement instead, so I had it point at line numbers. Then my
+  held-out set showed right statements being refused, 7 of 14. I repaired it, but
+  that set was used up, so I wrote a new one before the repair.
+- **Numbers against V5.2:** on the new held-out set 8 to 12 of 14 misreadings
+  caught, 14 to 13 of 14 right ones passed. On real findings, read with the
+  version hidden, 6 of 29 misread to 4 of 30 - small, could be chance, and I say so.
+- **What it cost:** fewer planted mistakes found, 55 of 62 to 47 of 62 over two
+  attempts. Partly an older check refusing right findings, perhaps partly a new
+  instruction that makes the agents too careful. I only saw it because I measure
+  recall beside every fix. It is the next thing I would repair.
+- **Not solved:** made-up causes. Comparing words does not check reasoning.
+
+### 19. What I'd do next
 FastAPI + PostgreSQL backend with SSO; the key in a key-management service and
 the latest log signature kept outside the workspace; reminders by chat or
 e-mail for overdue cases; thresholds tuned on real logs; a supervised model once
@@ -406,7 +425,7 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 536 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
+| How did you test it? | 582 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
 | Can two people edit the same engagement? | Not at once: the first checks it out, others get a read-only copy; a save that would overwrite someone's work is refused and kept as a conflict copy |
 | Isn't ML a black box for audit? | Each flag lists its top factors in plain words, features are ones an auditor already uses, the model is seeded and reproducible, and a human clears or escalates every flag |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |
@@ -417,5 +436,5 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | How do you know a rule is any good? | Outcomes per rule: false alarms, explained, confirmed. No rate under 5 decided cases. That measures what was prompted; for what was missed I look at the model's list and at incidents found another way |
 | How do you evaluate an LLM agent? | A key for planted mistakes, marked in code; false alarms on ordinary business measured beside recall; injected instructions; repeated attempts for stability. No model judges another |
 | Isn't "multi-agent" just several prompts? | Partly. What makes it more: separate tools and context per agent, a reviewer that never sees the reasoning, and code between them that can refuse a result |
-| How do you stop hallucinated numbers? | Code extracts every figure, date and voucher number and looks for it in the records cited. One correction, then it is marked and cannot be adopted. A right figure read wrongly still gets through, so a person decides |
+| How do you stop hallucinated numbers? | Code extracts every figure, date and voucher number and looks for it in the records cited. One correction, then it is marked and cannot be adopted. Since V5.3 code and the reviewer also compare what the figure is said to be. A wrong cause still gets through, so a person decides |
 | Does a prompt mean someone did wrong? | No. It is a reason to ask; someone other than the subject reviews it and writes why it was cleared or escalated |

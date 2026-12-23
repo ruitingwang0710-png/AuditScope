@@ -28,6 +28,12 @@ _STANDARD = re.compile(r"第\s*\d{3,4}\s*号")
 _NUM = re.compile(r"(?<![A-Za-z0-9_.])(?<!\d,)[-+]?(\d[\d,]*(?:\.\d+)?)\s*(万|亿|%|％)?")
 _ID_DIGITS = 12
 UNIT = {"万": 1e4, "亿": 1e8}
+AMOUNTS = ("金额", "差额", "参考金额")      # a record has one of these, by what the figure is
+
+
+def amount(r: dict) -> float | None:
+    """The record's own figure, signed, whatever it is called."""
+    return next((r[k] for k in AMOUNTS if isinstance(r.get(k), (int, float))), None)
 
 
 def _dates(text: str) -> set[str]:
@@ -39,13 +45,19 @@ def _vouchers(text: str) -> set[str]:
 
 
 def _strip(text: str) -> str:
+    """Without dates, numbers of vouchers and the like; every other character keeps its place."""
     for rx in (_VOUCHER, _DATE, _MONTH, _REF, _RULE, _STANDARD):
-        text = rx.sub(" ", text)
+        text = rx.sub(lambda m: " " * len(m[0]), text)
     return text
 
 
 def figures(text: str) -> list[tuple[str, float, float]]:
     """(as written, value, tolerance) for each figure that must be supported."""
+    return [x[2:] for x in spans(text)]
+
+
+def spans(text: str) -> list[tuple[int, int, str, float, float]]:
+    """The same with where each stands in the text: (start, end, as written, value, tolerance)."""
     out = []
     for m in _NUM.finditer(_strip(text)):
         raw, unit = m[1].rstrip(","), m[2]
@@ -61,7 +73,7 @@ def figures(text: str) -> list[tuple[str, float, float]]:
             continue                                  # a count
         elif 1900 <= v <= 2100 and "," not in raw and not places:
             continue                                  # a year
-        out.append((m[0].strip(), v * scale, 0.5 * 10 ** -places * scale + 1e-6))
+        out.append((*m.span(), m[0].strip(), v * scale, 0.5 * 10 ** -places * scale + 1e-6))
     return out
 
 
@@ -78,7 +90,7 @@ def _values(records: list[dict]) -> list[float]:
     text = " ".join(json.dumps(r, ensure_ascii=False) for r in records)
     vals = [abs(float(x.replace(",", ""))) for x in
             re.findall(r"\d[\d,]*(?:\.\d+)?", text) if x.strip(",")]
-    amounts = [abs(r["金额"]) for r in records if isinstance(r.get("金额"), (int, float))]
+    amounts = [abs(a) for a in map(amount, records) if a is not None]
     if len(amounts) > 1:
         vals.append(round(sum(amounts), 2))
     return vals

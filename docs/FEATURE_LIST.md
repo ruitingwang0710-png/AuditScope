@@ -255,6 +255,15 @@ Agents over the results of modules 1-12, on a model that runs on this computer.
 | 4 | Ordinary-business papers rated by the rules themselves; a second, held-out paper | 16 | done |
 | 5 | Serious planted mistakes still rated serious, as a mark | 16 | done |
 
+### V5.3 - misread records (done)
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | Records given to the agents name each figure: difference, reference amount, effect on profit | 16 | done |
+| 2 | Code check of readings: what a figure is, "from A to B", states the record does not have, who paid whom | 16 | done |
+| 3 | Reviewer compares every statement and points at the originals | 16 | done |
+| 4 | Test paper of 84 statements, 28 of them held out | 16 | done |
+
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at
 acquisition and goodwill, dividends and investment income, opening retained

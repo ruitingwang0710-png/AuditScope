@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import re
 
+from engines import grounding
+
 MISSTATED, RISK, TO_CONFIRM = "疑似错报", "风险", "需补充资料"
 HIGH, MEDIUM = "高", "中"
 PROOF, RATED, PROMPT, COPY, WEAK = "proof", "high", "risk", "copy", "weak"
@@ -42,7 +44,7 @@ _PUNCT = re.compile(r"[\s，。；：、,.;:“”\"'（）()【】\[\]]+")
 def strength(r: dict) -> str:
     kind = str(r.get("ref") or "").split(":")[0]
     if (r.get("结果") == "未通过" or kind == "MIS" or r.get("账面已记录") == "否"
-            or (kind == "IC" and r.get("金额"))):
+            or (kind == "IC" and grounding.amount(r))):
         return PROOF
     if r.get("严重程度") == HIGH:
         return RATED

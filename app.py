@@ -60,7 +60,7 @@ TPL = os.path.join(HERE, "data", "templates")
 
 st.set_page_config(page_title="AuditScope", page_icon=":material/fact_check:",
                    layout="wide")
-APP_VERSION = "5.2"
+APP_VERSION = "5.3"
 
 # ============================================================ Language + display labels
 LANGS = {"zh": "中文", "en": "English"}

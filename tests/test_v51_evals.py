@@ -252,7 +252,7 @@ def quick(agents_master, monkeypatch, tmp_path):
 
     def make(name, seed=0, temperature=0.0):
         made.append((seed, temperature))
-        return Scripted(findings={"journal": [finding()]}, review=["没有"])
+        return Scripted(findings={"journal": [finding()]}, review=["没有写"])
     return str(tmp_path / "agent_evals.db"), make, made
 
 
