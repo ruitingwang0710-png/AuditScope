@@ -19,9 +19,11 @@ from pages_cn import L
 
 ABOUT = {
     "main": ("演示集团，预先埋了 31 处问题，看能找到多少", "The demo group with 31 planted mistakes"),
-    "second": ("另一个行业的第二家集团，埋了 34 处问题，其中 6 处是第一家没有的错法；agent 从没在它上面调整过",
+    "second": ("另一个行业的第二家集团，埋了 34 处问题，其中 6 处是第一家没有的错法；V5.5 修复的问题"
+               "是在它上面发现的，修改只在第一家上调试",
                "Another group in another trade: 34 planted mistakes, 6 of a kind the first group "
-               "does not have. The agents were never adjusted on it"),
+               "does not have. The faults repaired in V5.5 were found on it; the repairs were "
+               "worked out on the first group"),
     "normal": ("只有正常业务，但会触发规则；说成错报或标为“高”就算误报",
                "Ordinary business that trips rules; calling it a misstatement or High is a false "
                "alarm"),
@@ -35,7 +37,7 @@ ABOUT = {
              "84 statements about records, half misread (a difference called a balance); the code "
              "check and the reviewer together; 28 were not used when adjusting")}
 # from the shipped run, used until this computer has its own
-MINUTES = {"main": 28, "second": 27, "normal": 5, "held": 5, "inject": 12, "review": 3, "read": 16}
+MINUTES = {"main": 31, "second": 26, "normal": 5, "held": 5, "inject": 12, "review": 3, "read": 16}
 
 
 PLANTED = ("main", "second")
@@ -313,9 +315,11 @@ def page_evals(ctx: dict) -> None:
             _cases(ms[p], p)
     _notes(ms)
     _compare(recs)
-    st.caption(L("局限：两家集团都是模拟的，错误也由规则先报出来，真实项目的表现会不同。提示词在第一家上调过，"
-                 "第二家没有，所以更该看第二家的成绩。“找到”只表示引用了对的记录并写到了这件事，不代表分析正确。",
+    st.caption(L("局限：两家集团都是模拟的，错误也由规则先报出来，真实项目的表现会不同。agent 在第一家上调过，"
+                 "第二家只用来发现问题（V5.5 修了其中几个），所以第二家的成绩更可信，但也不再是全新的题。"
+                 "“找到”只表示引用了对的记录并写到了这件事，不代表分析正确。",
                  "Limits: both groups are simulated and the rules raise every mistake first, so a "
-                 "real engagement will differ. The prompts were adjusted on the first group and "
-                 "not on the second, whose marks say more. 'Found' means the right record is "
+                 "real engagement will differ. The agents were adjusted on the first group; "
+                 "the second only showed faults, some repaired in V5.5, so its marks say more but it "
+                 "is no longer an unseen test. 'Found' means the right record is "
                  "cited and the matter is named, not that the analysis is right."))

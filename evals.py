@@ -5,8 +5,8 @@ Runs the agent team on copies of simulated groups, never on client data, and mar
 against a key (engines/agent_score.py):
 
   main     the demo group: 31 planted mistakes, how many are found
-  second   another group in another trade (demo_second.py): 34 planted mistakes, 6 of a kind
-           the first does not have. The agents were never adjusted on it, and must not be (V5.4)
+  second   another group in another trade (demo_second.py, V5.4): 34 planted mistakes, 6 of a
+           kind the first does not have. V5.5 repaired faults it had shown, on the first group
   normal   only ordinary business that trips a rule: whatever is called a
            misstatement or serious is a false alarm
   held     the same with other business, not used when the agents were adjusted

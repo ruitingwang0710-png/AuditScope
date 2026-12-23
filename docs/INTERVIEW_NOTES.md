@@ -56,7 +56,7 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
   reviewer) with read-only tools, a code check of every figure against its cited
   evidence, a signed step log and human approval of each finding.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 632 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 694 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -66,7 +66,7 @@ Shorter (2 lines) version:
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
   feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
-  Excel export and OneDrive team sharing (632 tests).
+  Excel export and OneDrive team sharing (694 tests).
 - Added data security controls: sensitive-data classification, tokenisation and AES-256-GCM
   encryption, a tamper-evident access log and 7 rules for risky user behaviour.
 ```
@@ -430,7 +430,24 @@ the auditor rather than force individual items.
 - **Limits:** I wrote both groups, and the rules raise every mistake before an agent sees
   it. It does not show what the rules miss.
 
-### 20. What I'd do next
+### 20. Repairing without spoiling the test (V5.5)
+- **Problem:** the second group showed four faults. If I repair them while looking at that
+  group, its marks go up and mean nothing.
+- **What I did:** I looked for the same faults on the first group, repaired them there, froze
+  the code, and ran the second group once. Whatever came out is what I report.
+- **Numbers, two attempts:** second group 30 and 29 to 32 and 32 of 34; serious ones still
+  rated serious 6 and 8 to 7 and 9 of 10; right findings the reviewer doubted, 6 of 63 to 2
+  of 68. First group 31 of 31 twice - I would not quote that alone, it is where I tried the
+  repairs.
+- **What it cost:** a reviewer that refuses fewer right findings lets more wrong ones pass.
+  On the held-out statements it catches 10 of 14 misreadings instead of 12, and passes all
+  14 right ones. I stopped there: tuning until that number is good uses up the statements.
+- **The idea I would keep:** do not ask a small model "is this wrong?". Ask it to point at
+  the words that say the opposite, then let code check that the words exist and differ.
+- **Limits:** the faults were found on the second group, so it is no longer unseen. The next
+  honest test needs a third one.
+
+### 21. What I'd do next
 FastAPI + PostgreSQL backend with SSO; the key in a key-management service and
 the latest log signature kept outside the workspace; reminders by chat or
 e-mail for overdue cases; thresholds tuned on real logs; a supervised model once
@@ -447,7 +464,7 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 632 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
+| How did you test it? | 694 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
 | Can two people edit the same engagement? | Not at once: the first checks it out, others get a read-only copy; a save that would overwrite someone's work is refused and kept as a conflict copy |
 | Isn't ML a black box for audit? | Each flag lists its top factors in plain words, features are ones an auditor already uses, the model is seeded and reproducible, and a human clears or escalates every flag |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |

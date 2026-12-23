@@ -402,6 +402,19 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | X-03 更正：贷方科目按贷方余额比较 | `cross_checks.schedule_vs_tb` | `test_a_schedule_of_payables_is_compared_on_the_credit_side` |
 | JE-05 更正：公司名中的“无”不再命中 | `journal_checks.DEFAULT_JE` | `test_a_place_name_is_not_an_odd_description` |
 
+### 已完成（V5.5）：修复第二家集团测出的问题
+
+| 功能 | 位置 | 测试（`test_v55_missed.py`） |
+|---|---|---|
+| 针对某一凭证、发票或收付款的警告纳入防漏，时间差除外 | `agent_tools.pending` | `test_warnings_about_one_event_are_pending`、`test_every_kind_of_timing_difference_is_known` |
+| 补查分批进行，每项都问到一次 | `agents.second_look` | `test_the_second_look_goes_on_until_everything_was_asked_about` |
+| 使利润增加的凭证不因自己的摘要降级 | `agent_tools._raises_profit`、`engines/rating.py` | `test_an_entry_that_raises_the_profit_cannot_explain_itself` |
+| 否定的说法（“没有未入账”）不再误拒 | `reading._DENIED` | `test_a_denied_claim_is_not_refused`、`test_a_claim_is_still_refused` |
+| 金额安错科目或公司、收付先后说反 | `reading._owners`、`reading._orders` | `test_a_figure_of_another_account_or_company_is_reported`、`test_the_order_of_money_in_and_out` |
+| 复核的“不一致”须指出相反的原文，由代码核对 | `agents._conflict`、`reading.repeats` | `test_a_disagreement_needs_words_that_contradict` |
+| 变动后的金额说成变动额；原文没有写到的事实或原因；不含事实的评语 | `reading._amounts_of_change`、`agents._conflict`、`reading.judges` | `test_a_new_balance_is_not_the_increase`、`test_a_disagreement_needs_words_that_contradict`、`test_an_opinion_needs_no_record_and_a_fact_does` |
+| 更正：以“应收账款”开头的句子曾被当成建议，没有复核 | `reading._ADVICE` | `test_a_sentence_about_receivables_is_not_advice` |
+
 ### 未完成
 
 | 内容 | 阶段 | 说明 |

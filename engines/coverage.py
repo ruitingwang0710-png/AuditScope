@@ -79,6 +79,13 @@ def named(r: dict, text: str) -> bool:
             or any(n in text for n in _names(r)))
 
 
+def _rank(r: dict) -> int:
+    """Failed checks and what is rated high, then medium flags, then warnings."""
+    if r.get("结果") == "未通过" or r.get("严重程度") == "高" or r.get("舞弊相关"):
+        return 0
+    return 2 if r.get("结果") == "警告" else 1
+
+
 def matters(rows: list[dict]) -> list[list[dict]]:
     """Pending records grouped into matters, the most serious and largest first."""
     by: dict[tuple, list[dict]] = {}
@@ -93,9 +100,7 @@ def matters(rows: list[dict]) -> list[list[dict]]:
             a = _amount(r)
             single.setdefault((_name(r), r.get("公司"), a) if a else r["ref"], []).append(r)
     out += single.values()
-    return sorted(out, key=lambda rs: (
-        not any(r.get("结果") == "未通过" or r.get("严重程度") == "高" or r.get("舞弊相关")
-                for r in rs), -max(_size(r) for r in rs)))
+    return sorted(out, key=lambda rs: (min(map(_rank, rs)), -max(map(_size, rs))))
 
 
 def unmentioned(rows: list[dict], findings: list[dict]) -> list[tuple[list[dict], bool]]:

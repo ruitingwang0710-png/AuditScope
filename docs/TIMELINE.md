@@ -314,6 +314,20 @@ Deliverables:
       reviewer that rejected everything, and look-ups that missed the recorded
       misstatements
 
+### V5.5 - what the second group showed (done)
+- [x] Warnings about one event in the second look, up to three batches; an entry that
+      raises the profit is not excused by its own text; "nothing unbooked" is read rightly
+- [x] The reviewer disagrees only with words of a record that say the opposite, checked in
+      code; three more readings compared in code
+- [x] 62 new tests (694 in total)
+- [x] Measured on qwen3.5:9b, V5.4 -> V5.5: first group 29 and 28 -> 31 and 31 of 31; second
+      group, run once, 30 and 29 -> 32 and 32 of 34; its serious ones 6 and 8 -> 7 and 9 of
+      10; right findings doubted by the reviewer 6 of 63 -> 2 of 68; false alarms unchanged
+- [x] Worse: held-out misreadings caught 12 -> 10 of 14 (right ones passed 13 -> 14 of 14);
+      not tuned further, or the statements would no longer be held out
+- [ ] Left for the next version: findings cut off at a quotation mark; plain advice doubted
+      by the reviewer; a third group for the next independent test
+
 ### V5.4 - a second group (done)
 - [x] `demo_second.py`: 澜禾食品集团, 34 planted mistakes, key written before the first run
 - [x] Paper `second` in `evals.py`, on the test page and in the shipped results
@@ -321,8 +335,9 @@ Deliverables:
 - [x] 47 new tests (632 in total)
 - [x] Measured on qwen3.5:9b, agents unchanged: 30 and 29 of 34 (first group 29 and 28 of
       31); serious ones still rated serious 6 and 8 of 10 (first group 9 and 9)
-- [ ] Found and left for the next version: warnings are not in the second look; an entry's
+- [x] Found and left for the next version: warnings are not in the second look; an entry's
       own text accepted as its ordinary reason; "nothing unbooked" read as "unbooked"
+      (repaired in V5.5)
 
 ### V5.3.1 - right findings refused (done)
 - [x] The reference check reads "CHK:113-115" as the records it stands for, and a

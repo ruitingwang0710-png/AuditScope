@@ -752,6 +752,24 @@ agents' files are the same as in V5.3.1.
 | The checks (X-03, JE-05) were repaired | they are rules with a right answer, not the thing under test; the first group's records are unchanged |
 | The file writers of `demo_cn.py` take the group as a parameter | one set of formats; the first group's 20 files are byte for byte the same |
 
+## 5m. Architecture (V5.5 - what the second group showed)
+
+Four faults were found on the second group. They were looked for, repaired and tried on
+the first group, where all four can be seen too; the second group was then run once.
+No table changes and no new package.
+
+| Choice | Reason |
+|---|---|
+| Warnings about one voucher, invoice or payment join the second look; the others stay out | a sale without an invoice is only a warning. Warnings about units or timing are many and ordinary |
+| Up to three batches of six, each matter asked about once | with one batch, what came seventh was never asked about |
+| An entry that raises the profit is not lowered for its own description | "moved to construction in progress" is what the entry does, not a reason |
+| "Nothing unbooked" is not read as "unbooked" | the check looked for the word without looking at what stood before it |
+| To disagree, the reviewer has to point at words of a record that say otherwise; code looks whether they are there and differ from the statement | it had refused right findings for being short, for a minus sign, for being a judgement |
+| That question filters and does not search | asked about every statement, it caught none of 13 misread ones |
+| The question has three answers: opposite, not in the record, the same. A quotation that gives the same name another figure or count is a contradiction; a bare opinion ("the data is inconsistent") needs no record | with only "opposite or not", a made-up cause was "not opposite" and passed; four plainly misread practice statements that the reviewer had caught were let through |
+| Three more readings are compared in code: a figure given to another account or company, money in and out told the other way round, a new balance called an increase | the records settle these; on 300 stored findings of the first group they reported two, both misread |
+| Tried and dropped: one question per part of a sentence; statements without record numbers; "an account that no cited record names" | half of the right findings refused; nearly everything passed; 4 of 7 hits were right findings |
+
 ## 6. V1 MVP implementation boundary
 
 **In:** Modules 1-7 + Module 9 lite dashboard; exact-match hash; SQLite

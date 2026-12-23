@@ -20,7 +20,9 @@ An ordinary reason lowers a finding to "需补充资料", never removes it: a pe
 gets the document. The reason has to be a quotation from the entry text, the bank's
 text or the client's answer; the words of a rule do not count. Some records cannot be
 explained by their own text (`answerable`): text is written by the people being
-audited. Pure functions, no model.
+audited, and what an entry says of itself does not show that it may raise the profit
+(V5.5: repairs "moved to construction in progress" had explained themselves away).
+Pure functions, no model.
 """
 from __future__ import annotations
 
@@ -54,11 +56,11 @@ def strength(r: dict) -> str:
 
 
 def answerable(r: dict) -> bool:
-    """Could text in this record explain it? Not revenue, not controls, not missing entries."""
+    """Could text in this record explain it? Not what raises profit, not controls, not gaps."""
     s = strength(r)
     if s == PROOF:                             # only the client's answer to that very check
         return r.get("结果") == "未通过" and bool(r.get("客户解释"))
-    return (s == RATED and not r.get("涉及收入")
+    return (s == RATED and not r.get("涉及收入") and not r.get("增加利润")
             and not any(x in str(r.get("命中规则") or "") for x in CONTROL)
             and any(r.get(k) for k in TEXT))
 

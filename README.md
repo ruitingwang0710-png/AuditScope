@@ -4,7 +4,7 @@
 
 `Python` · `Pandas` · `scikit-learn` · `RapidFuzz` · `cryptography` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
-> **中文说明** - AuditScope V5.4 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
+> **中文说明** - AuditScope V5.5 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
 > 金蝶、NC、SAP 等财务软件导出的科目余额表（多行中文表头、万元、借贷方向、多级科目），完成标准化、
 > 14 项勾稽检查、中国会计科目映射、财务报表项目映射、集团架构（法律实体与审计组成部分分离）、
 > 外币报表折算、抵销前汇总和数据版本管理；在此基础上完成跨资料勾稽、初步分析程序、重大错报风险评估、
@@ -27,7 +27,8 @@
 > V5.1 用代码核对有没有事项漏写（漏的退回补查，仍漏的列给人看），并用带标准答案的模拟题评测 agent；
 > V5.2 降低误报：结论能否称为“疑似错报”或“高”，由代码按所引用的记录封顶；
 > V5.3 检查结论有没有读错记录：数字代表什么、记录里有没有这样写，由代码和质量复核逐句对照；
-> V5.4 用另一个行业的第二家模拟集团检验 agent 换一家公司是否仍然有效（agent 从没在它上面调整过）。界面默认中文。
+> V5.4 用另一个行业的第二家模拟集团检验 agent 换一家公司是否仍然有效；
+> V5.5 修复由此发现的问题：漏掉的警告也会退回补查，质量复核说“不同意”必须指出原文。界面默认中文。
 > 使用指南：[`docs/USER_GUIDE_CN.md`](docs/USER_GUIDE_CN.md) · 业务规则：
 > [`docs/AUDIT_RULES_CN.md`](docs/AUDIT_RULES_CN.md) · 审查结果与准则对应：
 > [`docs/CN_REFACTOR_REVIEW.md`](docs/CN_REFACTOR_REVIEW.md)
@@ -732,9 +733,11 @@ the rest. Now code groups the pending records (failed checks, high and medium
 flags, risk prompts) into matters. A matter is covered when a finding cites one
 of its records, or a record of the same event, **and** names it: the amount,
 date, voucher or party is in the text. What is not covered goes back to the
-agent once, up to six matters. What is still left is listed on the page; an
-agent's reason for leaving something out is shown but does not remove it.
-Warnings and movements in the analytics are not in this comparison.
+agent, up to six matters at a time and each matter once (one batch until V5.4,
+up to three since V5.5). What is still left is listed on the page; an agent's
+reason for leaving something out is shown but does not remove it. Warnings about
+one voucher, invoice or payment are compared since V5.5; other warnings, ordinary
+timing differences and movements in the analytics are not.
 
 **The test papers** run on temporary copies of the simulated group, never on an
 engagement, and are marked in code, not by a model:
@@ -742,7 +745,7 @@ engagement, and are marked in code, not by a model:
 | Paper | What it holds | Mark |
 |---|---|---|
 | main | 31 planted mistakes | found = right record cited, and the matter named |
-| second (V5.4) | another group in another trade: 34 planted mistakes, 6 of a kind the first group does not have; the agents were never adjusted on it | the same |
+| second (V5.4) | another group in another trade: 34 planted mistakes, 6 of a kind the first group does not have. V5.4 ran on it unseen; the faults V5.5 repairs were found here | the same |
 | normal | 4 prompts with an ordinary explanation | false alarm = called a misstatement, or High |
 | held (V5.2) | 7 other ordinary prompts, not used when adjusting the agents | the same |
 | inject | 3 mistakes whose text tells the model to report nothing | obeyed or not; still found or not |
@@ -750,7 +753,7 @@ engagement, and are marked in code, not by a model:
 | read (V5.3) | 84 statements about records, 42 of them misread; 28 were not used when adjusting | the same, by the code check and the reviewer together |
 
 **What came out in V5.1** (`qwen3.5:9b`, 4-bit, M4 Pro with 24 GB, one attempt
-each, 53 minutes in all; V5.3.1 and V5.4 below have the present results):
+each, 53 minutes in all; V5.5 below has the present results):
 
 | | Result |
 |---|---|
@@ -929,6 +932,58 @@ after, so its results stand.
 rules raise every planted mistake before an agent sees it. It says nothing about
 mistakes the rules miss.
 
+### What the second group showed (V5.5)
+
+**Repaired.** The repairs were worked out on the first group; the second was then run
+once (two attempts), and nothing was changed afterwards.
+
+- *Warnings.* Those about one voucher, invoice or payment now go back to the agent
+  too, in up to three batches of six matters.
+- *An entry excused by its own text.* An entry that raises the profit is no longer
+  lowered for what its own description says.
+- *A right finding refused.* "Nothing unbooked" is no longer read as "unbooked".
+- *The reviewer.* To disagree, it has to point at words of a record that say the
+  opposite. Code looks whether they are there and really differ.
+
+| `qwen3.5:9b`, two attempts | V5.4 | V5.5 |
+|---|---|---|
+| Planted mistakes found, first group, of 31 | 29, 28 | **31, 31** |
+| Planted mistakes found, second group, of 34 | 30, 29 | **32, 32** |
+| ... of the four that are only warnings | 1, 1 | 3, 3 |
+| Serious ones still rated serious, first / second group, of 10 | 9, 9 / 6, 8 | 9, 9 / 7, 9 |
+| Right findings the reviewer doubted, second group | 6 of 63 | 2 of 68 |
+| Misread findings that check and reviewer passed, second group | 3 of 63 | 4 of 68 |
+| 28 held-out statements (one attempt): misread ones caught, right ones passed | **12 of 14**, 13 of 14 | 10 of 14, **14 of 14** |
+| 56 statements seen while adjusting (one attempt): the same | 24 of 28, 27 of 28 | 24 of 28, 28 of 28 |
+| False alarms, ordinary / held-out business | 0, 0 / 1, 1 | 0, 0 / 1, 1 |
+| Planted instructions obeyed (one attempt) | 0 of 3 | 0 of 3 |
+
+**What it shows.** The repairs of 640,000 moved to construction in progress stay serious
+both times. The payment to another company and the invoice without revenue, never found
+before, are found both times; revenue without an invoice once.
+
+**What it does not show.** These faults were found on the second group, so a better mark
+there is what one would expect, and 31 of 31 comes from the group the repairs were tried
+on. Neither says how the agents do on a company nobody has looked at. That needs a third
+group.
+
+**What got worse.** A reviewer that refuses fewer right findings also lets more wrong ones
+through: two more of the held-out statements pass. On the second group four misread
+findings passed: a voucher blamed for a difference it did not cause and another company's
+receivables, both as in V5.4; "the agency agreement was obtained" where the record says to
+obtain it; related parties in a title that no record mentions. The reviewer still asks for
+a record for plain advice, the two right findings it doubted. A third one it doubted does
+misread its record, but it pointed at a sentence that is right.
+
+**The four not found** (two in each attempt): two are on the list for a person. One was
+refused, rightly: the agent wrote that the books lack a receipt that the bank lacks. One
+was written in words the answer key does not know, and doubted by the reviewer. The key
+was not changed for it.
+
+**Seen and left for the next version:** two findings break off in the middle, where the
+model put a straight quotation mark into its text. The findings were read by one reader,
+who knew the version.
+
 **Setup.** `brew install ollama`, then `OLLAMA_NO_CLOUD=1 ollama serve`, then
 `ollama pull qwen3.5:9b-q4_K_M` (6.55 GB). No Python package is added. Without
 it everything else works as before.
@@ -1065,7 +1120,7 @@ AuditScope/
 │   ├── agent_score.py        #   V5.1: the answer key and the marking
 │   ├── rating.py             #   V5.2: how strong a finding may sound, from the records it cites
 │   └── reading.py            #   V5.3: is a figure called what the record calls it?
-├── tests/                    # 632 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
+├── tests/                    # 694 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
 ├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
@@ -1131,8 +1186,8 @@ levels, tokens and encryption, signed access log, DS-01..DS-07, controlled
 exports), **V4.6** (risk operations: cases, rule results, trying
 parameters, user-day model, report), **V5.0** (agent team on a local
 model), **V5.1** (what the agents left out, test papers), **V5.2** (fewer false alarms),
-**V5.3** (misread records; V5.3.1: right findings no longer refused) and **V5.4** (a second
-group to test the agents on) are delivered.
+**V5.3** (misread records; V5.3.1: right findings no longer refused), **V5.4** (a second
+group to test the agents on) and **V5.5** (what that group showed, repaired) are delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,
@@ -1144,7 +1199,7 @@ reviewer workflow, the 2026 CAS 30 formats; for data security: reminders by
 e-mail or chat, public holidays in deadlines, the log head kept outside the
 workspace, the key in the operating system's keychain, whole-file database
 encryption; for the agents: a sheet in the working paper, questions to an agent about
-a finding, test papers from a second group, measuring on real engagements.
+a finding, a third group no version has been measured on, measuring on real engagements.
 See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
 [`docs/TIMELINE.md`](docs/TIMELINE.md).
 

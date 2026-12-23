@@ -5,6 +5,7 @@ local only, read-only, own tools only, every figure in the evidence, a person
 decides. How well a real model does is measured separately, not here.
 """
 import json
+import re
 import sqlite3
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -35,6 +36,11 @@ class Scripted:
 
     fits = llm.LocalModel.fits
 
+    def conflict(self, text):
+        """The first original says otherwise."""
+        first = re.search(r'"编号": 1, "内容": "([^"]+)"', text)[1]
+        return {"part": "说法", "at": 1, "original": first, "result": agents.OPPOSITE}
+
     def release(self):
         self.log.append(([], None, "release"))
 
@@ -64,6 +70,8 @@ class Scripted:
             said = (self.review or [agents.SAME]) * n
             out = {"checks": [{"n": i, "at": [1], "diff": "无", "same": x}
                               for i, x in enumerate(said[:n], 1)], "alternative": "无"}
+        elif "original" in schema["properties"]:            # a disagreement, asked about again
+            out = self.conflict(messages[1]["content"])
         elif schema is agents.REASON_SCHEMA:
             q, ok = self.reason(messages[1]["content"]) if self.reason else ("无", False)
             out = {"quote": q, "explains": agents.EXPLAINS[0 if ok else 1]}

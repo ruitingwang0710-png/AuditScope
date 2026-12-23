@@ -235,18 +235,19 @@ def _left_box(run: dict) -> None:
         return
     left = cov["left"]
     if not left:
-        st.success(L(f"{cov['total']} 项未通过的检查和高、中风险提示都已写进结论。",
-                     f"All {cov['total']} failed checks and flags are in a finding."),
+        st.success(L(f"{cov['total']} 项需要判断的事项都已写进结论。",
+                     f"All {cov['total']} pending matters are in a finding."),
                    icon=":material/checklist:")
         return
     with st.expander(L(f"没有提到的事项（{len(left)} / {cov['total']}）",
                        f"Not covered by any finding ({len(left)} of {cov['total']})"),
                      expanded=True, icon=":material/checklist:"):
-        st.caption(L("系统逐项核对的结果：这些未通过的检查和高、中风险提示没有写进任何结论，"
-                     "或者只被引用、正文没有写明是哪一笔。"
+        st.caption(L("系统逐项核对的结果：这些未通过的检查、高中风险提示，以及指向某张凭证、发票或"
+                     "某笔收付款的警告，没有写进任何结论，或者只被引用、正文没有写明是哪一笔。"
                      "agent 给出的理由仅供参考，不能代替判断，请在对应模块中处理。",
-                     "Compared by the system: no finding covers these failed checks and flags, or "
-                     "one cites them without saying which item it is. An agent's reason is not a "
+                     "Compared by the system: no finding covers these failed checks, flags and "
+                     "warnings about one voucher, invoice or payment, or one cites them without "
+                     "saying which item it is. An agent's reason is not a "
                      "decision; deal with them in their own module."))
         st.dataframe(pd.DataFrame([{
             L("领域", "Area"): _name(x["agent"]), L("事项", "Matter"): x["事项"],

@@ -18,6 +18,7 @@ import math
 import re
 import sqlite3
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Callable
 from urllib.parse import quote
 
@@ -27,7 +28,7 @@ import db
 import fieldwork
 import intake
 import planning
-from engines import grounding
+from engines import bank_checks, grounding
 
 PAGE = 12                  # rows per call
 MAX_CHARS = 5_000          # per result
@@ -75,6 +76,15 @@ def _like(want, *have) -> bool:
 
 def entity_names(c, eid: int) -> list[str]:
     return [e["entity_name"] for e in intake.entities(c, eid)]
+
+
+@lru_cache(maxsize=1)
+def line_names() -> dict[str, str]:
+    """Every account and statement line of the reference chart, with its statement line."""
+    accounts, _, lines = intake.reference()
+    return ({r["name"]: r["fs_line"] or r["name"] for r in accounts}
+            | {r["line"]: r["line"] for r in lines}
+            | {x: x for x in ("资产总计", "负债合计", "所有者权益合计", "利润总额", "净利润")})
 
 
 def _short(c, eid: int) -> dict[str, str]:
@@ -185,6 +195,16 @@ def group_scope(c, eid, **_):
                 需重新评估="；".join(map(str, r["reassess"])) or None) for r in s["rows"]]
 
 
+def _raises_profit(c, eid: int) -> set[tuple]:
+    """Vouchers of the period that credit income or expense lines more than they debit them."""
+    lines = [r["line"] for r in intake.reference()[2] if r["statement"] == "IS"]
+    return {tuple(r) for r in c.execute(
+        "SELECT l.entity_id, l.voucher_key FROM journal_lines l JOIN journal_datasets d ON "
+        "d.jds_id=l.jds_id AND d.is_current=1 WHERE l.engagement_id=? AND l.fs_line IN "
+        f"({','.join('?' * len(lines))}) GROUP BY l.jds_id, l.entity_id, l.voucher_key "
+        "HAVING SUM(COALESCE(l.credit, 0) - COALESCE(l.debit, 0)) > 0.01", (eid, *lines))}
+
+
 def journal_summary(c, eid, company=None, **_):
     """Vouchers hit by several rules first: the engines list a voucher once per rule."""
     df = fieldwork.je_flags(c, eid)
@@ -198,6 +218,7 @@ def journal_summary(c, eid, company=None, **_):
         "SELECT DISTINCT l.entity_id, l.voucher_key FROM journal_lines l JOIN journal_datasets d "
         "ON d.jds_id=l.jds_id AND d.is_current=1 WHERE l.engagement_id=? AND "
         "l.fs_line='营业收入'", (eid,))}
+    better = _raises_profit(c, eid)
     out = []
     for (ent, v), rs in by_v.items():
         rules = list(dict.fromkeys(f"{r['rule']} {r['rule_name']}" for r in rs))
@@ -208,6 +229,7 @@ def journal_summary(c, eid, company=None, **_):
                         严重程度=SEVERITY.get(top["severity"]), 金额=top["amount"],
                         往来单位=top["counterparty"], 摘要=top["description"],
                         涉及收入="是" if (ent, v) in revenue else None,
+                        增加利润="是" if (ent, v) in better else None,
                         说明="；".join(dict.fromkeys(r["message"] for r in rs))[:400],
                         处理状态=top["review_status"] or "待处理")))
     return [x[-1] for x in sorted(out, key=lambda x: x[:3])]
@@ -377,19 +399,29 @@ def call(c, eid: int, name: str, args: dict | None) -> tuple[str, list[dict]]:
 
 # ----------------------------------------------------------------- what is open, per area
 DONE = ("已解决", "不需处理（附理由）")
+# warnings about one voucher, invoice or payment. The others are about the file (units,
+# formulas) or its translation. A payment that only reached the bank later is ordinary.
+ONE_EVENT = ("J-02", "J-03", "X-11", "X-12")
+TIMING = {bank_checks.KINDS[k] for k in ("outstanding_in", "outstanding_out", "unbooked_in",
+                                         "unbooked_out", "balance")}
 
 
 def pending(c, eid: int, area: str) -> list[dict]:
     """
     What a specialist should have an opinion on (V5.1): failed checks, flags of high and
-    medium severity and risk prompts nobody has dealt with. Warnings and movements in the
-    analytics are left out: they are many and mostly ordinary.
+    medium severity and risk prompts nobody has dealt with; since V5.5 also the warnings that
+    name one voucher, invoice or payment: a sale without an invoice is only a warning, and
+    was lost. Other warnings and movements in the analytics are many and mostly ordinary.
     """
     def failed(rows):
-        return [r for r in rows if r["结果"] == "未通过" and r.get("跟进") not in DONE]
+        return [r for r in rows if r.get("跟进") not in DONE and (r["结果"] == "未通过" or (
+            r["结果"] == "警告" and r["检查"].startswith(ONE_EVENT) and r["ref"] not in timing))]
 
     def flagged(rows):
         return [r for r in rows if r.get("严重程度") in ("高", "中") and r["处理状态"] == "待处理"]
+    cross = planning.cross_results(c, eid)
+    timing = {f"CHK:{r['result_id']}" for r in (_records(cross) if len(cross) else [])
+              if r["method"] in TIMING}
     return {"data": lambda: failed(data_checks(c, eid) + journal_checks(c, eid)),
             "risk": lambda: [r for r in risk_prompts(c, eid) if r.get("状态") == "待判断"],
             "journal": lambda: flagged(journal_summary(c, eid)),

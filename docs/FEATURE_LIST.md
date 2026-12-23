@@ -274,6 +274,15 @@ Agents over the results of modules 1-12, on a model that runs on this computer.
 | 3 | X-03 compares payables and other credit accounts on the credit side | 2 | done |
 | 4 | JE-05 no longer flags a company from 无锡 | 10.2 | done |
 
+### V5.5 - what the second group showed (done)
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | Warnings about one voucher, invoice or payment are compared with the findings too; up to three rounds of six | 16 | done |
+| 2 | An entry that raises the profit is not lowered because of its own description | 16 | done |
+| 3 | "Nothing unbooked" no longer refused; a figure given to another account or company, money in and out the wrong way round, and a new balance called an increase, are | 16 | done |
+| 4 | The reviewer disagrees only with words of a record that say otherwise, looked up in code | 16 | done |
+
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at
 acquisition and goodwill, dividends and investment income, opening retained
