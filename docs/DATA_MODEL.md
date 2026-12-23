@@ -691,7 +691,7 @@ rebuilds a V4.4 database from the demo and reads the raw file afterwards).
 
 ---
 
-## Agent team (V5.0, V5.1)
+## Agent team (V5.0 - V5.2)
 
 ### agent_runs
 
@@ -724,6 +724,7 @@ One row per model reply, look-up, refused call, check or limit. `input` and
 | status | TEXT | 待确认 / 未通过核验 / 已采纳 / 已驳回; the decision is also in review_logs |
 | decision_reason, decided_by, decided_at, linked_to | TEXT | linked_to: risk or request number |
 | origin | TEXT | V5.1: 首轮 (first look) or 补查 (second look) |
+| rating | TEXT | V5.2, JSON, only when lowered: `kind` and `severity` as the agent wrote them, `why` |
 
 ### agent_evals (agent_evals.db, V5.1)
 

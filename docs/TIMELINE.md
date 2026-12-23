@@ -314,6 +314,15 @@ Deliverables:
       reviewer that rejected everything, and look-ups that missed the recorded
       misstatements
 
+### V5.2 - fewer false alarms (done)
+- [x] `engines/rating.py`, `agents.rate`, the note on the card
+- [x] Ordinary-business papers rated by the rules; a held-out one; the mark for
+      serious mistakes
+- [x] 23 new tests (536 in total)
+- [x] Measured on qwen3.5:9b, before and after: false alarms on ordinary business
+      4 and 5 -> 0 and 0, on held-out business 4 and 4 -> 1 and 1; serious
+      mistakes still rated serious 9 of 10 both times
+
 ### V5.1 - what was left out, and test papers (done)
 - [x] `engines/coverage.py` and the second look in `agents.py`; the list on
       module 16

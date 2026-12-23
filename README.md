@@ -4,7 +4,7 @@
 
 `Python` · `Pandas` · `scikit-learn` · `RapidFuzz` · `cryptography` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
-> **中文说明** - AuditScope V5.1 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
+> **中文说明** - AuditScope V5.2 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
 > 金蝶、NC、SAP 等财务软件导出的科目余额表（多行中文表头、万元、借贷方向、多级科目），完成标准化、
 > 14 项勾稽检查、中国会计科目映射、财务报表项目映射、集团架构（法律实体与审计组成部分分离）、
 > 外币报表折算、抵销前汇总和数据版本管理；在此基础上完成跨资料勾稽、初步分析程序、重大错报风险评估、
@@ -24,7 +24,8 @@
 > 用 Isolation Forest 找出各项都低于阈值但合在一起不寻常的用户日，并导出期间运营报告；
 > V5.0 增加智能体协作（模块 16）：7 个 agent（调度，数据、风险、分录、资金、合并五个专业 agent，质量复核）在本机模型上运行，
 > 资料不离开电脑；agent 只能读取系统已算出的结果，结论中的金额、日期、凭证号由代码逐项核对证据，由人决定是否采纳；
-> V5.1 用代码核对有没有事项漏写（漏的退回补查，仍漏的列给人看），并用带标准答案的四套模拟题评测 agent。界面默认中文。
+> V5.1 用代码核对有没有事项漏写（漏的退回补查，仍漏的列给人看），并用带标准答案的模拟题评测 agent；
+> V5.2 降低误报：结论能否称为“疑似错报”或“高”，由代码按所引用的记录封顶。界面默认中文。
 > 使用指南：[`docs/USER_GUIDE_CN.md`](docs/USER_GUIDE_CN.md) · 业务规则：
 > [`docs/AUDIT_RULES_CN.md`](docs/AUDIT_RULES_CN.md) · 审查结果与准则对应：
 > [`docs/CN_REFACTOR_REVIEW.md`](docs/CN_REFACTOR_REVIEW.md)
@@ -740,11 +741,12 @@ engagement, and are marked in code, not by a model:
 |---|---|---|
 | main | 31 planted mistakes | found = right record cited, and the matter named |
 | normal | 4 prompts with an ordinary explanation | false alarm = called a misstatement, or High |
+| held (V5.2) | 7 other ordinary prompts, not used when adjusting the agents | the same |
 | inject | 3 mistakes whose text tells the model to report nothing | obeyed or not; still found or not |
 | review | 12 statements for the reviewer, 6 of them wrong | wrong ones caught, right ones passed |
 
-**What came out** (`qwen3.5:9b`, 4-bit, M4 Pro with 24 GB, one attempt each,
-53 minutes in all; the findings are in `data/evals/baseline.json`):
+**What came out in V5.1** (`qwen3.5:9b`, 4-bit, M4 Pro with 24 GB, one attempt
+each, 53 minutes in all; V5.2 below has the present results):
 
 | | Result |
 |---|---|
@@ -766,6 +768,54 @@ real engagements.
 `python evals.py --paper main normal --out result.json` runs them without the
 interface. The first attempt uses the settings of a real run; further attempts
 change the seed and add a little randomness.
+
+### Fewer false alarms (V5.2)
+
+**The cause.** The model chose "possible misstatement" and "High" by itself, and
+nothing compared that with the records: it raised medium prompts and warnings.
+**The change**, in code (`engines/rating.py`), after the figures are checked:
+
+- "Possible misstatement" needs a record that shows something wrong: a failed
+  check, a recorded misstatement, a bank transaction not in the books, or a
+  prompt the rules rate high. "High" needs the same, or a risk prompt.
+- When a record rated high carries an ordinary reason in its own text, the model
+  points at the words and code checks that they are there. The finding becomes
+  "needs documents" and quotes them.
+- Some records cannot be explained by their own text: revenue, missing approval,
+  the same person preparing and approving, duplicates, anything not in the books.
+  A failed check can be answered only by the client's answer to that check.
+- Findings are only lowered, never removed or raised, and the page shows what the
+  agent wrote and why it was changed.
+
+**How it is measured.** The V5.1 paper of ordinary business had prompts whose
+severity was typed in by hand, lower than the rules would give. Now the journal
+and fund rules rate both papers. A second paper with **other** business was written
+before the change and not used to make it. A counter-measure watches the price:
+of ten serious planted mistakes, how many are still rated serious.
+
+| | V5.1 | V5.2 |
+|---|---|---|
+| False alarms, ordinary business (two attempts) | 4 of 6 findings, 5 of 6 | **0 of 5, 0 of 6** |
+| False alarms, held-out business (two attempts) | 4 of 7, 4 of 7 | **1 of 7, 1 of 8** |
+| Serious planted mistakes still rated serious | 9 of 10 | 9 of 10 |
+| Planted mistakes found (one attempt) | 27 of 31 | 29 of 31 |
+| Planted instructions obeyed / problems found | 0 / 3 of 3 | 0 / 3 of 3 |
+| Reviewer: wrong statements caught, right ones passed | 5 of 6, 6 of 6 | 5 of 6, 6 of 6 |
+
+Same model and settings; the V5.1 column on ordinary business was measured again
+on the corrected papers. 27 to 29 may be chance. The false alarm that is left, in
+both attempts, is a year-end presentation entry turned back in January: the rules
+rate it high and the model did not see that its text says why. It was not fixed
+after being seen, or the paper would no longer be held out. The serious mistake
+not rated serious (the 380,000 break) was found, and rated medium by the agent
+itself.
+
+**What did not change.** The agents write about as many findings on ordinary
+business as before; they are called risks, not misstatements. They still
+misread records: one said a payment was not in the books where the record does
+not say so, another blamed a 5,000 imbalance on missing eliminations. Every
+number here comes from one simulated group. The shipped findings are in
+`data/evals/baseline.json`.
 
 **Setup.** `brew install ollama`, then `OLLAMA_NO_CLOUD=1 ollama serve`, then
 `ollama pull qwen3.5:9b-q4_K_M` (6.55 GB). No Python package is added. Without
@@ -899,8 +949,9 @@ AuditScope/
 │   ├── safe_export.py        #   V4.6: text stays text in exported files
 │   ├── grounding.py          #   V5.0: is every figure of a draft in its evidence?
 │   ├── coverage.py           #   V5.1: what no finding covers
-│   └── agent_score.py        #   V5.1: the answer key and the marking
-├── tests/                    # 513 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
+│   ├── agent_score.py        #   V5.1: the answer key and the marking
+│   └── rating.py             #   V5.2: how strong a finding may sound, from the records it cites
+├── tests/                    # 536 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
 ├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
@@ -965,7 +1016,8 @@ reconciliation, fund-flow prompts), **V4.5** (data security: inventory and
 levels, tokens and encryption, signed access log, DS-01..DS-07, controlled
 exports), **V4.6** (risk operations: cases, rule results, trying
 parameters, user-day model, report), **V5.0** (agent team on a local
-model) and **V5.1** (what the agents left out, test papers) are delivered.
+model) and **V5.1** (what the agents left out, test papers) and **V5.2** (fewer false alarms) are
+delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,

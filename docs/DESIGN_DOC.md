@@ -702,6 +702,22 @@ Files       agent_evals.db (this computer), data/evals/baseline.json (shipped)
 | First-look marks kept beside the final ones | shows what the second look adds, from one run |
 | Listening on 127.0.0.1 only | Streamlit listens on every network card by default; a team shares through the folder, not the port |
 
+## 5j. Architecture (V5.2 - fewer false alarms)
+
+`engines/rating.py` sits between the figure check and the reviewer. Column
+`agent_findings.rating` keeps what the agent had written.
+
+| Choice | Reason |
+|---|---|
+| Bound the kind and severity by the cited records | the rules have already rated them; the model raised medium prompts to High |
+| The model quotes, code decides | asked for a judgement a small model agrees too easily; a quotation can be looked up |
+| Lowered, not removed | the reason is written by the people being audited, so a person still gets the document |
+| Revenue and control prompts cannot be explained by entry text | revenue recognition is a presumed fraud risk; a description does not show who approved |
+| One question per record, only where it can matter | the demo's serious records mostly need none, so a run is hardly longer |
+| Severity on the papers comes from the rules, not typed in | the V5.1 paper was easier than reality |
+| A second paper, written first and not used for the change | otherwise the result only shows that four examples were fitted |
+| Serious mistakes still rated serious, as a mark | false alarms fall to zero if everything is lowered |
+
 ## 6. V1 MVP implementation boundary
 
 **In:** Modules 1-7 + Module 9 lite dashboard; exact-match hash; SQLite

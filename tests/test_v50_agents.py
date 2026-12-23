@@ -24,10 +24,11 @@ class Scripted:
     """Answers like a model: per schema or per agent, from functions given by the test."""
     model, num_ctx, think = "scripted", 24_576, False
 
-    def __init__(self, calls=None, findings=None, plan=None, review=None, summary="无"):
+    def __init__(self, calls=None, findings=None, plan=None, review=None, summary="无",
+                 reason=None):
         self.calls, self.fs = calls or {}, findings or {}
         self.plan_, self.review, self.summary = plan, review, summary
-        self.log = []
+        self.reason, self.log = reason, []          # reason: record text -> (quote, explains)
 
     def check(self):
         return {"name": self.model, "digest": "abc", "cloud": False}
@@ -61,6 +62,9 @@ class Scripted:
         elif schema is agents.REVIEW_SCHEMA:
             out = {"claims": [{"claim": "期后冲回", "evidence": "反向冲回", "found": x}
                               for x in (self.review or ["有"])], "alternative": "无"}
+        elif schema is agents.REASON_SCHEMA:
+            q, ok = self.reason(messages[1]["content"]) if self.reason else ("无", False)
+            out = {"quote": q, "explains": agents.EXPLAINS[0 if ok else 1]}
         else:
             out = {"summary": self.summary}
         return llm.Reply(out if isinstance(out, str) else json.dumps(out, ensure_ascii=False))

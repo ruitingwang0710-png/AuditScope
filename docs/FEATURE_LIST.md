@@ -245,6 +245,16 @@ Agents over the results of modules 1-12, on a model that runs on this computer.
 | 7 | Command line (`evals.py`) and a shipped result | - | done |
 | 8 | The app listens on this computer only | - | done |
 
+### V5.2 - fewer false alarms (done)
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | "Possible misstatement" and "High" bounded by the cited records, in code; only ever lowered | 16 | done |
+| 2 | Ordinary reason quoted from the record, looked up in code: "needs documents"; not for revenue, controls or unbooked items | 16 | done |
+| 3 | The card shows what the agent wrote and why it was lowered | 16 | done |
+| 4 | Ordinary-business papers rated by the rules themselves; a second, held-out paper | 16 | done |
+| 5 | Serious planted mistakes still rated serious, as a mark | 16 | done |
+
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at
 acquisition and goodwill, dividends and investment income, opening retained

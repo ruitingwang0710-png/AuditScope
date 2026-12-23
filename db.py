@@ -450,7 +450,7 @@ _MIGRATIONS = {
                      ("population_id", "INTEGER"), ("description", "TEXT")],
     # V5.1: what no finding mentions, and whether a finding came from the second look
     "agent_runs": [("coverage", "TEXT")],
-    "agent_findings": [("origin", "TEXT")],
+    "agent_findings": [("origin", "TEXT"), ("rating", "TEXT")],
 }
 
 

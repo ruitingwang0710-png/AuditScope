@@ -280,6 +280,8 @@ def test_ordinary_business_has_no_planted_mistake_left(agents_master, tmp_path):
                         "journal_checks") for r in A.TOOLS[t].fn(c, agents_master[1])]
     c.close()
     assert len(seen) == 4
+    # rated by the rules themselves: an accrual turned back in January is "high" to them
+    assert [r["严重程度"] for r in seen if "命中规则" in r] == ["高", "中"]
     text = json.dumps(seen, ensure_ascii=False)
     assert not any(x in text for x in ("李建国", "瑞诚", "鼎晟", "B-01", "没有审核人", "未通过"))
 

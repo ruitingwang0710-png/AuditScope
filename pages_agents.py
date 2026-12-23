@@ -195,6 +195,12 @@ def _card(c, eid: int, f: dict, ctx: dict) -> None:
             L("补查时写出", "From the second look") if f["origin"] == agents.SECOND else None,
             f["linked_to"]) if x))
         st.write(f["detail"])
+        if f["rating"]:
+            was = f["rating"]
+            st.markdown(L("**系统调低**：", "**Lowered by the system:** ")
+                        + L(f"agent 原来写的是“{was['severity']} / {was['kind']}”。",
+                            f"the agent wrote {SEV[was['severity']][1]} / "
+                            f"{KIND_EN.get(was['kind'], was['kind'])}. ") + was["why"])
         if f["next_step"]:
             st.markdown(L("**下一步**：", "**Next step:** ") + f["next_step"])
         if f["problems"]:

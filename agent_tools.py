@@ -180,8 +180,12 @@ def journal_summary(c, eid, company=None, **_):
     for r in recs:
         by_v.setdefault((r["entity_id"], r["voucher_key"]), []).append(r)
     rank = {"High": 0, "Medium": 1, "Low": 2}
+    revenue = {tuple(r) for r in c.execute(
+        "SELECT DISTINCT l.entity_id, l.voucher_key FROM journal_lines l JOIN journal_datasets d "
+        "ON d.jds_id=l.jds_id AND d.is_current=1 WHERE l.engagement_id=? AND "
+        "l.fs_line='营业收入'", (eid,))}
     out = []
-    for (_, v), rs in by_v.items():
+    for (ent, v), rs in by_v.items():
         rules = list(dict.fromkeys(f"{r['rule']} {r['rule_name']}" for r in rs))
         top = min(rs, key=lambda r: rank.get(r["severity"], 3))
         out.append((rank.get(top["severity"], 3), -len(rules), -abs(top["amount"] or 0),
@@ -189,6 +193,7 @@ def journal_summary(c, eid, company=None, **_):
                         日期=top["voucher_date"], 命中规则="；".join(rules),
                         严重程度=SEVERITY.get(top["severity"]), 金额=top["amount"],
                         往来单位=top["counterparty"], 摘要=top["description"],
+                        涉及收入="是" if (ent, v) in revenue else None,
                         说明="；".join(dict.fromkeys(r["message"] for r in rs))[:400],
                         处理状态=top["review_status"] or "待处理")))
     return [x[-1] for x in sorted(out, key=lambda x: x[:3])]

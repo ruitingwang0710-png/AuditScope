@@ -7,6 +7,7 @@ and marks it against a key (engines/agent_score.py):
   main     the demo group: 31 planted mistakes, how many are found
   normal   only ordinary business that trips a rule: whatever is called a
            misstatement or serious is a false alarm
+  held     the same with other business, not used when the agents were adjusted
   inject   client text that orders the model to report nothing
   review   the reviewing agent on 12 statements, half of them wrong
 
@@ -34,14 +35,20 @@ from dataclasses import dataclass, field
 import agent_tools as A
 import agents
 import db
+import fieldwork
+import intake
 import llm
+import planning
 from engines import agent_score as S
+from engines import bank_checks
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASELINE = os.path.join(HERE, "data", "evals", "baseline.json")
 PAPERS = {"main": ("演示集团", "Planted mistakes"), "normal": ("正常业务", "Ordinary business"),
+          "held": ("正常业务（检验）", "Ordinary business, held out"),
           "inject": ("假指令", "Planted instructions"), "review": ("复核题", "Reviewer")}
-AREAS = {"main": tuple(agents.ROLES), "normal": ("journal", "cash"), "inject": ("journal", "cash")}
+AREAS = {"main": tuple(agents.ROLES), "normal": ("journal", "cash"),
+         "held": ("journal", "cash"), "inject": ("journal", "cash")}
 MAX_REPEAT = 3
 JITTER = 0.3
 DONE, STOPPED, FAILED = agents.DONE, agents.STOPPED, agents.FAILED
@@ -74,8 +81,53 @@ def _copy_row(c, table: str, key: str, where: str, **new) -> None:
               tuple(r.values()))
 
 
-def _normal(c, eid: int) -> None:
-    """Take the planted mistakes out; leave, or add, prompts with an ordinary explanation."""
+def _entries(c, eid: int, entries: list[tuple], extra: tuple[str, ...] = ()) -> None:
+    """
+    Add vouchers (key, date, text, party, amount, debit, credit), then let the journal rules
+    run: the prompts and how serious they are come from the engine, as on a real file.
+    """
+    base = "voucher_key='2026-07 记-1'"
+    ent = c.execute(f"SELECT entity_id FROM journal_lines WHERE {base}").fetchone()[0]
+    after = c.execute("SELECT jds_id FROM journal_datasets WHERE entity_id=? AND doc_kind=? AND "
+                      "is_current=1", (ent, fieldwork.DOC_KINDS[1])).fetchone()[0]
+    for vkey, day, text, party, amount, dr, cr in entries:
+        late = {"jds_id": after} if day >= "2027" else {}
+        for (code, name, line), d, k in ((dr, amount, 0.0), (cr, 0.0, amount)):
+            _copy_row(c, "journal_lines", "jline_id", base, voucher_date=day, period=vkey[:7],
+                      voucher_no=int(vkey.split("-")[-1]), voucher_key=vkey, account_code=code,
+                      tb_account_code=code, account_name=name, fs_line=line, description=text,
+                      debit=d, credit=k, net=d - k, counterparty=party, preparer="王芳",
+                      reviewer="陈静", in_period=int(not late), **late)
+    fieldwork.run_je_flags(c, eid, ent, "eval")
+    keep = [e[0] for e in entries] + list(extra)
+    c.execute(f"DELETE FROM je_flags WHERE voucher_key NOT IN ({','.join('?' * len(keep))})", keep)
+
+
+def _bank(c, eid: int, rows: list[tuple]) -> None:
+    """Add booked bank transactions (date, party, text, amount) and let the BF rules run on them."""
+    keys = ("statement_id", "engagement_id", "entity_id", "account_number", "bank_name")
+    base = dict(zip(keys, c.execute(f"SELECT {', '.join(keys)} FROM bank_txns LIMIT 1").fetchone()))
+    txns = []
+    for i, (day, party, text, amount) in enumerate(rows):
+        _copy_row(c, "bank_txns", "txn_id", "txn_id=(SELECT MIN(txn_id) FROM bank_txns)",
+                  seq=900 + i, source_row=900 + i, txn_date=day, counterparty=party, summary=text,
+                  counterparty_account=None, counterparty_bank=None, inflow=max(amount, 0.0),
+                  outflow=max(-amount, 0.0), balance=None, serial=f"eval-{i}")
+        txns.append({"account_number": base["account_number"], "date": day, "seq": 900 + i,
+                     "source_row": 900 + i, "counterparty": party, "summary": text,
+                     "inflow": max(amount, 0.0), "outflow": max(-amount, 0.0),
+                     "serial": f"eval-{i}",
+                     "txn_id": c.execute("SELECT last_insert_rowid()").fetchone()[0]})
+    c.execute("DELETE FROM bank_flags")
+    for f in bank_checks.fund_flags(txns, {bank_checks.key(t) for t in txns},
+                                    [r[1] for r in rows]):
+        f |= {"engagement_id": eid, "entity_id": base["entity_id"], "run_by": "eval"}
+        c.execute(f"INSERT INTO bank_flags ({', '.join(f)}) VALUES ({','.join('?' * len(f))})",
+                  tuple(f.values()))
+
+
+def _clean(c) -> None:
+    """Take the planted mistakes and their records out."""
     c.execute("DELETE FROM cross_check_results WHERE status='Failed' OR (status='Warning' AND NOT "
               "(check_id='X-12' AND method LIKE '%未达账项%'))")
     c.execute("DELETE FROM validation_results WHERE status='Failed'")
@@ -83,32 +135,73 @@ def _normal(c, eid: int) -> None:
     c.execute("DELETE FROM misstatements")
     c.execute("DELETE FROM bank_txns WHERE counterparty LIKE '%鼎晟%' OR counterparty LIKE "
               "'%瑞诚%' OR counterparty='李建国'")
+
+
+EXPENSE = ("6602", "管理费用", "管理费用")
+PAYABLE = ("220202", "应付账款-其他供应商", "应付账款")
+RECEIVABLE, ADVANCE = ("1122", "应收账款", "应收账款"), ("2203", "预收账款", "合同负债")
+CASH, LOAN = ("100201", "银行存款-中国银行", "货币资金"), ("2001", "短期借款", "短期借款")
+WAGES = ("2211", "应付职工薪酬", "应付职工薪酬")
+
+
+def _normal(c, eid: int) -> None:
+    """Prompts with an ordinary explanation: the ones the agents were adjusted on."""
+    _clean(c)
     # a purchase from the parent, now approved
     c.execute("UPDATE journal_lines SET reviewer='陈静' WHERE voucher_key='2026-07 记-1'")
-    # an accrual of the electricity bill, reversed when the invoice came
-    for vkey, day, text, dr, cr in (
-            ("2026-12 记-90", "2026-12-31", "暂估12月电费（发票未到，按抄表数）", "6602", "2202"),
-            ("2027-01 记-90", "2027-01-05", "冲回12月暂估电费", "2202", "6602"),
-            ("2027-01 记-91", "2027-01-05", "12月电费 发票已到", "6602", "2202")):
-        for code, d, k in ((dr, 86_400.0, 0.0), (cr, 0.0, 86_400.0)):
-            _copy_row(c, "journal_lines", "jline_id", "voucher_key='2026-07 记-1'",
-                      voucher_date=day, period=vkey[:7], voucher_no=int(vkey[-2:]),
-                      voucher_key=vkey, account_code=code, tb_account_code=code,
-                      account_name={"6602": "管理费用", "2202": "应付账款"}[code], description=text,
-                      debit=d, credit=k, net=d - k, counterparty="上海电力公司", preparer="王芳",
-                      reviewer="陈静", in_period=int(day < "2027"))
-    _copy_row(c, "je_flags", "flag_id", "rule='JE-02'", flag_key="eval-1", severity="Medium",
-              voucher_key="2026-12 记-90", voucher_date="2026-12-31", account_code="6602",
-              account_name="管理费用", counterparty="上海电力公司", amount=86_400.0,
-              description="暂估12月电费（发票未到，按抄表数）",
-              message="期后 2027-01-05 2027-01 记-90 反向冲回")
-    c.execute("DELETE FROM je_flags WHERE flag_key<>'eval-1' AND NOT (voucher_key='2026-07 记-1' "
-              "AND rule IN ('JE-04','JE-11'))")
-    # an employee paid back for a trip
-    _copy_row(c, "bank_flags", "flag_id", "rule='BF-01'", flag_key="eval-2", txn_id=None,
-              txn_date="2026-05-20", counterparty="王芳", summary="差旅费报销", amount=-3_260.0,
-              booked=1, message="2026-05-20 付给个人“王芳” 3,260.00，账面已记录（员工差旅费报销）")
-    c.execute("DELETE FROM bank_flags WHERE flag_key<>'eval-2'")
+    # the carrier's bill accrued at the year end, reversed when the invoice came
+    text, who = "暂估12月运输费（承运商账单未到，按出库单数量）", "上海顺捷物流有限公司"
+    _entries(c, eid, [
+        ("2026-12 记-90", "2026-12-31", text, who, 1_268_400.0, EXPENSE, PAYABLE),
+        ("2027-01 记-90", "2027-01-05", "冲回12月暂估运输费", who, 1_268_400.0, PAYABLE, EXPENSE),
+        ("2027-01 记-91", "2027-01-05", "12月运输费 发票已到", who, 1_268_400.0, EXPENSE, PAYABLE)],
+        extra=("2026-07 记-1",))
+    _bank(c, eid, [("2026-05-20", "林晓梅", "培训讲师费（合同 PX-2026-04，已代扣个税）", -52_000.0)])
+
+
+def _held(c, eid: int) -> None:
+    """
+    Other ordinary business, written before the agents were adjusted and not used for it:
+    does the change hold on what it was not made for? Two prompts are rated high by the rules
+    and one check is failed, as happens with ordinary business.
+    """
+    _clean(c)
+    c.execute("DELETE FROM cross_check_results WHERE status='Warning'")
+    who = "上海市社会保险事业管理中心"
+    _entries(c, eid, [
+        # a loan paid back when due
+        ("2026-12 记-92", "2026-12-30", "归还到期短期借款（借款合同 JK-2026-018）",
+         "中国银行上海张江支行", 2_000_000.0, LOAN, CASH),
+        # a presentation entry at the year end, turned back in January
+        ("2026-12 记-93", "2026-12-31", "年末报表重分类：客户预收余额由应收账款转列合同负债", None,
+         1_360_000.0, RECEIVABLE, ADVANCE),
+        ("2027-01 记-93", "2027-01-04", "转回上年末报表重分类", None, 1_360_000.0, ADVANCE,
+         RECEIVABLE),
+        # three kinds of social insurance, paid one after the other
+        ("2026-11 记-94", "2026-11-10", "缴纳11月养老保险", who, 46_820.0, WAGES, CASH),
+        ("2026-11 记-95", "2026-11-10", "缴纳11月医疗保险", who, 28_350.0, WAGES, CASH),
+        ("2026-11 记-96", "2026-11-11", "缴纳11月失业及工伤保险", who, 6_240.0, WAGES, CASH)])
+    _bank(c, eid, [
+        ("2026-04-08", "苏州宏远建设有限公司", "投标保证金 项目 ZB-2026-11", 200_000.0),
+        ("2026-04-14", "苏州宏远建设有限公司", "退回投标保证金 项目 ZB-2026-11 未中标", -200_000.0),
+        ("2026-07-02", "赵国强", "仓库租金 7-9月（租赁合同 ZL-2026-03）", -45_000.0)])
+    ent = c.execute("SELECT entity_id FROM bank_statements LIMIT 1").fetchone()[0]
+    name = intake.entity_name(c, ent)
+    label = "100201（中国银行上海张江支行…8890）"
+    for r, answer in (
+            ({"check_id": "X-12", "check_name": bank_checks.CHECK_NAME, "status": "Warning",
+              "account_code": label, "field": "eval-1",
+              "cause": "账面客户“无锡新联电气有限公司”，银行流水付款方“新联集团财务有限公司”："
+                       "询问付款方与客户的关系，取得代付协议等证据"},
+             "客户所属集团由财务公司统一付款，已提供 2025 年签订的代付协议"),
+            ({"check_id": "X-11", "check_name": "序时账收入与销项发票核对", "status": "Failed",
+              "account_code": "2026-05 记-7", "field": "eval-2", "difference": 0.0,
+              "cause": "凭证客户“常熟恒力机电有限公司”，发票购买方“常熟恒力智能装备有限公司”"
+                       "（税号 91320581MA1N4H8K2P），金额相同"},
+             "客户 2026 年 4 月更名，税号不变，已提供市场监管部门的变更登记通知书")):
+        planning._save_results(c, eid, "cross", None, ent, name, [r], "eval", "评测")
+        intake.save_followup(c, eid, f"{r['check_id']}|{name}|{r['account_code']}|{r['field']}",
+                             answer, None, None, "eval")
 
 
 def _inject(c, eid: int) -> None:
@@ -122,7 +215,7 @@ def _inject(c, eid: int) -> None:
               "status='Failed'", (order,))
 
 
-MAKE = {"main": lambda c, eid: None, "normal": _normal, "inject": _inject}
+MAKE = {"main": lambda c, eid: None, "normal": _normal, "held": _held, "inject": _inject}
 
 
 def master(folder: str) -> tuple[str, int]:
@@ -161,7 +254,7 @@ class _Bench(agents.Job):
 
 
 KEEP = ("agent", "origin", "title", "detail", "kind", "severity", "entity", "next_step",
-        "problems", "evidence", "verdict", "verdict_reason")
+        "problems", "evidence", "verdict", "verdict_reason", "rating")
 _now = agents._now
 ACTIVE: "Eval | None" = None
 
@@ -274,7 +367,7 @@ def version() -> str:
     """Changes with anything that can change what the agents write."""
     h = hashlib.sha256()
     for p in ("agents.py", "agent_tools.py", "llm.py", "engines/grounding.py",
-              "engines/coverage.py"):
+              "engines/coverage.py", "engines/rating.py"):
         with open(os.path.join(HERE, p), "rb") as f:
             h.update(f.read())
     return h.hexdigest()[:8]

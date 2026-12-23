@@ -370,6 +370,15 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | 四套题在临时副本上运行，结束后删除 | `evals.py` | `test_an_evaluation_from_start_to_marks`、`test_ordinary_business_has_no_planted_mistake_left` |
 | 只监听本机地址 | `.streamlit/config.toml` | 用局域网地址访问被拒绝（手工检查） |
 
+### 已完成（V5.2）：降低误报
+
+| 功能 | 位置 | 测试（`test_v52_rating.py`） |
+|---|---|---|
+| 定性和严重程度由所引用的记录封顶，只降不升 | `engines/rating.py` | `test_a_finding_is_as_strong_as_its_records`、`test_nothing_is_ever_raised` |
+| 正常原因须是记录中的原文；假指令、规则的说明不算 | `rating.quoted` | `test_a_quotation_has_to_be_there_and_in_a_text_that_counts` |
+| 收入、审核等情况不因摘要降低 | `rating.answerable` | `test_some_records_cannot_be_explained_by_their_own_text`、`test_revenue_reversed_after_the_year_end_is_never_talked_down` |
+| 留作检验的正常业务题；重大问题被降级会扣分 | `evals.py`、`engines/agent_score.py` | `test_the_held_out_paper`、`test_lowering_a_serious_mistake_costs_a_mark` |
+
 ### 未完成
 
 | 内容 | 阶段 | 说明 |

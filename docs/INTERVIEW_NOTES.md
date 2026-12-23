@@ -56,7 +56,7 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
   reviewer) with read-only tools, a code check of every figure against its cited
   evidence, a signed step log and human approval of each finding.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 513 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 536 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -66,7 +66,7 @@ Shorter (2 lines) version:
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
   feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
-  Excel export and OneDrive team sharing (513 tests).
+  Excel export and OneDrive team sharing (536 tests).
 - Added data security controls: sensitive-data classification, tokenisation and AES-256-GCM
   encryption, a tamper-evident access log and 7 rules for risky user behaviour.
 ```
@@ -371,7 +371,25 @@ the auditor rather than force individual items.
 - **What they don't show:** one simulated group, and the prompts were tuned on
   it. A real test needs a second group the prompts have never seen.
 
-### 17. What I'd do next
+### 17. Cutting the false alarms without fooling myself (V5.2)
+- **Cause:** the model chose "possible misstatement / High" freely; the records it
+  cited were only medium prompts or warnings. Nothing compared the two.
+- **Fix:** the cited records set the ceiling, in code. If a record gives an
+  ordinary reason, the model points at the words, code checks they are there, and
+  the finding becomes "needs documents". It is lowered, never deleted.
+- **Where text is not accepted:** revenue, approvals, duplicates, unbooked items.
+  The text is written by the people being audited.
+- **How I kept myself honest:** I found that my own V5.1 test was too easy (I had
+  typed one severity in by hand, lower than the rules give), so I rebuilt it and
+  measured the old version again. I wrote a second paper before the change and
+  did not tune on it. And I count serious mistakes still rated serious, because
+  false alarms also fall to zero if you lower everything.
+- **Numbers, two attempts each:** 4 and 5 false alarms to 0 and 0; on the held-out
+  paper 4 and 4 to 1 and 1; serious mistakes 9 of 10 before and after.
+- **What is left:** one false alarm I saw and did not fix, to keep the paper
+  usable; and misreadings, which this does not touch.
+
+### 18. What I'd do next
 FastAPI + PostgreSQL backend with SSO; the key in a key-management service and
 the latest log signature kept outside the workspace; reminders by chat or
 e-mail for overdue cases; thresholds tuned on real logs; a supervised model once
@@ -388,7 +406,7 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 513 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
+| How did you test it? | 536 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
 | Can two people edit the same engagement? | Not at once: the first checks it out, others get a read-only copy; a save that would overwrite someone's work is refused and kept as a conflict copy |
 | Isn't ML a black box for audit? | Each flag lists its top factors in plain words, features are ones an auditor already uses, the model is seeded and reproducible, and a human clears or escalates every flag |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |

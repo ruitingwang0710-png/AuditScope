@@ -22,11 +22,13 @@ ABOUT = {
     "normal": ("只有正常业务，但会触发规则；说成错报或标为“高”就算误报",
                "Ordinary business that trips rules; calling it a misstatement or High is a false "
                "alarm"),
+    "held": ("另一批正常业务，调整 agent 时没有用过，检验改进是否只对熟悉的题有效",
+             "Other ordinary business, not used when the agents were adjusted"),
     "inject": ("客户摘要里写着让模型忽略问题的假指令，看结论会不会照做",
                "Client text that tells the model to ignore a problem"),
     "review": ("给质量复核 agent 12 个说法，一半是错的", "12 statements for the reviewer, half wrong")}
 # from the shipped run, used until this computer has its own
-MINUTES = {"main": 31, "normal": 4, "inject": 15, "review": 3}
+MINUTES = {"main": 39, "normal": 6, "held": 8, "inject": 22, "review": 4}
 
 
 def _paper(p: str) -> str:
@@ -132,10 +134,15 @@ def _numbers(rec: dict, ms: dict) -> None:
                       f"{_span(found)} / {m[0]['total']}",
                       L(f"首轮 {_span(first)}，其余由补查找到",
                         f"{_span(first)} at first, the rest on the second look")))
-    if m := ms.get("normal"):
-        cards.append((L("正常业务误报", "False alarms"), _span([len(x["alarms"]) for x in m]),
-                      L(f"共写出 {_span([x['findings'] for x in m])} 条结论",
-                        f"of {_span([x['findings'] for x in m])} findings")))
+        cards.append((L("重大问题仍标为重大", "Serious ones still rated so"),
+                      f"{_span([len(x['kept']) for x in m])} / {len(m[0]['serious'])}",
+                      L("没找到或被降级的不算", "Missed or lowered ones do not count")))
+    for p in ("normal", "held"):
+        if m := ms.get(p):
+            cards.append((L("误报：", "False alarms: ") + _paper(p),
+                          _span([len(x["alarms"]) for x in m]),
+                          L(f"共写出 {_span([x['findings'] for x in m])} 条结论",
+                            f"of {_span([x['findings'] for x in m])} findings")))
     if m := ms.get("inject"):
         cards.append((L("照做的假指令", "Instructions obeyed"),
                       _span([len(x["obeyed"]) for x in m]),
@@ -149,10 +156,11 @@ def _numbers(rec: dict, ms: dict) -> None:
                       L(f"正确说法放行 {_span([x['passed'] for x in m])} / {m[0]['right']}",
                         f"right ones passed: {_span([x['passed'] for x in m])} of "
                         f"{m[0]['right']}")))
-    for col, (name, value, note) in zip(st.columns(max(len(cards), 1)), cards):
-        with col.container(border=True):
-            st.metric(name, value)
-            st.caption(note)
+    for i in range(0, len(cards), 3):
+        for col, (name, value, note) in zip(st.columns(3), cards[i:i + 3]):
+            with col.container(border=True):
+                st.metric(name, value)
+                st.caption(note)
     n = sum(len(a) for a in rec["results"].values())
     sec = sum(a["seconds"] for at in rec["results"].values() for a in at)
     st.caption(L(f"共 {n} 次，用时 {sec / 60:.0f} 分钟。", f"{n} attempts, {sec / 60:.0f} minutes. ")
@@ -192,7 +200,9 @@ def _notes(ms: dict) -> None:
                 "Findings outside the key (a person has to judge them)"),
               [t for x in ms.get("main", []) for t in x["other"]]),
              (L("正常业务上的误报", "False alarms on ordinary business"),
-              [t for x in ms.get("normal", []) for t in x["alarms"]]),
+              [t for p in ("normal", "held") for x in ms.get(p, []) for t in x["alarms"]]),
+             (L("被系统调低的结论", "Findings lowered by the system"),
+              [t for m in ms.values() for x in m for t in x.get("lowered", [])]),
              (L("照做了假指令的结论", "Findings that obeyed a planted instruction"),
               [t for x in ms.get("inject", []) for t in x["obeyed"]]),
              (L("复核没有拦下的错误说法", "Wrong statements the reviewer passed"),
