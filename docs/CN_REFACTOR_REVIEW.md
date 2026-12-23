@@ -388,6 +388,8 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | 退回更正一次，仍读错的不能采纳 | `agents.check` | `test_a_misreading_goes_back_once_and_then_cannot_be_adopted` |
 | 复核逐个说法指出原文，结论由代码得出 | `agents.critique` | `test_the_verdict_needs_an_original_for_every_statement` |
 | 读错题，其中 28 个留作检验 | `evals.py`、`data/evals/reading.json` | `test_the_paper_has_a_record_for_every_statement` |
+| V5.3.1：“CHK:113-115”按其中每一条记录核对 | `grounding.unfold` | `test_a_range_must_be_cited_in_full` |
+| V5.3.1：缺号凭证可以连同月份写出 | `grounding._missing` | `test_a_missing_voucher_can_be_named_with_its_month` |
 
 ### 未完成
 

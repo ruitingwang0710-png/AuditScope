@@ -314,6 +314,15 @@ Deliverables:
       reviewer that rejected everything, and look-ups that missed the recorded
       misstatements
 
+### V5.3.1 - right findings refused (done)
+- [x] The reference check reads "CHK:113-115" as the records it stands for, and a
+      missing voucher named with its month
+- [x] The instruction added in V5.3 taken out again; misreadings are left to the
+      code check and the reviewer
+- [x] 3 new tests (585 in total)
+- [x] Measured on qwen3.5:9b: planted mistakes found 26 and 21 -> 29 and 28 of 31;
+      false alarms unchanged; both changes measured together
+
 ### V5.3 - misread records (done)
 - [x] Figures named in the records the agents see; `engines/reading.py`; a
       reviewer that points at numbered originals
@@ -323,7 +332,7 @@ Deliverables:
 - [x] Measured on qwen3.5:9b against V5.2: held-out misreadings caught 8 -> 12 of
       14, right ones passed 14 -> 13 of 14; misread real findings 6 of 29 -> 4 of
       30; false alarms unchanged
-- [ ] Worse, and still open: planted mistakes found 29 and 26 -> 26 and 21 of 31
+- [x] Worse: planted mistakes found 29 and 26 -> 26 and 21 of 31 (repaired in V5.3.1)
 
 ### V5.2 - fewer false alarms (done)
 - [x] `engines/rating.py`, `agents.rate`, the note on the card

@@ -190,3 +190,31 @@ def test_the_marks_of_the_paper():
     assert (m["right"], m["passed"], m["wrong"], m["caught"], m["by_code"]) == (2, 1, 2, 1, 1)
     assert (m["held_right"], m["held_passed"], m["held_caught"], m["held_by_code"]) == (1, 0, 1, 0)
     assert len(m["missed"]) == 1 and len(m["doubted"]) == 1 and m["held_doubted"] == ["t：x"]
+
+
+# ----------------------------------------------------------------- V5.3.1: right findings refused
+def test_a_range_of_records_is_read_as_the_records():
+    assert grounding.refs("多处不平（CHK:113-115、VAL:179-VAL:180）") == [
+        "CHK:113", "CHK:114", "CHK:115", "VAL:179", "VAL:180"]
+    assert grounding.refs("MIS:AJE-001、RISK:R-002、CHK:9") == ["MIS:AJE-001", "RISK:R-002", "CHK:9"]
+    assert grounding.unfold("CHK:115-113") == ["CHK:115-113"]          # not a range: refused as before
+    assert grounding.unfold("CHK:1-900") == ["CHK:1-900"]
+
+
+def test_a_range_must_be_cited_in_full():
+    seen = {f"CHK:{i}": {"ref": f"CHK:{i}", "差额": 1000.0 * i} for i in (113, 114, 115)}
+    f = {"title": "明细与余额表不平", "detail": "三项都不平（CHK:113-115）。", "refs": ["CHK:113-115"]}
+    s, errs = agents._judge(f, seen, [])
+    assert errs == [] and s["refs"] == ["CHK:113", "CHK:114", "CHK:115"]
+    _, errs = agents._judge({**f, "refs": ["CHK:113", "CHK:115"]}, seen, [])
+    assert errs == ["文中提到 CHK:114，但没有引用它"]
+    _, errs = agents._judge({**f, "refs": ["CHK:113-116"]}, seen, [])
+    assert errs == ["引用 CHK:116 不是工具返回过的记录"]
+
+
+def test_a_missing_voucher_can_be_named_with_its_month():
+    gap = [{"ref": "CHK:2", "检查": "J-02 凭证号连续性", "项目": "2026-10 记",
+            "说明": "2026-10 缺少 2 张：记-9、记-12"}]
+    assert grounding.problems("2026-10记-9 和 2026-10 记-12 缺失", gap) == []
+    assert "2026-10 记-7" in grounding.problems("2026-10 记-7 缺失", gap)[0]
+    assert "2026-11 记-9" in grounding.problems("2026-11 记-9 缺失", gap)[0]

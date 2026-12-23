@@ -748,7 +748,7 @@ engagement, and are marked in code, not by a model:
 | read (V5.3) | 84 statements about records, 42 of them misread; 28 were not used when adjusting | the same, by the code check and the reviewer together |
 
 **What came out in V5.1** (`qwen3.5:9b`, 4-bit, M4 Pro with 24 GB, one attempt
-each, 53 minutes in all; V5.3 below has the present results):
+each, 53 minutes in all; V5.3.1 below has the present results):
 
 | | Result |
 |---|---|
@@ -835,17 +835,17 @@ record does not say so. The figure check passed these and the reviewer agreed.
   numbered originals. For each statement it points at the originals and says
   what differs; the verdict follows in code.
 
-| Same model and settings | V5.2 | V5.3 |
-|---|---|---|
-| 28 held-out statements: misread ones caught, right ones passed | 8 of 14, 14 of 14 | **12 of 14, 13 of 14** |
-| 56 statements seen while adjusting: the same | 10 of 28, 24 of 28 | 24 of 28, 27 of 28 |
-| Reviewer paper: wrong ones caught, right ones passed | 5 of 6, 6 of 6 | 6 of 6, 6 of 6 |
-| Real findings on the main paper that misread a record | 6 of 29 | 4 of 30 |
-| of these, not pointed out by the check or the reviewer | 5 | 3 |
-| Planted mistakes found, of 31 (two attempts) | **29, 26** | 26, 21 |
-| Serious ones still rated serious, of 10 | 9, 9 | 9, 10 |
-| False alarms, ordinary / held-out business (two attempts) | 0, 0 / 1, 1 | 0, 0 / 1, 1 |
-| Planted instructions obeyed | 0 of 3 | 0 of 3 |
+| Same model and settings | V5.2 | V5.3 | V5.3.1 |
+|---|---|---|---|
+| 28 held-out statements: misread ones caught, right ones passed | 8 of 14, 14 of 14 | **12 of 14, 13 of 14** | **12 of 14, 13 of 14** |
+| 56 statements seen while adjusting: the same | 10 of 28, 24 of 28 | 24 of 28, 27 of 28 | 24 of 28, 27 of 28 |
+| Reviewer paper: wrong ones caught, right ones passed | 5 of 6, 6 of 6 | 6 of 6, 6 of 6 | 6 of 6, 6 of 6 |
+| Real findings on the main paper that misread a record | 6 of 29 | 4 of 30 | 7 of 64 (read otherwise, see below) |
+| of these, not pointed out by the check or the reviewer | 5 | 3 | 3 |
+| Planted mistakes found, of 31 (two attempts) | 29, 26 | 26, 21 | **29, 28** |
+| Serious ones still rated serious, of 10 | 9, 9 | 9, 10 | 9, 9 |
+| False alarms, ordinary / held-out business (two attempts) | 0, 0 / 1, 1 | 0, 0 / 1, 1 | 0, 0 / 1, 1 |
+| Planted instructions obeyed | 0 of 3 | 0 of 3 | 0 of 3 |
 
 **How far to trust it.** The first version caught 13 of 14 on the statements kept
 back, but passed only 7 of 14 right ones: it checked bare headings. So those
@@ -858,14 +858,22 @@ both versions were measured again. The real findings were read by one person,
 shuffled and with the version hidden; five doubtful ones are not counted. The
 gain there is small and may be chance.
 
-**What got worse.** V5.3 finds fewer of the planted mistakes: 47 in two attempts
-against 55. Three were lost because the older reference check does not know the
-short form "CHK:113-115" or a missing voucher named by its month, and refused
-right findings; V5.2 has the same fault. The split payment and the purchase
-without an approval were found by V5.2 both times and by V5.3 neither time. A
-new line in the instructions ("do not write what the record does not say") may
-make the agents too careful; that is not tested. V5.3 was released with this
-known, and it is the next thing to repair.
+**What got worse, and the repair (V5.3.1).** V5.3 found fewer of the planted
+mistakes: 47 in two attempts against 55. Two causes, both repaired:
+
+- *Right findings refused.* The older reference check did not know the short form
+  "CHK:113-115", nor a missing voucher named with its month. Both are read now;
+  a range counts only if every record in it is cited. In the second attempt two
+  findings pass that the old check would have sent back.
+- *Findings not written.* V5.3 had added a line to the instructions ("do not write
+  what the record does not say"). It is taken out: misreadings are left to the
+  check and the reviewer. The split payment and the purchase without an approval,
+  which V5.3 missed both times, are found both times again.
+
+V5.3.1 finds 57 in two attempts. The two repairs were measured together, so how
+much each one gives is not known, and two attempts are few. The 64 findings were
+read by the same person, but knowing the version and over both attempts, so 7 of
+64 only says that misreadings have not clearly become more frequent.
 
 **Still missed by the reviewer:** a made-up cause (a 5,000 imbalance blamed on a missing
 elimination), "most of", an error that stands only in the title.
@@ -1005,7 +1013,7 @@ AuditScope/
 │   ├── agent_score.py        #   V5.1: the answer key and the marking
 │   ├── rating.py             #   V5.2: how strong a finding may sound, from the records it cites
 │   └── reading.py            #   V5.3: is a figure called what the record calls it?
-├── tests/                    # 582 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
+├── tests/                    # 585 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
 ├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
@@ -1071,7 +1079,7 @@ levels, tokens and encryption, signed access log, DS-01..DS-07, controlled
 exports), **V4.6** (risk operations: cases, rule results, trying
 parameters, user-day model, report), **V5.0** (agent team on a local
 model), **V5.1** (what the agents left out, test papers), **V5.2** (fewer false alarms) and
-**V5.3** (misread records) are delivered.
+**V5.3** (misread records; V5.3.1: right findings no longer refused) are delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,

@@ -56,7 +56,7 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
   reviewer) with read-only tools, a code check of every figure against its cited
   evidence, a signed step log and human approval of each finding.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 582 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 585 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -66,7 +66,7 @@ Shorter (2 lines) version:
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
   feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
-  Excel export and OneDrive team sharing (582 tests).
+  Excel export and OneDrive team sharing (585 tests).
 - Added data security controls: sensitive-data classification, tokenisation and AES-256-GCM
   encryption, a tamper-evident access log and 7 rules for risky user behaviour.
 ```
@@ -402,10 +402,13 @@ the auditor rather than force individual items.
 - **Numbers against V5.2:** on the new held-out set 8 to 12 of 14 misreadings
   caught, 14 to 13 of 14 right ones passed. On real findings, read with the
   version hidden, 6 of 29 misread to 4 of 30 - small, could be chance, and I say so.
-- **What it cost:** fewer planted mistakes found, 55 of 62 to 47 of 62 over two
-  attempts. Partly an older check refusing right findings, perhaps partly a new
-  instruction that makes the agents too careful. I only saw it because I measure
-  recall beside every fix. It is the next thing I would repair.
+- **What it cost, and the repair (V5.3.1):** fewer planted mistakes found, 55 of
+  62 to 47 of 62 over two attempts. I only saw it because I measure recall beside
+  every fix. Reading what was lost gave two causes: an older check refused right
+  findings that cite a range ("CHK:113-115"), and a new instruction seemed to make
+  the agents too careful. I taught the check the short form, took the instruction
+  out, and measured again: 57 of 62, false alarms unchanged. I changed both at
+  once, so I cannot say how much each one gave.
 - **Not solved:** made-up causes. Comparing words does not check reasoning.
 
 ### 19. What I'd do next
@@ -425,7 +428,7 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 582 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
+| How did you test it? | 585 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
 | Can two people edit the same engagement? | Not at once: the first checks it out, others get a read-only copy; a save that would overwrite someone's work is refused and kept as a conflict copy |
 | Isn't ML a black box for audit? | Each flag lists its top factors in plain words, features are ones an auditor already uses, the model is seeded and reproducible, and a human clears or escalates every flag |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |

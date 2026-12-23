@@ -734,6 +734,8 @@ goes through the same single correction. No table changes.
 | The verdict still follows in code | as in V5.0 |
 | The title is judged with the first sentence | alone it is a heading; the reviewer refused it for saying nothing |
 | Part of the test paper kept back; right statements counted as well | a reviewer that doubts everything catches everything |
+| A range of records counts as each record in it (V5.3.1) | right findings written as "CHK:113-115" were refused; every one must still be cited |
+| No instruction against misreadings (V5.3.1) | with it the agents left things out; the check and the reviewer catch them afterwards |
 
 ## 6. V1 MVP implementation boundary
 

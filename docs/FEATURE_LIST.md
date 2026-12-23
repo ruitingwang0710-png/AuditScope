@@ -263,6 +263,7 @@ Agents over the results of modules 1-12, on a model that runs on this computer.
 | 2 | Code check of readings: what a figure is, "from A to B", states the record does not have, who paid whom | 16 | done |
 | 3 | Reviewer compares every statement and points at the originals | 16 | done |
 | 4 | Test paper of 84 statements, 28 of them held out | 16 | done |
+| 5 | V5.3.1: ranges of records ("CHK:113-115") and missing vouchers named by month pass the check | 16 | done |
 
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at
