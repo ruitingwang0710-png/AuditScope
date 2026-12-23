@@ -19,6 +19,9 @@ from pages_cn import L
 
 ABOUT = {
     "main": ("演示集团，预先埋了 31 处问题，看能找到多少", "The demo group with 31 planted mistakes"),
+    "second": ("另一个行业的第二家集团，埋了 34 处问题，其中 6 处是第一家没有的错法；agent 从没在它上面调整过",
+               "Another group in another trade: 34 planted mistakes, 6 of a kind the first group "
+               "does not have. The agents were never adjusted on it"),
     "normal": ("只有正常业务，但会触发规则；说成错报或标为“高”就算误报",
                "Ordinary business that trips rules; calling it a misstatement or High is a false "
                "alarm"),
@@ -32,11 +35,18 @@ ABOUT = {
              "84 statements about records, half misread (a difference called a balance); the code "
              "check and the reviewer together; 28 were not used when adjusting")}
 # from the shipped run, used until this computer has its own
-MINUTES = {"main": 39, "normal": 6, "held": 8, "inject": 20, "review": 4, "read": 20}
+MINUTES = {"main": 28, "second": 27, "normal": 5, "held": 5, "inject": 12, "review": 3, "read": 16}
+
+
+PLANTED = ("main", "second")
 
 
 def _paper(p: str) -> str:
     return L(*evals.PAPERS[p])
+
+
+def _group(p: str) -> str:
+    return L("演示集团", "The demo group") if p == "main" else _paper(p)
 
 
 def _area(k: str) -> str:
@@ -130,17 +140,32 @@ def _span(values: list[int]) -> str:
     return str(values[0]) if min(values) == max(values) else f"{min(values)}–{max(values)}"
 
 
+def _cards(cards: list[tuple[str, str, str]], n: int) -> None:
+    for i in range(0, len(cards), n):
+        for col, (name, value, note) in zip(st.columns(n), cards[i:i + n]):
+            with col.container(border=True):
+                st.metric(name, value)
+                st.caption(note)
+
+
 def _numbers(rec: dict, ms: dict) -> None:
     cards = []
-    if m := ms.get("main"):
+    for p in PLANTED:
+        if not (m := ms.get(p)):
+            continue
         found, first = [len(x["found"]) for x in m], [len(x["first"]) for x in m]
-        cards.append((L("找到的预设问题", "Planted mistakes found"),
-                      f"{_span(found)} / {m[0]['total']}",
-                      L(f"首轮 {_span(first)}，其余由补查找到",
-                        f"{_span(first)} at first, the rest on the second look")))
-        cards.append((L("重大问题仍标为重大", "Serious ones still rated so"),
-                      f"{_span([len(x['kept']) for x in m])} / {len(m[0]['serious'])}",
-                      L("没找到或被降级的不算", "Missed or lowered ones do not count")))
+        note = L(f"首轮 {_span(first)}，其余由补查找到",
+                 f"{_span(first)} at first, the rest on the second look")
+        if new := {c.key for c in S.KEYS[p] if c.new}:
+            k = _span([len(new & set(x["found"])) for x in m])
+            note += L(f"；第一家没有的错法找到 {k} / {len(new)}",
+                      f"; of the {len(new)} of a new kind, {k}")
+        st.markdown(f"**{_group(p)}**")
+        _cards([(L("找到的预设问题", "Planted mistakes found"), f"{_span(found)} / {m[0]['total']}",
+                 note),
+                (L("重大问题仍标为重大", "Serious ones still rated so"),
+                 f"{_span([len(x['kept']) for x in m])} / {len(m[0]['serious'])}",
+                 L("没找到或被降级的不算", "Missed or lowered ones do not count"))], 2)
     for p in ("normal", "held"):
         if m := ms.get(p):
             cards.append((L("误报：", "False alarms: ") + _paper(p),
@@ -162,41 +187,40 @@ def _numbers(rec: dict, ms: dict) -> None:
                         f"{m[0]['right']}")))
     if m := ms.get("read"):
         for k, name in (("", L("拦下的读错说法", "Misreadings caught")),
-                        ("held_", L("拦下的读错说法（检验）", "Misreadings caught, held out"))):
+                        ("held_", L("拦下读错（检验）", "Misread, held out"))):
             cards.append((name, f"{_span([x[k + 'caught'] for x in m])} / {m[0][k + 'wrong']}",
                           L(f"其中代码核验 {_span([x[k + 'by_code'] for x in m])}；正确说法放行 "
                             f"{_span([x[k + 'passed'] for x in m])} / {m[0][k + 'right']}",
                             f"{_span([x[k + 'by_code'] for x in m])} by code; right ones passed: "
                             f"{_span([x[k + 'passed'] for x in m])} of {m[0][k + 'right']}")))
-    for i in range(0, len(cards), 3):
-        for col, (name, value, note) in zip(st.columns(3), cards[i:i + 3]):
-            with col.container(border=True):
-                st.metric(name, value)
-                st.caption(note)
+    if cards:
+        st.markdown(L("**其他题目**", "**Other papers**"))
+        _cards(cards, 3)
     n = sum(len(a) for a in rec["results"].values())
     sec = sum(a["seconds"] for at in rec["results"].values() for a in at)
     st.caption(L(f"共 {n} 次，用时 {sec / 60:.0f} 分钟。", f"{n} attempts, {sec / 60:.0f} minutes. ")
                + (rec["error"] or ""))
 
 
-def _cases(m: list[dict]) -> None:
-    n = len(m)
+def _cases(m: list[dict], paper: str) -> None:
+    n, cases = len(m), S.KEYS[paper]
     rows = []
-    for c in S.MAIN:
+    for c in cases:
         k = sum(c.key in x["found"] for x in m)
         first = sum(c.key in x["first"] for x in m)
         rows.append({"_k": k, "#": c.key, L("领域", "Area"): _area(c.area),
-                     L("预设问题", "Planted mistake"): c.text,
                      L("结果", "Result"): (L("没找到", "Missed") if not k else
                                          L("找到", "Found") if k == n else f"{k} / {n}"),
                      L("何时找到", "When"): "" if not k else
                      L("首轮", "First look") if first == k else
-                     L("补查", "Second look") if not first else L("不固定", "Varies")})
-    by = [{L("领域", "Area"): _area(a), L("预设", "Planted"): sum(c.area == a for c in S.MAIN),
-           L("首轮找到", "First look"): sum(c.key in x["first"] for x in m for c in S.MAIN
+                     L("补查", "Second look") if not first else L("不固定", "Varies"),
+                     L("预设问题", "Planted mistake"): (L("【新错法】", "[new kind] ") if c.new
+                                                    else "") + c.text})
+    by = [{L("领域", "Area"): _area(a), L("预设", "Planted"): sum(c.area == a for c in cases),
+           L("首轮找到", "First look"): sum(c.key in x["first"] for x in m for c in cases
                                         if c.area == a) / n,
            L("补查后找到", "After second look"): sum(c.key in x["found"] for x in m
-                                               for c in S.MAIN if c.area == a) / n}
+                                               for c in cases if c.area == a) / n}
           for a in agents.ROLES]
     st.markdown(L("**按领域**", "**By area**") + (L("（多次平均）", " (average)") if n > 1 else ""))
     st.dataframe(pd.DataFrame(by), hide_index=True, width="stretch")
@@ -210,7 +234,7 @@ def _notes(ms: dict) -> None:
     """What the marks do not settle: a person reads these."""
     lists = [(L("不在标准答案里的结论（需要人看是否有道理）",
                 "Findings outside the key (a person has to judge them)"),
-              [t for x in ms.get("main", []) for t in x["other"]]),
+              [t for p in PLANTED for x in ms.get(p, []) for t in x["other"]]),
              (L("正常业务上的误报", "False alarms on ordinary business"),
               [t for p in ("normal", "held") for x in ms.get(p, []) for t in x["alarms"]]),
              (L("被系统调低的结论", "Findings lowered by the system"),
@@ -231,17 +255,25 @@ def _notes(ms: dict) -> None:
 
 
 def _compare(recs: list[dict]) -> None:
-    can = [r for r in recs if r["results"].get("main")]
+    can = [r for r in recs if any(r["results"].get(p) for p in PLANTED)]
     if len(can) < 2:
         return
-    st.markdown(L("**对比两次评测**（演示集团）", "**Compare two tests** (planted mistakes)"))
+    st.markdown(L("**对比两次评测**", "**Compare two tests**"))
     by = {r["id"]: r for r in can}
     cc = st.columns(2)
     a = cc[0].selectbox(L("之前", "Before"), list(by), index=len(by) - 1, key="ev_a",
                         format_func=lambda i: _label(by[i]))
     b = cc[1].selectbox(L("之后", "After"), list(by), index=0, key="ev_b",
                         format_func=lambda i: _label(by[i]))
-    rows = evals.compare(by[a], by[b])
+    both = [p for p in PLANTED if by[a]["results"].get(p) and by[b]["results"].get(p)]
+    if not both:
+        st.info(L("这两次评测没有共同的题目。", "These two tests have no paper in common."))
+        return
+    paper = both[0] if len(both) == 1 else st.segmented_control(
+        L("题目", "Paper"), both, default=both[0], required=True, format_func=_group, key="ev_p")
+    if len(both) == 1:
+        st.caption(_group(paper))
+    rows = evals.compare(by[a], by[b], paper)
     up = [r for r in rows if r["b"] > r["a"]]
     down = [r for r in rows if r["b"] < r["a"]]
     st.write(L(f"找到 {sum(r['a'] for r in rows):.4g} → {sum(r['b'] for r in rows):.4g} / "
@@ -275,12 +307,15 @@ def page_evals(ctx: dict) -> None:
     rec = by[rid]
     ms = evals.marks(rec)
     _numbers(rec, ms)
-    if ms.get("main"):
-        _cases(ms["main"])
+    have = [p for p in PLANTED if ms.get(p)]
+    for tab, p in zip(st.tabs([_group(p) for p in have]) if have else [], have):
+        with tab:
+            _cases(ms[p], p)
     _notes(ms)
     _compare(recs)
-    st.caption(L("局限：题目是一家模拟集团，提示词也在它上面调过，真实项目的表现会不同；“找到”只表示引用了对的记录"
-                 "并写到了这件事，不代表分析正确；“何时找到”中的补查是 V5.1 新增的一步。",
-                 "Limits: one simulated group, on which the prompts were also tuned, so a real "
-                 "engagement will differ. 'Found' means the right record is cited and the matter "
-                 "is named, not that the analysis is right."))
+    st.caption(L("局限：两家集团都是模拟的，错误也由规则先报出来，真实项目的表现会不同。提示词在第一家上调过，"
+                 "第二家没有，所以更该看第二家的成绩。“找到”只表示引用了对的记录并写到了这件事，不代表分析正确。",
+                 "Limits: both groups are simulated and the rules raise every mistake first, so a "
+                 "real engagement will differ. The prompts were adjusted on the first group and "
+                 "not on the second, whose marks say more. 'Found' means the right record is "
+                 "cited and the matter is named, not that the analysis is right."))

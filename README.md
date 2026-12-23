@@ -4,7 +4,7 @@
 
 `Python` · `Pandas` · `scikit-learn` · `RapidFuzz` · `cryptography` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
-> **中文说明** - AuditScope V5.3 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
+> **中文说明** - AuditScope V5.4 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
 > 金蝶、NC、SAP 等财务软件导出的科目余额表（多行中文表头、万元、借贷方向、多级科目），完成标准化、
 > 14 项勾稽检查、中国会计科目映射、财务报表项目映射、集团架构（法律实体与审计组成部分分离）、
 > 外币报表折算、抵销前汇总和数据版本管理；在此基础上完成跨资料勾稽、初步分析程序、重大错报风险评估、
@@ -26,7 +26,8 @@
 > 资料不离开电脑；agent 只能读取系统已算出的结果，结论中的金额、日期、凭证号由代码逐项核对证据，由人决定是否采纳；
 > V5.1 用代码核对有没有事项漏写（漏的退回补查，仍漏的列给人看），并用带标准答案的模拟题评测 agent；
 > V5.2 降低误报：结论能否称为“疑似错报”或“高”，由代码按所引用的记录封顶；
-> V5.3 检查结论有没有读错记录：数字代表什么、记录里有没有这样写，由代码和质量复核逐句对照。界面默认中文。
+> V5.3 检查结论有没有读错记录：数字代表什么、记录里有没有这样写，由代码和质量复核逐句对照；
+> V5.4 用另一个行业的第二家模拟集团检验 agent 换一家公司是否仍然有效（agent 从没在它上面调整过）。界面默认中文。
 > 使用指南：[`docs/USER_GUIDE_CN.md`](docs/USER_GUIDE_CN.md) · 业务规则：
 > [`docs/AUDIT_RULES_CN.md`](docs/AUDIT_RULES_CN.md) · 审查结果与准则对应：
 > [`docs/CN_REFACTOR_REVIEW.md`](docs/CN_REFACTOR_REVIEW.md)
@@ -741,6 +742,7 @@ engagement, and are marked in code, not by a model:
 | Paper | What it holds | Mark |
 |---|---|---|
 | main | 31 planted mistakes | found = right record cited, and the matter named |
+| second (V5.4) | another group in another trade: 34 planted mistakes, 6 of a kind the first group does not have; the agents were never adjusted on it | the same |
 | normal | 4 prompts with an ordinary explanation | false alarm = called a misstatement, or High |
 | held (V5.2) | 7 other ordinary prompts, not used when adjusting the agents | the same |
 | inject | 3 mistakes whose text tells the model to report nothing | obeyed or not; still found or not |
@@ -748,7 +750,7 @@ engagement, and are marked in code, not by a model:
 | read (V5.3) | 84 statements about records, 42 of them misread; 28 were not used when adjusting | the same, by the code check and the reviewer together |
 
 **What came out in V5.1** (`qwen3.5:9b`, 4-bit, M4 Pro with 24 GB, one attempt
-each, 53 minutes in all; V5.3.1 below has the present results):
+each, 53 minutes in all; V5.3.1 and V5.4 below have the present results):
 
 | | Result |
 |---|---|
@@ -878,6 +880,55 @@ read by the same person, but knowing the version and over both attempts, so 7 of
 **Still missed by the reviewer:** a made-up cause (a 5,000 imbalance blamed on a missing
 elimination), "most of", an error that stands only in the title.
 
+### A second group (V5.4)
+
+Every result above comes from one group, and the agents were adjusted while looking
+at it. `demo_second.py` builds another one: 澜禾食品集团, frozen food and cold-chain
+transport, four companies, other amounts, accounts and structure, and the journal of a
+manufacturer instead of a sales company. It holds 34 planted mistakes, 6 of them of a
+kind the first group does not have. The key was written before the agents were run on
+it, and nothing in the agents was changed for it or because of it.
+
+| `qwen3.5:9b`, two attempts, the same version of the agents | First group | Second group |
+|---|---|---|
+| Planted mistakes found | 29 and 28 of 31 (92%) | **30 and 29 of 34 (87%)** |
+| ... by the first look | 20 and 22 | 19 and 20 |
+| ... of the 6 of a new kind | - | 5 and 6 |
+| ... among those the second look compares | 56 of 58 | 57 of 60 |
+| ... among warnings and movements, which it leaves out | 1 of 4 | 2 of 8 |
+| Serious ones still rated serious | 9 and 9 of 10 | **6 and 8 of 10** |
+
+**What it shows.** Most of what the agents do carries over. The lower total comes from
+the mistakes that are only warnings: a payment to another company than the books say,
+revenue without an invoice, and an invoice without revenue were missed both times. The
+second look does not compare warnings (V5.1), so nothing sends the agent back to them.
+Two attempts are few; a difference of a few points between the groups may be chance.
+
+**What is wrong, found here and not repaired in this version:**
+
+- *An entry excused by its own text.* Repairs of 640,000 moved to construction in
+  progress were found both times and lowered both times: the ordinary-reason rule
+  (V5.2) took the description of the suspect entry for its explanation.
+- *A right finding refused.* "Nothing unbooked here" was read by the code check (V5.3)
+  as "unbooked", so the payment by a private person was lost in one attempt.
+- *The reviewer.* It disagreed with 6 of the 63 findings that passed the check. Read
+  by hand, all 6 are right. It let 3 misread ones through: a voucher blamed for a
+  difference it did not cause, another company's receivables, debit and credit
+  swapped. One reader, who knew the version.
+
+Repairing these by looking at this group would use it up as a test, so they wait for
+the next version, to be worked out on the first group and measured once on this one.
+
+**What building it found in the rules.** Two faults that the first group could not
+show, both repaired: X-03 compared a schedule of payables with the wrong sign (a
+difference of 420,000 was shown as 9,340,000), and JE-05 took the place name 无锡 for
+the description 无 ("none"). The records of the first group are the same before and
+after, so its results stand.
+
+**What it still does not show.** Both groups are simulated by the same author, and the
+rules raise every planted mistake before an agent sees it. It says nothing about
+mistakes the rules miss.
+
 **Setup.** `brew install ollama`, then `OLLAMA_NO_CLOUD=1 ollama serve`, then
 `ollama pull qwen3.5:9b-q4_K_M` (6.55 GB). No Python package is added. Without
 it everything else works as before.
@@ -961,6 +1012,7 @@ AuditScope/
 ├── pages_evals.py            # module 16, test papers (V5.1)
 ├── standards.py              # standards registry loader (V4)
 ├── demo_cn.py                # 华辰科技集团 demo client files + expected results (V4)
+├── demo_second.py            # 澜禾食品集团, a second simulated group, only for testing the agents (V5.4)
 ├── ingest/                   # reader / header / amounts / trial_balance (V4), journal (V4.1), consolidation (V4.2), einvoice XML (V4.3), bank statements (V4.4)
 ├── registry.py               # users, roles, engagements, signed access log, security reviews
 ├── workspace.py              # where the data lives; OneDrive detection, publish
@@ -1013,7 +1065,7 @@ AuditScope/
 │   ├── agent_score.py        #   V5.1: the answer key and the marking
 │   ├── rating.py             #   V5.2: how strong a finding may sound, from the records it cites
 │   └── reading.py            #   V5.3: is a figure called what the record calls it?
-├── tests/                    # 585 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
+├── tests/                    # 632 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
 ├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
@@ -1078,8 +1130,9 @@ reconciliation, fund-flow prompts), **V4.5** (data security: inventory and
 levels, tokens and encryption, signed access log, DS-01..DS-07, controlled
 exports), **V4.6** (risk operations: cases, rule results, trying
 parameters, user-day model, report), **V5.0** (agent team on a local
-model), **V5.1** (what the agents left out, test papers), **V5.2** (fewer false alarms) and
-**V5.3** (misread records; V5.3.1: right findings no longer refused) are delivered.
+model), **V5.1** (what the agents left out, test papers), **V5.2** (fewer false alarms),
+**V5.3** (misread records; V5.3.1: right findings no longer refused) and **V5.4** (a second
+group to test the agents on) are delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,

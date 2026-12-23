@@ -56,7 +56,7 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
   reviewer) with read-only tools, a code check of every figure against its cited
   evidence, a signed step log and human approval of each finding.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 585 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 632 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -66,7 +66,7 @@ Shorter (2 lines) version:
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
   feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
-  Excel export and OneDrive team sharing (585 tests).
+  Excel export and OneDrive team sharing (632 tests).
 - Added data security controls: sensitive-data classification, tokenisation and AES-256-GCM
   encryption, a tamper-evident access log and 7 rules for risky user behaviour.
 ```
@@ -369,7 +369,7 @@ the auditor rather than force individual items.
   figure. I only know that because I built the paper for it. The agents give
   leads; they do not judge what is ordinary.
 - **What they don't show:** one simulated group, and the prompts were tuned on
-  it. A real test needs a second group the prompts have never seen.
+  it. A real test needs a second group the prompts have never seen (built in V5.4).
 
 ### 17. Cutting the false alarms without fooling myself (V5.2)
 - **Cause:** the model chose "possible misstatement / High" freely; the records it
@@ -411,7 +411,26 @@ the auditor rather than force individual items.
   once, so I cannot say how much each one gave.
 - **Not solved:** made-up causes. Comparing words does not check reasoning.
 
-### 19. What I'd do next
+### 19. Does it work on another company? (V5.4)
+- **Problem:** every number came from the group I had adjusted the agents on. That is
+  marking your own homework.
+- **What I did:** a second group in another trade, 34 planted mistakes, 6 of a kind the
+  first does not have. I wrote the answer key before the first run and did not touch the
+  agents afterwards.
+- **Numbers, two attempts:** 30 and 29 of 34, against 29 and 28 of 31 on the first group;
+  5 and 6 of the 6 new kinds. Serious ones still rated serious: 6 and 8 of 10, against 9
+  and 9. That one is clearly worse, and I would say so first.
+- **Why:** among mistakes my second look compares, the two groups are the same, 57 of 60
+  and 56 of 58. The gap is in warnings, which I had left out of that comparison. It is a
+  hole in my code rather than in the model.
+- **What else it found:** a safeguard that backfires. I lower a finding when the record
+  gives an ordinary reason; here the suspect entry's own description was taken as the
+  reason. And two faults in ordinary rules that the first group could never show.
+- **What I did not do:** repair these by looking at this group. Then it would be used up.
+- **Limits:** I wrote both groups, and the rules raise every mistake before an agent sees
+  it. It does not show what the rules miss.
+
+### 20. What I'd do next
 FastAPI + PostgreSQL backend with SSO; the key in a key-management service and
 the latest log signature kept outside the workspace; reminders by chat or
 e-mail for overdue cases; thresholds tuned on real logs; a supervised model once
@@ -428,7 +447,7 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 585 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
+| How did you test it? | 632 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
 | Can two people edit the same engagement? | Not at once: the first checks it out, others get a read-only copy; a save that would overwrite someone's work is refused and kept as a conflict copy |
 | Isn't ML a black box for audit? | Each flag lists its top factors in plain words, features are ones an auditor already uses, the model is seeded and reproducible, and a human clears or escalates every flag |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |

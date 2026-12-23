@@ -391,6 +391,17 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | V5.3.1：“CHK:113-115”按其中每一条记录核对 | `grounding.unfold` | `test_a_range_must_be_cited_in_full` |
 | V5.3.1：缺号凭证可以连同月份写出 | `grounding._missing` | `test_a_missing_voucher_can_be_named_with_its_month` |
 
+### 已完成（V5.4）：用第二家集团检验
+
+| 功能 | 位置 | 测试（`test_v54_second.py`） |
+|---|---|---|
+| 第二家模拟集团（食品及冷链物流），34 处预设问题，其中 6 处为新错法 | `demo_second.py` | `test_the_checks_raise_what_was_planted_and_little_else` |
+| 答案先写、每处都有对应记录 | `agent_score.SECOND` | `test_every_planted_mistake_can_be_found` |
+| agent 和规则代码中没有这家集团的任何名称 | - | `test_the_agents_know_nothing_of_it` |
+| 评测题“第二家集团”、分开列示及对比 | `evals.py`、`pages_evals.py` | `test_an_evaluation_on_both_groups` |
+| X-03 更正：贷方科目按贷方余额比较 | `cross_checks.schedule_vs_tb` | `test_a_schedule_of_payables_is_compared_on_the_credit_side` |
+| JE-05 更正：公司名中的“无”不再命中 | `journal_checks.DEFAULT_JE` | `test_a_place_name_is_not_an_odd_description` |
+
 ### 未完成
 
 | 内容 | 阶段 | 说明 |

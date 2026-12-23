@@ -229,7 +229,7 @@ JE_RULES_EN = {"JE-01": "Large period-end entries", "JE-02": "Reversed after per
 DEFAULT_JE = {
     "threshold": 100_000.0,          # example parameter: usually set from TE
     "period_end_days": 5, "after_days": 31, "round_unit": 10_000.0,
-    "keywords": "调整|冲销|冲回|更正|补记|补提|暂估|红字|手工|其他|无",
+    "keywords": "调整|冲销|冲回|更正|补记|补提|暂估|红字|手工|其他|^无$",
     "rare_max_lines": 2, "split_days": 3, "split_limit": 50_000.0,
     "revenue_lines": ["营业收入"],
     "revenue_counter_lines": ["应收账款", "应收票据", "应收款项融资", "货币资金", "合同负债",

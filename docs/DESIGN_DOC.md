@@ -737,6 +737,21 @@ goes through the same single correction. No table changes.
 | A range of records counts as each record in it (V5.3.1) | right findings written as "CHK:113-115" were refused; every one must still be cited |
 | No instruction against misreadings (V5.3.1) | with it the agents left things out; the check and the reviewer catch them afterwards |
 
+## 5l. Architecture (V5.4 - a second group)
+
+`demo_second.py` builds another group in a temporary folder when the paper `second` is
+run; nothing of it is shipped or written to a workspace. No table changes, and the
+agents' files are the same as in V5.3.1.
+
+| Choice | Reason |
+|---|---|
+| A new group, not more mistakes in the first | the agents were adjusted on the first group's companies, accounts and wording |
+| The key written before the first run, and not changed after it | otherwise the key drifts towards what the agents say |
+| 6 kinds of mistake the first group does not have, marked apart | separates "knows this mistake" from "can read a record" |
+| What it shows is reported, not repaired, in the same version | an agent adjusted on it would need a third group |
+| The checks (X-03, JE-05) were repaired | they are rules with a right answer, not the thing under test; the first group's records are unchanged |
+| The file writers of `demo_cn.py` take the group as a parameter | one set of formats; the first group's 20 files are byte for byte the same |
+
 ## 6. V1 MVP implementation boundary
 
 **In:** Modules 1-7 + Module 9 lite dashboard; exact-match hash; SQLite

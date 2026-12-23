@@ -469,7 +469,8 @@ def sales_journal() -> tuple[list[dict], list[dict], list[dict]]:
     return ([x for x in vs if x["export"]], sub, [x for x in vs if not x["export"]])
 
 
-def _journal_sheet(vouchers: list[dict], entity: str, period: str):
+def _journal_sheet(vouchers: list[dict], entity: str, period: str,
+                   names: dict[str, str] = SALES_NAMES_J):
     """金蝶云星空 凭证查询 export: date and voucher printed on a voucher's first line only."""
     def fill(ws):
         ws.append(["凭证查询"])
@@ -483,7 +484,7 @@ def _journal_sheet(vouchers: list[dict], entity: str, period: str):
                 ws.append([x["date"] if i == 0 else None, f"{y}年{m}期",
                            f"记-{x['no']}" if i == 0 else None, i + 1,
                            desc[0] if desc else x["desc"], code,
-                           SALES_NAMES_J[code], cp, "人民币", dr or None, cr or None,
+                           names[code], cp, "人民币", dr or None, cr or None,
                            x["preparer"], x["reviewer"], x["reviewer"] or None,
                            x["attach"] if i == 0 else None])
         ws.append([None, None, None, None, "合计", None, None, None, None,
@@ -648,7 +649,7 @@ def sales_invoices() -> list[dict]:
     return out
 
 
-def _einvoice_xml(inv: dict) -> bytes:
+def _einvoice_xml(inv: dict, seller: tuple[str, str] = (SALES_USCC, SALES)) -> bytes:
     import xml.etree.ElementTree as ET
 
     def sub(parent, tag, text=None):
@@ -666,8 +667,8 @@ def _einvoice_xml(inv: dict) -> bytes:
     sub(lab, "LabelName", "增值税专用发票")
     d = sub(root, "EInvoiceData")
     s = sub(d, "SellerInformation")
-    sub(s, "SellerIdNum", SALES_USCC)
-    sub(s, "SellerName", SALES)
+    sub(s, "SellerIdNum", seller[0])
+    sub(s, "SellerName", seller[1])
     b = sub(d, "BuyerInformation")
     sub(b, "BuyerIdNum", inv["buyer_tax_id"])
     sub(b, "BuyerName", inv["buyer_name"])
@@ -698,7 +699,8 @@ def _einvoice_xml(inv: dict) -> bytes:
     return ET.tostring(root, encoding="UTF-8", xml_declaration=True)
 
 
-def _einvoice_zip(invoices: list[dict]) -> bytes:
+def _einvoice_zip(invoices: list[dict],
+                  seller: tuple[str, str] = (SALES_USCC, SALES)) -> bytes:
     import zipfile
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
@@ -709,7 +711,7 @@ def _einvoice_zip(invoices: list[dict]) -> bytes:
         put("说明.txt", ("本压缩包为演示用的模拟数电票 XML（元素名参考公开资料中的数电票 XML 样例），"
                        "非真实发票。\n").encode("utf-8"))
         for inv in invoices:
-            put(f"数电票_{inv['invoice_number']}.xml", _einvoice_xml(inv))
+            put(f"数电票_{inv['invoice_number']}.xml", _einvoice_xml(inv, seller))
     return out.getvalue()
 
 
@@ -1158,13 +1160,14 @@ def _group_figures(files: dict[str, str]) -> dict[str, dict[str, float]]:
     return nets
 
 
-def _wp_sheets(nets: dict[str, dict[str, float]]):
+def _wp_sheets(nets: dict[str, dict[str, float]], parent: str = PARENT,
+               columns: list[tuple[str, str]] = WP_COLUMNS, entries: list[tuple] = CONSOL_ENTRIES):
     """The consolidation workpaper: balance sheet and income statement sheets."""
     import consol
     from engines import consolidation as cons
     m = consol.meta()
     gross: dict[tuple[str, str], float] = defaultdict(float)    # (line, adj_dr ...) -> sum
-    for _no, typ, _desc, _who, ls in CONSOL_ENTRIES:
+    for _no, typ, _desc, _who, ls in entries:
         k = "adj" if typ == "合并调整" else "elim"
         link = 0.0
         for label, dr, cr in ls:
@@ -1174,7 +1177,7 @@ def _wp_sheets(nets: dict[str, dict[str, float]]):
             if m[line]["statement"] == "IS":
                 link += dr - cr
         gross[(cons.RE_LINE, f"{k}_dr" if link > 0 else f"{k}_cr")] += abs(link)
-    cols = [n for n, _ in WP_COLUMNS]
+    cols = [n for n, _ in columns]
     lines = {k for n in cols for k, v in nets[n].items() if abs(v) > 0.005}
     lines |= {ln for ln, _ in gross} | {cons.NCI_LINE, cons.NCI_PL_LINE}
 
@@ -1214,9 +1217,9 @@ def _wp_sheets(nets: dict[str, dict[str, float]]):
 
     def header(ws, title):
         ws.append([title])
-        ws.append([f"编制单位：{PARENT}", None, None, None, "2026年12月31日", None, None, None,
+        ws.append([f"编制单位：{parent}", None, None, None, "2026年12月31日", None, None, None,
                    None, None, None, None, "单位：元"])
-        ws.append(["项目"] + [h for _, h in WP_COLUMNS] + ["汇总数", "合并调整", None, "合并抵销",
+        ws.append(["项目"] + [h for _, h in columns] + ["汇总数", "合并调整", None, "合并抵销",
                                                           None, "合并数"])
         ws.append([None] * (len(cols) + 2) + ["借方", "贷方", "借方", "贷方", None])
 
@@ -1281,12 +1284,12 @@ def _pl_total(label, members, net, amount_cols, m, row):
     return row(label, {col: round(-sum(net(col, x) for x in members), 2) for col in amount_cols})
 
 
-def _entries_sheet(ws):
+def _entries_sheet(ws, parent: str = PARENT, entries: list[tuple] = CONSOL_ENTRIES):
     ws.append(["2026年度合并调整及抵销分录"])
-    ws.append([f"编制单位：{PARENT}", None, None, None, None, "单位：元"])
+    ws.append([f"编制单位：{parent}", None, None, None, None, "单位：元"])
     ws.append(["分录编号", "分录类型", "摘要", "报表项目", "借方金额", "贷方金额", "涉及公司"])
     tdr = tcr = 0
-    for no, typ, desc, who, ls in CONSOL_ENTRIES:
+    for no, typ, desc, who, ls in entries:
         for i, (label, dr, cr) in enumerate(ls):     # number, type, 摘要: first row only
             ws.append([no if i == 0 else None, typ if i == 0 else None,
                        desc if i == 0 else None, label, dr or None, cr or None,

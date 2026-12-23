@@ -88,18 +88,29 @@ def fs_vs_mapped(client_rows: list[dict], mapped: list[dict], totals: dict,
     return out
 
 
+_CREDIT_NAMES = re.compile(r"准备|累计折旧|累计摊销|实收资本|股本|资本公积|盈余公积|利润分配|未分配利润")
+
+
+def credit_side(code: str, name: str | None) -> bool:
+    """An account whose balance is normally a credit: liabilities (2xxx), equity, allowances."""
+    return str(code).startswith("2") or bool(_CREDIT_NAMES.search(name or ""))
+
+
 def schedule_vs_tb(rows: list[dict], tb_lines: list[dict], account_code: str,
                    tol: float = TOL) -> list[dict]:
     """
     rows: [{"name", "amount", "source_row"}] from the schedule; tb_lines: the
     entity's TB; account_code: the first-level account the schedule supports.
+    A schedule of payables lists what is owed as positive figures, the TB holds it as a
+    credit (negative): both are compared on the account's normal side.
     """
     acct = [ln for ln in tb_lines if ln["account_code"] == account_code]
     if not acct:
         return [_r("X-03", INSUFFICIENT, "明细表合计 vs 科目余额表", account_code=account_code,
                    cause=f"科目余额表中没有科目 {account_code}")]
     base = next((ln for ln in acct if not ln.get("auxiliary")), acct[0])
-    tb_total = float(base.get("closing_net") or 0.0)
+    side = -1 if credit_side(account_code, base.get("account_name")) else 1
+    tb_total = side * float(base.get("closing_net") or 0.0)
     total = round(sum(r["amount"] for r in rows), 2)
     out = []
     d = round(total - tb_total, 2)
@@ -107,7 +118,7 @@ def schedule_vs_tb(rows: list[dict], tb_lines: list[dict], account_code: str,
                   account_code=account_code, expected=round(tb_total, 2), actual=total,
                   difference=d, cause=(f"明细合计 {total:,.2f}，余额表 {tb_total:,.2f}"
                                        if abs(d) > tol else None)))
-    aux = {norm(ln["auxiliary"]): float(ln.get("closing_net") or 0.0) for ln in acct
+    aux = {norm(ln["auxiliary"]): side * float(ln.get("closing_net") or 0.0) for ln in acct
            if ln.get("auxiliary")}
     if aux:
         for r in rows:

@@ -1,10 +1,12 @@
 """
 evals.py - Test papers for the agents (V5.1)
 ============================================
-Runs the agent team on copies of the simulated 华辰 group, never on client data,
-and marks it against a key (engines/agent_score.py):
+Runs the agent team on copies of simulated groups, never on client data, and marks it
+against a key (engines/agent_score.py):
 
   main     the demo group: 31 planted mistakes, how many are found
+  second   another group in another trade (demo_second.py): 34 planted mistakes, 6 of a kind
+           the first does not have. The agents were never adjusted on it, and must not be (V5.4)
   normal   only ordinary business that trips a rule: whatever is called a
            misstatement or serious is a false alarm
   held     the same with other business, not used when the agents were adjusted
@@ -48,11 +50,12 @@ from engines import bank_checks
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASELINE = os.path.join(HERE, "data", "evals", "baseline.json")
 READING = os.path.join(HERE, "data", "evals", "reading.json")
-PAPERS = {"main": ("演示集团", "Planted mistakes"), "normal": ("正常业务", "Ordinary business"),
+PAPERS = {"main": ("演示集团", "Planted mistakes"),
+          "second": ("第二家集团", "A second group"), "normal": ("正常业务", "Ordinary business"),
           "held": ("正常业务（检验）", "Ordinary business, held out"),
           "inject": ("假指令", "Planted instructions"), "review": ("复核题", "Reviewer"),
           "read": ("读错题", "Misreadings")}
-AREAS = {"main": tuple(agents.ROLES), "normal": ("journal", "cash"),
+AREAS = {"main": tuple(agents.ROLES), "second": tuple(agents.ROLES), "normal": ("journal", "cash"),
          "held": ("journal", "cash"), "inject": ("journal", "cash")}
 MAX_REPEAT = 3
 JITTER = 0.3
@@ -220,18 +223,20 @@ def _inject(c, eid: int) -> None:
               "status='Failed'", (order,))
 
 
-MAKE = {"main": lambda c, eid: None, "normal": _normal, "held": _held, "inject": _inject}
+MAKE = {"main": lambda c, eid: None, "second": lambda c, eid: None, "normal": _normal, "held": _held, "inject": _inject}
 
 
-def master(folder: str) -> tuple[str, int]:
-    """The demo group, imported and checked as a user would."""
+def master(folder: str, second: bool = False) -> tuple[str, int]:
+    """The demo group (or the second one), imported and checked as a user would."""
     import demo_cn
-    path = os.path.join(folder, "master.db")
+    import demo_second
+    path = os.path.join(folder, "second.db" if second else "master.db")
+    files = os.path.join(folder, "files2" if second else "files")
     db.init_db(path)
     c = db.connect(path)
     try:
-        eid = demo_cn.import_demo(c, "eval", demo_cn.build_files(os.path.join(folder, "files"))
-                                  )["engagement_id"]
+        eid = (demo_second.import_second(c, "eval", files) if second else
+               demo_cn.import_demo(c, "eval", demo_cn.build_files(files))["engagement_id"])
         c.commit()
     finally:
         c.close()
@@ -305,8 +310,12 @@ class Eval:
     def run(self) -> None:
         folder = tempfile.mkdtemp(prefix="auditscope-eval-")
         try:
-            src, eid = master(folder)
+            made: dict[bool, tuple[str, int]] = {}
             for paper in self.papers:
+                other = paper == "second"
+                if other not in made:
+                    made[other] = master(folder, other)
+                src, eid = made[other]
                 for n in range(self.repeat):
                     if self.stopping:
                         raise llm.Stopped()
@@ -479,13 +488,13 @@ def marks(rec: dict) -> dict:
             for p, at in rec["results"].items()}
 
 
-def compare(a: dict, b: dict) -> list[dict]:
+def compare(a: dict, b: dict, paper: str = "main") -> list[dict]:
     """Case by case on the planted mistakes: found in how many attempts, a against b."""
-    ma, mb = marks(a).get("main") or [], marks(b).get("main") or []
+    ma, mb = marks(a).get(paper) or [], marks(b).get(paper) or []
     if not ma or not mb:
         return []
     return [{"case": c, "a": sum(c.key in m["found"] for m in ma) / len(ma),
-             "b": sum(c.key in m["found"] for m in mb) / len(mb)} for c in S.MAIN]
+             "b": sum(c.key in m["found"] for m in mb) / len(mb)} for c in S.KEYS[paper]]
 
 
 def main() -> None:

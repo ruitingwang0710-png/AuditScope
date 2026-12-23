@@ -156,6 +156,6 @@ def test_lowering_a_serious_mistake_costs_a_mark():
     f = {"title": "快进快出", "detail": "1,500,000.00 两天内进出", "problems": [], "kind": "疑似错报",
          "severity": "高", "origin": "首轮", "evidence": [{"ref": "BF:9", "规则": "BF-02 快进快出"}]}
     m = S.mark("main", [f])
-    assert m["kept"] == ["C2"] and len(m["serious"]) == len(S.SERIOUS) and m["lowered"] == []
+    assert m["kept"] == ["C2"] and len(m["serious"]) == 10 and m["lowered"] == []
     m = S.mark("main", [{**f, "kind": "风险", "severity": "中", "rating": {"why": "x"}}])
     assert m["found"] == ["C2"] and m["kept"] == [] and m["lowered"] == ["快进快出"]

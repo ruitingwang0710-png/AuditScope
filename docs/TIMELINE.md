@@ -314,6 +314,16 @@ Deliverables:
       reviewer that rejected everything, and look-ups that missed the recorded
       misstatements
 
+### V5.4 - a second group (done)
+- [x] `demo_second.py`: 澜禾食品集团, 34 planted mistakes, key written before the first run
+- [x] Paper `second` in `evals.py`, on the test page and in the shipped results
+- [x] X-03 and JE-05 repaired (found while building the group)
+- [x] 47 new tests (632 in total)
+- [x] Measured on qwen3.5:9b, agents unchanged: 30 and 29 of 34 (first group 29 and 28 of
+      31); serious ones still rated serious 6 and 8 of 10 (first group 9 and 9)
+- [ ] Found and left for the next version: warnings are not in the second look; an entry's
+      own text accepted as its ordinary reason; "nothing unbooked" read as "unbooked"
+
 ### V5.3.1 - right findings refused (done)
 - [x] The reference check reads "CHK:113-115" as the records it stands for, and a
       missing voucher named with its month

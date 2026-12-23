@@ -265,6 +265,15 @@ Agents over the results of modules 1-12, on a model that runs on this computer.
 | 4 | Test paper of 84 statements, 28 of them held out | 16 | done |
 | 5 | V5.3.1: ranges of records ("CHK:113-115") and missing vouchers named by month pass the check | 16 | done |
 
+### V5.4 - a second group (done)
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | A second simulated group in another trade with 34 planted mistakes, 6 of a new kind; the key written before the agents ran on it | 16 | done |
+| 2 | Its own marks, case list and comparison on the test page | 16 | done |
+| 3 | X-03 compares payables and other credit accounts on the credit side | 2 | done |
+| 4 | JE-05 no longer flags a company from 无锡 | 10.2 | done |
+
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at
 acquisition and goodwill, dividends and investment income, opening retained
