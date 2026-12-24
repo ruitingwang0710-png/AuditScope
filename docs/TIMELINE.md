@@ -314,6 +314,23 @@ Deliverables:
       reviewer that rejected everything, and look-ups that missed the recorded
       misstatements
 
+### V5.6 - a third group, two repairs (done)
+- [x] `demo_third.py`: 屿川信息技术集团, software, 35 planted mistakes, 11 of kinds neither
+      other group has; key written before the first run; one import for the second and third
+- [x] A finding no longer breaks off at a straight quotation mark; one that still does goes
+      back once
+- [x] The reviewer asks for no record for the reason of an advice, nor for a guess that
+      leaves the cause open
+- [x] 61 new tests (755 in total)
+- [x] Measured on qwen3.5:9b, V5.5 -> V5.6: third group 30 (one attempt) -> 30 and 30 of 35,
+      8 and 8 of its 11 new kinds; first and second group unchanged, 31 and 31 of 31, 32 and
+      32 of 34; findings that break off 2 -> 0 of 68, right findings doubted 2 -> 0 of 68
+- [x] Of the 190 findings on the papers V5.5 had run, 186 are the same word for word; the
+      other four are the ones repaired
+- [ ] Left for the next version: misread findings that pass both checks (4 of 68 on the
+      second group); serious mistakes rated medium; missed mistakes that are not on the list
+      for a person either. Not to be worked out on the third group
+
 ### V5.5 - what the second group showed (done)
 - [x] Warnings about one event in the second look, up to three batches; an entry that
       raises the profit is not excused by its own text; "nothing unbooked" is read rightly
@@ -325,8 +342,8 @@ Deliverables:
       10; right findings doubted by the reviewer 6 of 63 -> 2 of 68; false alarms unchanged
 - [x] Worse: held-out misreadings caught 12 -> 10 of 14 (right ones passed 13 -> 14 of 14);
       not tuned further, or the statements would no longer be held out
-- [ ] Left for the next version: findings cut off at a quotation mark; plain advice doubted
-      by the reviewer; a third group for the next independent test
+- [x] Found and left for the next version: findings cut off at a quotation mark; plain advice
+      doubted by the reviewer; a third group for the next independent test (done in V5.6)
 
 ### V5.4 - a second group (done)
 - [x] `demo_second.py`: 澜禾食品集团, 34 planted mistakes, key written before the first run

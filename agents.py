@@ -1,5 +1,5 @@
 """
-agents.py - A team of agents over the audit, on a local model (V5.0 - V5.5)
+agents.py - A team of agents over the audit, on a local model (V5.0 - V5.6)
 =====================================================================
     调度      reads what is open in each area, orders the work, sets each focus
     五个专业   数据 / 风险 / 分录 / 资金 / 合并: look things up with their own
@@ -106,6 +106,9 @@ def _obj(props: dict) -> dict:
 
 
 _S = {"type": "string"}
+# Sentences to the end: a straight quotation mark would end the string in the middle of one, so
+# the model cannot write any and takes “ ” (V5.6)
+_TEXT = {"type": "string", "pattern": r'^[^"\\\n]+[。！？）]$'}
 PLAN_SCHEMA = _obj({"tasks": {"type": "array", "items": _obj(
     {"agent": {"type": "string", "enum": list(ROLES)}, "focus": _S})}})
 GROUP = "集团"
@@ -113,10 +116,10 @@ GROUP = "集团"
 
 def finding_schema(entities: list[str]) -> dict:
     return _obj({"findings": {"type": "array", "maxItems": MAX_FINDINGS, "items": _obj({
-        "title": _S, "detail": _S, "kind": {"type": "string", "enum": KINDS},
+        "title": _S, "detail": _TEXT, "kind": {"type": "string", "enum": KINDS},
         "severity": {"type": "string", "enum": SEVERITIES},
         "entity": {"type": "string", "enum": [*entities, GROUP]},
-        "refs": {"type": "array", "items": _S}, "next_step": _S})}})
+        "refs": {"type": "array", "items": _S}, "next_step": _TEXT})}})
 
 
 def second_schema(entities: list[str]) -> dict:
@@ -379,6 +382,10 @@ def _judge(f: dict, seen: dict[str, dict], entities: list[str]) -> tuple[dict, l
         errs.append("没有引用任何证据")
     if not s["title"] or not s["detail"]:
         errs.append("缺少标题或说明")
+    # the title has no mark at its end, so only what is left open in it counts
+    ends = reading.cut_off(s["detail"]) or reading.cut_off(s["title"] + "。")
+    if ends:
+        errs.append(f"文字在“{ends}”处中断；引用原文用“ ”，不要用英文引号")
     if s["entity"] and s["entity"] not in (GROUP, "全部公司"):
         full = [e for e in entities if s["entity"] == e or s["entity"] in e]
         if len(full) == 1:

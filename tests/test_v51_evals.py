@@ -242,8 +242,8 @@ def test_the_reviewers_marks():
 @pytest.fixture
 def quick(agents_master, monkeypatch, tmp_path):
     """The prepared demo instead of a new import for each evaluation."""
-    def give(folder, second=False):
-        assert not second
+    def give(folder, group="main"):
+        assert group == "main"
         p = os.path.join(folder, "master.db")
         shutil.copyfile(agents_master[0], p)
         return p, agents_master[1]

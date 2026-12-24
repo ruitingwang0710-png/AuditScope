@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 @pytest.fixture(scope="module")
 def second(tmp_path_factory):
-    path, eid = evals.master(str(tmp_path_factory.mktemp("v54")), second=True)
+    path, eid = evals.master(str(tmp_path_factory.mktemp("v54")), "second")
     return path, eid, [r for r, _ in evals.records(path, eid)]
 
 
@@ -64,7 +64,7 @@ def test_the_key():
     assert len(keys) == len(set(keys)) == 34 and not set(keys) & {c.key for c in S.MAIN}
     assert {c.area for c in S.SECOND} == set(agents.ROLES)
     assert sum(c.new for c in S.SECOND) == 6 and not any(c.new for c in S.MAIN)
-    assert set(S.SERIOUS) <= set(keys) | {c.key for c in S.MAIN}
+    assert set(S.SERIOUS) <= {c.key for k in evals.GROUPS for c in S.KEYS[k]}
     assert S.mark("second", [])["total"] == 34 and len(S.mark("second", [])["serious"]) == 10
 
 
@@ -146,10 +146,10 @@ def test_a_place_name_is_not_an_odd_description(text, hit):
 def test_an_evaluation_on_both_groups(agents_master, second, monkeypatch, tmp_path):
     built = []
 
-    def give(folder, other=False):
-        built.append(other)
-        p = os.path.join(folder, f"{other}.db")
-        src = second if other else agents_master
+    def give(folder, group="main"):
+        built.append(group)
+        p = os.path.join(folder, f"{group}.db")
+        src = second if group == "second" else agents_master
         shutil.copyfile(src[0], p)
         return p, src[1]
     monkeypatch.setattr(evals, "master", give)
@@ -163,7 +163,7 @@ def test_an_evaluation_on_both_groups(agents_master, second, monkeypatch, tmp_pa
     store = str(tmp_path / "e.db")
     e = evals.start("scripted", ["second", "main"], 2, store=store, wait=True, make_model=make)
     assert (e.status, e.error) == (evals.DONE, None)
-    assert built == [False, True]                              # each group made once
+    assert built == ["main", "second"]                              # each group made once
     ms = evals.marks(evals.load(store)[0])
     assert [m["found"] for m in ms["second"]] == [["2J1"], ["2J1"]]
     assert ms["second"][0]["kept"] == ["2J1"] and not any(m["found"] for m in ms["main"])

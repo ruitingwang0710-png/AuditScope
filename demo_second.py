@@ -33,6 +33,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import random
+import sys
 from collections import defaultdict
 
 import demo_cn as D
@@ -101,11 +102,13 @@ def _day(date: str) -> str:
 
 
 def _number(vouchers: list[dict]) -> list[dict]:
-    vouchers.sort(key=lambda x: x["date"])
+    """In date order within the accounting period, which is the month unless `period` says other."""
+    vouchers.sort(key=lambda x: (x.get("period", x["date"])[:7], x["date"]))
     per: dict[str, int] = defaultdict(int)
     for x in vouchers:
-        per[x["date"][:7]] += 1
-        x["no"] = per[x["date"][:7]]
+        month = x.get("period", x["date"])[:7]
+        per[month] += 1
+        x["no"] = per[month]
     return vouchers
 
 
@@ -622,8 +625,28 @@ def build_files(out_dir: str) -> dict[str, str]:
     return out
 
 
+GROUP, INDUSTRY = "澜禾食品集团", "食品制造及冷链物流"
+PRIOR = (PARENT, LOGI)                        # the sheets of last year's trial balances
+LEDGERS = ("parent", "frozen", "trade", "logi")
+BOOKS = FROZEN                                # whose journal, invoices and bank statements
+STATEMENTS = ("bank_abc", "bank_cib")
+# one misstatement the team already has, unlike anything planted: no hint for the agents
+KNOWN = {"entity": LOGI, "type": "判断错报", "kind": "审计调整分录",
+         "description": "冷藏车折旧年限偏长，本年少计提折旧 156,000", "found_by": "折旧重新计算",
+         "mgmt_response": "同意在下年度更正", "status": "未更正"}
+KNOWN_LINES = [{"account_code": "640103", "debit": 156_000},
+               {"account_code": "1602", "credit": 156_000}]
+
+
 def import_second(c, by: str, folder: str) -> int:
-    """Read the files in as a user would and run every check; returns the engagement id."""
+    return import_group(c, by, folder, sys.modules[__name__])
+
+
+def import_group(c, by: str, folder: str, G) -> int:
+    """
+    Read a test group's files in as a user would and run every check; returns the engagement
+    id. G: the module that describes it (this one, demo_third).
+    """
     import bank
     import consol
     import einvoice
@@ -633,12 +656,12 @@ def import_second(c, by: str, folder: str) -> int:
     import planning
     from ingest import reader
 
-    files = build_files(folder)
+    files = G.build_files(folder)
     eid = intake.save_profile(c, {
-        "client_name": PARENT, "group_name": "澜禾食品集团",
-        "project_name": "澜禾食品集团 2026 年度财务报表审计", "period_start": "2026-01-01",
+        "client_name": G.PARENT, "group_name": G.GROUP,
+        "project_name": f"{G.GROUP} 2026 年度财务报表审计", "period_start": "2026-01-01",
         "period_end": "2026-12-31", "currency": "CNY", "presentation_currency": "CNY",
-        "entity_type": "普通非上市企业", "listing_status": "非上市", "industry": "食品制造及冷链物流",
+        "entity_type": "普通非上市企业", "listing_status": "非上市", "industry": G.INDUSTRY,
         "engagement_type": "年度财务报表审计", "accounting_framework": "企业会计准则",
         "auditing_framework": "中国注册会计师审计准则", "first_or_recurring": "连续审计",
         "audit_scope_type": "集团审计", "status": "执行中", "acceptance_status": "已完成",
@@ -649,18 +672,18 @@ def import_second(c, by: str, folder: str) -> int:
         if key not in kept:
             with open(files[key], "rb") as f:
                 content = f.read()
-            name, doc, _company = FILES[key]
+            name, doc, _company = G.FILES[key]
             kept[key] = (intake.store_file(c, eid, content, name, doc, by, doc_stage=(
                 "客户原始报表" if doc == "财务报表" else None))[0], content)
         return kept[key]
 
     def sheets(key):
-        return reader.read_workbook(store(key)[1], FILES[key][0])
+        return reader.read_workbook(store(key)[1], G.FILES[key][0])
 
     rows, _ = intake.entities_from_sheet(sheets("structure").sheets[0])
     for r in rows:
         r["functional_currency"] = "CNY"
-    intake.save_entities(c, eid, rows, by, source=FILES["structure"][0])
+    intake.save_entities(c, eid, rows, by, source=G.FILES["structure"][0])
     ids = {e["entity_name"]: e["entity_id"] for e in intake.entities(c, eid)}
     intake.suggest_components(c, eid, by)
     for comp in intake.components(c, eid):
@@ -670,7 +693,7 @@ def import_second(c, by: str, folder: str) -> int:
 
     def tb(key, entity, sheet, kind="本期", stage="初步"):
         sh = sheets(key).sheets[sheet]
-        p = intake.parse_sheet(sh, FILES[key][0])
+        p = intake.parse_sheet(sh, G.FILES[key][0])
         mapping, unit = {f: x["col"] for f, x in p["fields"].items()}, p["meta"]["unit"] or "元"
         intake.confirm_tb(
             c, eid, ids[entity], store(key)[0], sh.name,
@@ -679,14 +702,16 @@ def import_second(c, by: str, folder: str) -> int:
             by=by, currency="CNY", unit_in_file=p["meta"]["unit"],
             entity_in_file=p["meta"]["entity_name"], complete="是", mapping=mapping)
 
-    tb("prior", PARENT, 0, "上期", "最终")
-    tb("prior", LOGI, 1, "上期", "最终")
-    for key in ("parent", "frozen", "trade", "logi"):
-        tb(key, FILES[key][2], 0)
+    for i, name in enumerate(G.PRIOR):
+        tb("prior", name, i, "上期", "最终")
+    for key in G.LEDGERS:
+        tb(key, G.FILES[key][2], 0)
     for key in ("statement", "schedule"):
         store(key)
     for i in ids.values():
         df = intake.mapping_table(c, eid, i)
+        if not len(df):                       # no trial balance of this company
+            continue
         codes = df[(df["status"] == "Suggested") & (df["score"] >= 95)]["client_code"]
         intake.confirm_suggestions(c, eid, i, list(codes), by)
         intake.run_validation(c, eid, intake.current_dataset_id(c, eid, i))
@@ -702,45 +727,42 @@ def import_second(c, by: str, folder: str) -> int:
     te, sad = c.execute("SELECT te, sad FROM materiality_versions WHERE is_active=1").fetchone()
     pipeline.run_scoping(c, te, sad, by=by, note="基于科目余额表生成的范围确定数据")
 
-    # the journal, invoices and bank statements of 冷冻公司
-    me = ids[FROZEN]
+    # the journal, invoices and bank statements of one company
+    me = ids[G.BOOKS]
     for i, (kind, period) in enumerate((("本期序时账", ("2026-01-01", "2026-12-31")),
                                         ("期后序时账", ("2027-01-01", "2027-01-31")))):
         sh = sheets("journal").sheets[i]
-        p = fieldwork.parse_journal(sh, FILES["journal"][0])
+        p = fieldwork.parse_journal(sh, G.FILES["journal"][0])
         mapping = {f: x["col"] for f, x in p["fields"].items()}
         fieldwork.confirm_journal(
             c, eid, me, store("journal")[0], sh.name,
             fieldwork.standardise_journal(sh, p["header"], mapping, "元", period), kind=kind,
             period_start=period[0], period_end=period[1], unit="元", by=by, mapping=mapping)
     fid, content = store("einvoices")
-    einvoice.import_invoices(c, eid, me, fid, einvoice.read(content, FILES["einvoices"][0]), by)
-    fid, _ = store("bank_abc")
-    sh = sheets("bank_abc").sheets[0]
-    p = bank.parse_sheet(sh)
-    mapping = {f: x["col"] for f, x in p["fields"].items()}
-    bank.import_statement(c, eid, me, fid,
-                          bank.standardise(sh, p["header"]["end"], mapping, p["meta"]), "excel",
-                          by, sh.name, p["meta"], mapping)
-    fid, content = store("bank_cib")
-    bank.import_statement(c, eid, me, fid, bank.read_xml(content), "xml", by)
+    einvoice.import_invoices(c, eid, me, fid, einvoice.read(content, G.FILES["einvoices"][0]), by)
+    for key in G.STATEMENTS:
+        fid, content = store(key)
+        if G.FILES[key][0].endswith(".xml"):
+            bank.import_statement(c, eid, me, fid, bank.read_xml(content), "xml", by)
+            continue
+        sh = sheets(key).sheets[0]
+        p = bank.parse_sheet(sh)
+        mapping = {f: x["col"] for f, x in p["fields"].items()}
+        bank.import_statement(c, eid, me, fid, bank.standardise(
+            sh, p["header"]["end"], mapping, p["meta"]), "excel", by, sh.name, p["meta"], mapping)
     planning.run_cross_checks(c, eid, by)
     fieldwork.run_je_flags(c, eid, me, by)
     planning.run_analytics(c, eid, by)
     planning.add_presumed_risks(c, eid, by)
-    # one misstatement the team already has, unlike anything planted: no hint for the agents
-    fieldwork.save_misstatement(c, eid, {
-        "entity_id": ids[LOGI], "type": "判断错报", "kind": "审计调整分录",
-        "description": "冷藏车折旧年限偏长，本年少计提折旧 156,000", "found_by": "折旧重新计算",
-        "mgmt_response": "同意在下年度更正", "status": "未更正"},
-        [{"account_code": "640103", "debit": 156_000}, {"account_code": "1602", "credit": 156_000}],
-        by)
+    known = {k: v for k, v in G.KNOWN.items() if k != "entity"}
+    fieldwork.save_misstatement(c, eid, {**known, "entity_id": ids[G.KNOWN["entity"]]},
+                                [dict(x) for x in G.KNOWN_LINES], by)
 
     # what the consolidation team sent; the workpaper is made from the figures just read in
     figures = {k: dict(x["nets"]) for k, x in consol.company_figures(c, eid)["current"].items()}
-    files["workpaper"] = os.path.join(folder, FILES["workpaper"][0])
+    files["workpaper"] = os.path.join(folder, G.FILES["workpaper"][0])
     with open(files["workpaper"], "wb") as f:
-        f.write(D._xlsx(_workpaper(figures)))
+        f.write(D._xlsx(G._workpaper(figures)))
     for key, kind in (("ic_bal", "ic_balance"), ("ic_txn", "ic_transaction"),
                       ("workpaper", "workpaper"), ("entries", "entries")):
         fid, _ = store(key)

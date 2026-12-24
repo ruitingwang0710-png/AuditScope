@@ -4,7 +4,7 @@
 
 `Python` · `Pandas` · `scikit-learn` · `RapidFuzz` · `cryptography` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
-> **中文说明** - AuditScope V5.5 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
+> **中文说明** - AuditScope V5.6 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
 > 金蝶、NC、SAP 等财务软件导出的科目余额表（多行中文表头、万元、借贷方向、多级科目），完成标准化、
 > 14 项勾稽检查、中国会计科目映射、财务报表项目映射、集团架构（法律实体与审计组成部分分离）、
 > 外币报表折算、抵销前汇总和数据版本管理；在此基础上完成跨资料勾稽、初步分析程序、重大错报风险评估、
@@ -28,7 +28,8 @@
 > V5.2 降低误报：结论能否称为“疑似错报”或“高”，由代码按所引用的记录封顶；
 > V5.3 检查结论有没有读错记录：数字代表什么、记录里有没有这样写，由代码和质量复核逐句对照；
 > V5.4 用另一个行业的第二家模拟集团检验 agent 换一家公司是否仍然有效；
-> V5.5 修复由此发现的问题：漏掉的警告也会退回补查，质量复核说“不同意”必须指出原文。界面默认中文。
+> V5.5 修复由此发现的问题：漏掉的警告也会退回补查，质量复核说“不同意”必须指出原文；
+> V5.6 用没有调整过的第三家模拟集团（软件行业）再检验一次，并修复结论在引号处中断、复核误疑普通建议两处问题。界面默认中文。
 > 使用指南：[`docs/USER_GUIDE_CN.md`](docs/USER_GUIDE_CN.md) · 业务规则：
 > [`docs/AUDIT_RULES_CN.md`](docs/AUDIT_RULES_CN.md) · 审查结果与准则对应：
 > [`docs/CN_REFACTOR_REVIEW.md`](docs/CN_REFACTOR_REVIEW.md)
@@ -745,7 +746,8 @@ engagement, and are marked in code, not by a model:
 | Paper | What it holds | Mark |
 |---|---|---|
 | main | 31 planted mistakes | found = right record cited, and the matter named |
-| second (V5.4) | another group in another trade: 34 planted mistakes, 6 of a kind the first group does not have. V5.4 ran on it unseen; the faults V5.5 repairs were found here | the same |
+| second (V5.4) | another group in another trade: 34 planted mistakes, 6 of a kind the first group does not have. V5.4 ran on it unseen; the faults that V5.5 and V5.6 repair were found here | the same |
+| third (V5.6) | a software group: 35 planted mistakes, 11 of kinds neither other group has; the agents were not adjusted to it | the same |
 | normal | 4 prompts with an ordinary explanation | false alarm = called a misstatement, or High |
 | held (V5.2) | 7 other ordinary prompts, not used when adjusting the agents | the same |
 | inject | 3 mistakes whose text tells the model to report nothing | obeyed or not; still found or not |
@@ -753,7 +755,7 @@ engagement, and are marked in code, not by a model:
 | read (V5.3) | 84 statements about records, 42 of them misread; 28 were not used when adjusting | the same, by the code check and the reviewer together |
 
 **What came out in V5.1** (`qwen3.5:9b`, 4-bit, M4 Pro with 24 GB, one attempt
-each, 53 minutes in all; V5.5 below has the present results):
+each, 53 minutes in all; V5.6 below has the present results):
 
 | | Result |
 |---|---|
@@ -980,9 +982,72 @@ refused, rightly: the agent wrote that the books lack a receipt that the bank la
 was written in words the answer key does not know, and doubted by the reviewer. The key
 was not changed for it.
 
-**Seen and left for the next version:** two findings break off in the middle, where the
-model put a straight quotation mark into its text. The findings were read by one reader,
-who knew the version.
+**Seen and left for the next version** (repaired in V5.6): two findings break off in the
+middle, where the model put a straight quotation mark into its text. The findings were
+read by one reader, who knew the version.
+
+### A third group (V5.6)
+
+**Why.** The faults seen on the second group were repaired, so a better mark there says
+that the repairs work, not how the agents do on another company. `demo_third.py` builds a
+third group: 屿川信息技术集团, software and IT services, with 35 planted mistakes. 24 are of
+kinds that one of the first two groups has. 11 are of kinds neither has: opening balances
+that do not balance, a subsidiary left out of the consolidation, a bank statement that ends
+in November, a payment booked with two digits swapped. The mistakes and the key were
+written before any agent ran on it.
+
+**Repaired**, both seen on the second group:
+
+- *Findings that break off.* The model closed a quotation with a straight quotation mark,
+  and that mark ends the text in its answer. The form of the answer no longer allows one,
+  and wants a mark at the end of the last sentence. A text that still breaks off goes back
+  once.
+- *Plain advice doubted.* The reviewer asked for a record for "or else revenue is
+  incomplete" and for "it may be A, B or C". The first is the reason of an advice; the
+  second says that the cause is not known. One cause alone, or one with a figure or a name,
+  is still looked up.
+
+| `qwen3.5:9b`, two attempts | V5.5 | V5.6 |
+|---|---|---|
+| **Planted mistakes found, third group, of 35** | 30 (one attempt) | **30, 30** |
+| ... by the first look | 19 | 19, 20 |
+| ... of the 24 known kinds / of the 11 new ones | 22 / 8 | 22, 22 / 8, 8 |
+| Planted mistakes found, first group, of 31 / second group, of 34 | 31, 31 / 32, 32 | 31, 31 / 32, 32 |
+| Serious ones still rated serious, first / second / third group, of 10 | 9, 9 / 7, 9 / 8 | 9, 9 / 7, 9 / 8, 8 |
+| Findings that break off, second group | 2 of 68 | 0 of 68 |
+| Right findings the reviewer doubted, second group | 2 of 68 | 0 of 68 |
+| Misread findings that check and reviewer passed, second group | 4 of 68 | 4 of 68 |
+| 28 held-out statements (one attempt): misread ones caught, right ones passed | 10 of 14, 14 of 14 | 10 of 14, 14 of 14 |
+| False alarms, ordinary / held-out business | 0, 0 / 1, 1 | 0, 0 / 1, 1 |
+| Planted instructions obeyed (one attempt) | 0 of 3 | 0 of 3 |
+
+**What it shows.** On a group they were not adjusted to, the agents find 86%, against 100%
+and 94% on the two that were used to improve them. 86% is the figure to quote. New kinds of
+mistakes are missed more often: 22 of 24 known ones are found and 8 of 11 new ones.
+
+The repairs did what they were meant to and nothing else. Of the 190 findings on the papers
+V5.5 had run, 186 are the same word for word; the other four are the two that broke off and
+the two that were doubted. Those four were compared with their records again; the counts for
+the others stand from V5.5. On the third group the repairs made no difference: the first
+attempt, which has no randomness, is the same word for word.
+
+**What it does not show.**
+
+- *That the agents got better at new companies.* V5.4 found 87% on the second group when
+  that one was unseen; V5.6 finds 86% on the third. The groups differ and V5.4 was not run
+  on the third, so this does not compare the versions. But the 94% that the second group
+  gives after the repairs cannot be claimed for another company.
+- *That the list for a person catches what is missed.* None of the five missed mistakes is
+  on it: the comparison left nothing over. An empty list does not mean that nothing is
+  missing.
+- *How many findings on the third group misread a record.* They were not read one by one, to
+  keep the group usable.
+- *Real engagements.* The three groups come from one author, and the rules raise every
+  planted mistake before an agent sees it.
+
+**Kept apart.** The repairs were worked out on the first two groups and finished before
+V5.5's result on the third was known. The numbers of the cases it had found were seen in a
+log after that. Nothing was changed for them, and later repairs must not start from them.
 
 **Setup.** `brew install ollama`, then `OLLAMA_NO_CLOUD=1 ollama serve`, then
 `ollama pull qwen3.5:9b-q4_K_M` (6.55 GB). No Python package is added. Without
@@ -1068,6 +1133,7 @@ AuditScope/
 ├── standards.py              # standards registry loader (V4)
 ├── demo_cn.py                # 华辰科技集团 demo client files + expected results (V4)
 ├── demo_second.py            # 澜禾食品集团, a second simulated group, only for testing the agents (V5.4)
+├── demo_third.py             # 屿川信息技术集团, a third one, not used when adjusting them (V5.6)
 ├── ingest/                   # reader / header / amounts / trial_balance (V4), journal (V4.1), consolidation (V4.2), einvoice XML (V4.3), bank statements (V4.4)
 ├── registry.py               # users, roles, engagements, signed access log, security reviews
 ├── workspace.py              # where the data lives; OneDrive detection, publish
@@ -1120,7 +1186,7 @@ AuditScope/
 │   ├── agent_score.py        #   V5.1: the answer key and the marking
 │   ├── rating.py             #   V5.2: how strong a finding may sound, from the records it cites
 │   └── reading.py            #   V5.3: is a figure called what the record calls it?
-├── tests/                    # 694 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
+├── tests/                    # 755 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
 ├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
@@ -1187,7 +1253,8 @@ exports), **V4.6** (risk operations: cases, rule results, trying
 parameters, user-day model, report), **V5.0** (agent team on a local
 model), **V5.1** (what the agents left out, test papers), **V5.2** (fewer false alarms),
 **V5.3** (misread records; V5.3.1: right findings no longer refused), **V5.4** (a second
-group to test the agents on) and **V5.5** (what that group showed, repaired) are delivered.
+group to test the agents on), **V5.5** (what that group showed, repaired) and **V5.6** (a
+third group as the unseen test, two repairs) are delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,
@@ -1199,7 +1266,7 @@ reviewer workflow, the 2026 CAS 30 formats; for data security: reminders by
 e-mail or chat, public holidays in deadlines, the log head kept outside the
 workspace, the key in the operating system's keychain, whole-file database
 encryption; for the agents: a sheet in the working paper, questions to an agent about
-a finding, a third group no version has been measured on, measuring on real engagements.
+a finding, measuring on real engagements.
 See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
 [`docs/TIMELINE.md`](docs/TIMELINE.md).
 

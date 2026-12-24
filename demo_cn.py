@@ -479,7 +479,7 @@ def _journal_sheet(vouchers: list[dict], entity: str, period: str,
         ws.append(["日期", "会计期间", "凭证字号", "分录号", "摘要", "科目编码", "科目名称",
                    "往来单位", "币别", "借方金额", "贷方金额", "制单", "审核", "过账", "附件数"])
         for x in vouchers:
-            y, m = int(x["date"][:4]), int(x["date"][5:7])
+            y, m = map(int, x.get("period", x["date"])[:7].split("-"))
             for i, (code, dr, cr, cp, *desc) in enumerate(x["lines"]):
                 ws.append([x["date"] if i == 0 else None, f"{y}年{m}期",
                            f"记-{x['no']}" if i == 0 else None, i + 1,

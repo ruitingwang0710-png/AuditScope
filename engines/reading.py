@@ -278,11 +278,15 @@ def problems(text: str, records: list[dict], lines: dict[str, str] | None = None
 _ADVICE = re.compile(r"^(?:但|并|且|故|因此|虽|应(?![收付交计缴])|请|还|仍|均|同时)?"
                      r"(?:需|建议|应当|应(?![收付交计缴])|请|防止|避免|以免|确保|以防|防范|警惕|排查|追查|核实|核查"
                      r"|检查|关注|复核|结合)")
-# only after an advice in the same sentence: "核实付款原因，确认费用真实性"; not "确认收入 300,000"
-_MORE = re.compile(r"^(?:并|以|以便|从而)?(?:确认|补提|补充|取得|获取|追踪|更正|调整|评估|查明|了解|询问|判断|明确|落实|函证)(?!.*\d)")
+# only after an advice in the same sentence: "核实付款原因，确认费用真实性"; not "确认收入 300,000".
+# "or else revenue is incomplete" is why the advice is given (V5.6)
+_MORE = re.compile(r"^(?:并|以|以便|从而)?(?:否则|确认|补提|补充|取得|获取|追踪|更正|调整|评估|查明|了解|询问|判断|明确|落实|函证)(?!.*\d)")
 # "the data is seriously inconsistent": an opinion on the facts told before it, in no record (V5.5)
 _JUDGEMENT = re.compile(r"^(?:该|此|上述|相关|以上|整体)?(?:数据|账务|账目|核算|存在|可能存在|涉及|构成)"
                         r"[^\dA-Za-z，。；：“”]{0,12}(?:不一致|错误|风险|异常|存疑|嫌疑|可疑|隐患)$")
+# "it may be A, B or C" says that nobody knows which: no record can hold it (V5.6). One cause
+# alone is a claim, even with "may"
+_GUESS = re.compile(r"^(?:也|还|均|都)?可能(?:[^\dA-Za-z，。；：“”]{2,40})或(?!有)[^\dA-Za-z，。；：“”]{2,30}$")
 _OF_THE_DRAFT = re.compile(r"(?:前述|上述|已有|现有|之前的?|已写的?)结论")          # not about the records
 _ONE = r"(?<![A-Za-z0-9])[A-Z]{1,4}:[A-Za-z0-9_\-]+(?::\d+)?"
 _CITED = rf"{_ONE}(?:\s*[、,，/;；和及与至]\s*{_ONE})*"
@@ -331,7 +335,19 @@ def statements(title: str, detail: str, most: int = 5) -> list[str]:
 def judges(said: str) -> bool:
     """Only an opinion on what was said before it: no figure, no date, nobody named."""
     said = plain(said).strip()
-    return bool(_JUDGEMENT.match(said)) and "公司" not in said
+    return bool(_JUDGEMENT.match(said) or _GUESS.match(said)) and "公司" not in said
+
+
+def cut_off(text: str) -> str | None:
+    """
+    The last words of a text that breaks off: a bracket or quotation left open, or no mark at
+    the end (V5.6). A straight quotation mark inside a JSON string ends the string.
+    """
+    text = text.strip()
+    if text and (text[-1] not in "。！？；.!?;”’」』）)…" or any(
+            text.count(a) != text.count(b) for a, b in ("“”", "（）", "「」"))):
+        return text[-12:]
+    return None
 
 
 def _named(text: str) -> list[tuple[str, float, float]]:

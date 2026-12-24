@@ -54,9 +54,10 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
   user-days no rule catches, and a periodic report.
 - Added a seven-agent team on a local LLM (coordinator, five audit specialists,
   reviewer) with read-only tools, a code check of every figure against its cited
-  evidence, a signed step log and human approval of each finding.
+  evidence, a signed step log and human approval of each finding; it found 30 of 35
+  planted mistakes (86%) on a simulated group never used for tuning.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 694 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 755 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -66,7 +67,7 @@ Shorter (2 lines) version:
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
   feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
-  Excel export and OneDrive team sharing (694 tests).
+  Excel export and OneDrive team sharing (755 tests).
 - Added data security controls: sensitive-data classification, tokenisation and AES-256-GCM
   encryption, a tamper-evident access log and 7 rules for risky user behaviour.
 ```
@@ -447,7 +448,32 @@ the auditor rather than force individual items.
 - **Limits:** the faults were found on the second group, so it is no longer unseen. The next
   honest test needs a third one.
 
-### 21. What I'd do next
+### 21. The unseen test (V5.6)
+- **Problem:** I had repaired what the second group showed, so 32 of 34 there no longer
+  says how the agents do on a new company.
+- **What I did:** a third group, in software: 35 planted mistakes, 11 of kinds neither other
+  group has. The key came first. I finished my two repairs before I knew the old version's
+  result on it, then ran the new version once.
+- **Numbers, two attempts:** 30 and 30 of 35, which is 86%. On the groups I had worked with
+  it is 31 of 31 and 32 of 34. I quote the 86%. Known kinds of mistakes: 22 of 24. New
+  kinds: 8 of 11.
+- **What it says about the version before:** the rise on the second group, from 87% to 94%,
+  is what repairing a known fault gives. The first unseen group gave 87%, this one 86%. I
+  cannot claim that the agents got better at new companies.
+- **The two repairs:** a straight quotation mark ended the model's answer in the middle of a
+  sentence. I did not ask it in the prompt to stop; the form of the answer no longer
+  allows that mark. And the reviewer asked for a record for plain advice.
+- **How I know they broke nothing else:** the runs repeat exactly (no randomness in the
+  first attempt, a fixed seed in the second), so I compared them word for word. Of the 190
+  findings on the earlier papers 186 are identical, and the four that changed are the four
+  I meant to repair.
+- **The weak point I would name myself:** none of the five it missed is on the list for a
+  person either. An empty list is not proof that nothing is missing.
+- **Limits:** I wrote all three groups, and the rules raise every mistake before an agent
+  sees it. I have since seen which cases the old version found, so my next repair must not
+  start from this group.
+
+### 22. What I'd do next
 FastAPI + PostgreSQL backend with SSO; the key in a key-management service and
 the latest log signature kept outside the workspace; reminders by chat or
 e-mail for overdue cases; thresholds tuned on real logs; a supervised model once
@@ -464,7 +490,7 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 694 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
+| How did you test it? | 755 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
 | Can two people edit the same engagement? | Not at once: the first checks it out, others get a read-only copy; a save that would overwrite someone's work is refused and kept as a conflict copy |
 | Isn't ML a black box for audit? | Each flag lists its top factors in plain words, features are ones an auditor already uses, the model is seeded and reproducible, and a human clears or escalates every flag |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |
@@ -474,6 +500,7 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | How do you set the thresholds? | They are examples an Admin can change, and each change is logged. On real data I would start from the distribution per person and role, then adjust on the reviewers' cleared vs escalated results |
 | How do you know a rule is any good? | Outcomes per rule: false alarms, explained, confirmed. No rate under 5 decided cases. That measures what was prompted; for what was missed I look at the model's list and at incidents found another way |
 | How do you evaluate an LLM agent? | A key for planted mistakes, marked in code; false alarms on ordinary business measured beside recall; injected instructions; repeated attempts for stability. No model judges another |
+| How good is it on a company it has never seen? | 86% of the planted mistakes, 30 of 35 in both attempts, on a third simulated group I did not tune on. The two groups I worked with give 100% and 94%, which is why I quote the 86%. Not measured on a real engagement |
 | Isn't "multi-agent" just several prompts? | Partly. What makes it more: separate tools and context per agent, a reviewer that never sees the reasoning, and code between them that can refuse a result |
 | How do you stop hallucinated numbers? | Code extracts every figure, date and voucher number and looks for it in the records cited. One correction, then it is marked and cannot be adopted. Since V5.3 code and the reviewer also compare what the figure is said to be. A wrong cause still gets through, so a person decides |
 | Does a prompt mean someone did wrong? | No. It is a reason to ask; someone other than the subject reviews it and writes why it was cleared or escalated |

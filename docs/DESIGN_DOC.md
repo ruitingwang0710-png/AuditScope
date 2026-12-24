@@ -770,6 +770,20 @@ No table changes and no new package.
 | Three more readings are compared in code: a figure given to another account or company, money in and out told the other way round, a new balance called an increase | the records settle these; on 300 stored findings of the first group they reported two, both misread |
 | Tried and dropped: one question per part of a sentence; statements without record numbers; "an account that no cited record names" | half of the right findings refused; nearly everything passed; 4 of 7 hits were right findings |
 
+## 5n. Architecture (V5.6 - a third group, two repairs)
+
+No table changes and no new package.
+
+| Choice | Reason |
+|---|---|
+| A third simulated group takes the second one's place as the unseen test | V5.5 repaired what the second had shown. A test whose faults were repaired measures the repairs, not the agents |
+| Its key was written before any run. The repairs were finished before the old version's result on it was known; then the new version ran on it once | which mistakes were missed would say what to change, and the marks after that would only measure the change. The numbers of the cases the old version found were seen in a log later, with the code already frozen: nothing was changed for them, and later repairs must not start from them |
+| 11 of its 35 mistakes are of kinds neither other group has | a group with only known kinds shows that names can change, not that the agents cope with something new |
+| One import for the second and third group; each module holds only its data, files and names | a fourth group needs no second copy of the import. The records of the first two groups are the same before and after |
+| The answer's form does not allow a straight quotation mark in the text, and wants a mark at the end | inside a JSON string that mark ends the string: the model meant to close a quotation and closed its answer. Asking it in words not to is not reliable; the form is enforced by the model service while the text is written |
+| A text that still breaks off goes back once, like a wrong figure | another model service may not enforce the form |
+| "Or else ..." after an advice belongs to the advice; "it may be A or B" needs no record | no record can hold either. One cause alone ("it may be booked twice") is a claim and is still looked up |
+
 ## 6. V1 MVP implementation boundary
 
 **In:** Modules 1-7 + Module 9 lite dashboard; exact-match hash; SQLite

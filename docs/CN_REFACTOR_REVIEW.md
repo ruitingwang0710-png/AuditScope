@@ -415,6 +415,18 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | 变动后的金额说成变动额；原文没有写到的事实或原因；不含事实的评语 | `reading._amounts_of_change`、`agents._conflict`、`reading.judges` | `test_a_new_balance_is_not_the_increase`、`test_a_disagreement_needs_words_that_contradict`、`test_an_opinion_needs_no_record_and_a_fact_does` |
 | 更正：以“应收账款”开头的句子曾被当成建议，没有复核 | `reading._ADVICE` | `test_a_sentence_about_receivables_is_not_advice` |
 
+### 已完成（V5.6）：第三家集团，两处修复
+
+| 功能 | 位置 | 测试（`test_v56_third.py`、`test_v56_repairs.py`） |
+|---|---|---|
+| 第三家模拟集团（软件行业），35 处问题，11 处为新错法，答案先于运行写好 | `demo_third.py`、`agent_score.THIRD` | `test_every_planted_mistake_can_be_found`、`test_the_checks_raise_what_was_planted_and_little_else` |
+| agent、规则和前两家集团的代码中没有这家集团的任何名称 | - | `test_the_agents_know_nothing_of_it` |
+| 各家集团共用导入步骤；凭证可记入与日期不同的会计期间 | `demo_second.import_group`、`demo_second._number` | `test_a_voucher_is_numbered_in_its_period_not_its_date` |
+| 结论不再在直引号处中断；仍中断的退回更正一次 | `agents._TEXT`、`reading.cut_off` | `test_the_form_of_an_answer_leaves_no_way_to_break_off`、`test_a_finding_that_breaks_off_goes_back_once` |
+| 建议的理由（“否则……”）不当作事实 | `reading._MORE` | `test_the_reason_of_an_advice_is_part_of_it` |
+| 没有断定原因的并列猜测不要求原文 | `reading.judges` | `test_a_guess_that_leaves_the_cause_open_needs_no_record`、`test_no_misread_practice_statement_is_let_through` |
+| 评测页分别列出三家的成绩，并注明新错法是与哪几家相比 | `pages_evals._numbers` | `test_the_page_names_the_groups_a_new_kind_is_compared_with` |
+
 ### 未完成
 
 | 内容 | 阶段 | 说明 |

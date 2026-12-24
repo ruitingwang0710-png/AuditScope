@@ -283,6 +283,14 @@ Agents over the results of modules 1-12, on a model that runs on this computer.
 | 3 | "Nothing unbooked" no longer refused; a figure given to another account or company, money in and out the wrong way round, and a new balance called an increase, are | 16 | done |
 | 4 | The reviewer disagrees only with words of a record that say otherwise, looked up in code | 16 | done |
 
+### V5.6 - a third group, two repairs (done)
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | A third simulated group, in software, with 35 planted mistakes, 11 of kinds neither other group has; the agents were finished before any result on it was known | 16 | done |
+| 2 | Findings no longer break off at a straight quotation mark | 16 | done |
+| 3 | The reviewer asks for no record for the reason of an advice, nor for a guess that leaves the cause open | 16 | done |
+
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at
 acquisition and goodwill, dividends and investment income, opening retained
