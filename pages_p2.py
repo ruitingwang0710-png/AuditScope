@@ -28,7 +28,7 @@ from engines import consolidation as cons
 from engines import tb_checks
 from ingest import consolidation as rd
 from ingest.amounts import UNIT_FACTORS
-from pages_cn import STATEMENT, L, _num, pick_record, status_label
+from pages_cn import STATEMENT, L, Once, _num, pick_record, status_label
 
 NONE = "—"
 LAYERS = [("raw", "① 单体原始数", "① Companies as received"),
@@ -71,9 +71,6 @@ def consolidation_section(c, eid: int, ctx: dict) -> None:
         "balances received (X-07 to X-10; CAS 33, CSA 1401). The system checks the client's "
         "consolidation and does not prepare one; recomputed amounts are questions for the "
         "client, not conclusions."))
-    flash = st.session_state.pop("cs_flash", None)
-    if flash:
-        st.success(flash)
     stt = consol.status(c, eid)
     ds = consol.datasets(c, eid)
     rows = []
@@ -101,15 +98,16 @@ def consolidation_section(c, eid: int, ctx: dict) -> None:
                      + "；".join(stale))
     elif last:
         a[0].caption(L(f"合并勾稽上次运行：{last}", f"Consolidation checks last run: {last}"))
-    if a[1].button(L("重新运行合并勾稽", "Re-run the checks"), disabled=not imported,
-                   key="cs_rerun", width="stretch"):
+    once = Once("cs.run")
+    if once(a[1].button(L("重新运行合并勾稽", "Re-run the checks"), disabled=not imported,
+                        key=once.key + "_rerun", width="stretch")):
         consol.run_checks(c, eid, ctx["me"])
-        st.session_state["cs_flash"] = L("已重新运行 X-07 至 X-10。", "X-07 to X-10 re-run.")
-        st.rerun()
+        once.done("已重新运行 X-07 至 X-10。", "X-07 to X-10 re-run.")
+    once.said()
 
     t = st.tabs([L("导入", "Import"), L("勾稽结果", "Check results"),
                  L("抵销分析", "Eliminations"), L("六层数据", "Six layers"),
-                 L("客户分录及底稿", "Client entries and workpaper")])
+                 L("客户分录及底稿", "Client entries and workpaper")], key="cs_tabs")
     with t[0]:
         _import(c, eid, ctx)
     with t[1]:
@@ -127,32 +125,32 @@ def _import(c, eid: int, ctx: dict) -> None:
     kind = st.radio(L("资料", "Data"), list(consol.KINDS), horizontal=True,
                     format_func=_kind_label, key="cs_kind")
     files = consol.files_for(c, eid, kind)
+    once = Once("cs.file")
     with st.expander(L("接收新文件", "Receive a new file"), expanded=not files):
-        with st.form(f"cs_up_{kind}", clear_on_submit=True):
+        with st.form(f"{once.key}_up_{kind}"):           # not clear_on_submit, see Once
             up = st.file_uploader(L(f"上传{consol.KINDS[kind]}（Excel / CSV）",
                                     f"Upload {consol.KINDS_EN[kind].lower()} (Excel / CSV)"),
-                                  type=["xlsx", "xlsm", "xls", "csv"], key=f"cs_file_up_{kind}")
+                                  type=["xlsx", "xlsm", "xls", "csv"],
+                                  key=f"{once.key}_file_{kind}")
             go = st.form_submit_button(L("接收", "Receive"))
-        if go and up is not None:
+        if once(go) and up is None:
+            st.error(L("请先选择文件。", "Choose a file first."))
+        elif once(go):
             try:
                 fid, dup = intake.store_file(c, eid, up.getvalue(), up.name, consol.KINDS[kind],
                                              ctx["me"])
-                st.session_state[f"cs_file_{kind}"] = fid
-                st.session_state["cs_flash"] = (
-                    L(f"已接收 {up.name}", f"Received {up.name}")
-                    + (L(f"（与已接收的“{dup}”内容相同）", f" (same content as {dup})")
-                       if dup else ""))
-                st.rerun()
+                once.done(f"已接收 {up.name}" + (f"（与已接收的“{dup}”内容相同）" if dup else ""),
+                          f"Received {up.name}" + (f" (same content as {dup})" if dup else ""),
+                          choose=(f"cs_file_{kind}", fid))
             except ValueError as err:
                 st.error(str(err))
+    once.said(corner=True)                       # not in the box: it shuts after the first file
     if not files:
         st.info(L(f"尚未收到{consol.KINDS[kind]}。可在上方上传，或在“1 客户资料接收”按资料类型接收。",
                   f"No {consol.KINDS_EN[kind].lower()} received yet. Upload it above or "
                   f"receive it on page 1 with this document type."))
         return
     opts = {int(f["file_id"]): f"{f['original_name']}（{f['uploaded_at']}）" for f in files}
-    if st.session_state.get(f"cs_file_{kind}") not in opts:
-        st.session_state[f"cs_file_{kind}"] = next(iter(opts))
     fid = pick_record(st, L("已收到的文件", "Received file"), opts, f"cs_file_{kind}")
     try:
         parsed = consol.parse_file(c, eid, fid, kind)
@@ -177,17 +175,18 @@ def _import(c, eid: int, ctx: dict) -> None:
         cfg, good = _sheet_config(c, eid, kind, fid, p)
         ok = ok and good
         sheets.append(cfg)
-    if sheets and st.button(L("确认导入（形成新的数据版本）", "Confirm import (new data version)"),
-                            type="primary", disabled=not ok, key=f"cs_confirm_{fid}"):
+    once = Once("cs.import")
+    if sheets and once(st.button(
+            L("确认导入（形成新的数据版本）", "Confirm import (new data version)"),
+            type="primary", disabled=not ok, key=f"{once.key}_confirm_{fid}")):
         try:
             consol.confirm(c, eid, kind, fid, sheets, ctx["me"])
             v = consol._ver(c, consol.current(c, eid, kind))
-            st.session_state["cs_flash"] = L(
-                f"已导入{consol.KINDS[kind]} v{v}，并重新运行合并勾稽。",
-                f"{consol.KINDS_EN[kind]} imported as v{v}; consolidation checks re-run.")
-            st.rerun()
+            once.done(f"已导入{consol.KINDS[kind]} v{v}，并重新运行合并勾稽。",
+                      f"{consol.KINDS_EN[kind]} imported as v{v}; consolidation checks re-run.")
         except ValueError as err:
             st.error(str(err))
+    once.said()
     hist = consol.datasets(c, eid)
     hist = hist[hist["kind"] == kind] if len(hist) else hist
     if len(hist):
@@ -290,7 +289,7 @@ def _workpaper_config(c, eid: int, p: dict, sheet: str, key: str) -> tuple[dict,
                             "entity": st.column_config.SelectboxColumn(
                                 L("公司", "Company"), options=[NONE] + ents)})
     cols = []
-    for r in ed.to_dict("records"):
+    for r in intake._records(ed):
         role = inv.get(r["role"], "ignore")
         ent = None if r["entity"] in (None, NONE) else r["entity"]
         cols.append({"index": int(r["index"]) - 1, "label": r["label"], "role": role,

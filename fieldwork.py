@@ -111,7 +111,7 @@ def confirm_journal(c, eid: int, entity_id: int, file_id: int, sheet: str, resul
 
 
 def journal_datasets(c, eid: int) -> pd.DataFrame:
-    return pd.read_sql("SELECT j.jds_id, e.entity_name, j.entity_id, j.doc_kind, j.version_no, "
+    return db.read_sql("SELECT j.jds_id, e.entity_name, j.entity_id, j.doc_kind, j.version_no, "
                        "j.is_current, j.period_start, j.period_end, j.amount_unit, j.n_lines, "
                        "j.n_vouchers, j.total_debit, j.total_credit, j.n_out_of_period, "
                        "j.reconcile_basis, j.confirmed_by, j.confirmed_at, f.original_name, "
@@ -129,7 +129,7 @@ def current_journal(c, eid: int, entity_id: int, kind: str = DOC_KINDS[0]) -> in
 
 
 def journal_lines(c, jds_id: int) -> list[dict]:
-    df = pd.read_sql("SELECT * FROM journal_lines WHERE jds_id=? ORDER BY jline_id", c,
+    df = db.read_sql("SELECT * FROM journal_lines WHERE jds_id=? ORDER BY jline_id", c,
                      params=(jds_id,))
     out = _records(df)
     for ln in out:
@@ -192,7 +192,7 @@ def journal_results(c, eid: int) -> pd.DataFrame:
     df = planning.cross_results(c, eid, "journal")
     cur = {r[0] for r in c.execute("SELECT jds_id FROM journal_datasets WHERE engagement_id=? "
                                    "AND is_current=1", (eid,))}
-    ids = pd.read_sql("SELECT result_id, ref_id FROM cross_check_results WHERE "
+    ids = db.read_sql("SELECT result_id, ref_id FROM cross_check_results WHERE "
                       "engagement_id=? AND scope='journal'", c, params=(eid,))
     keep = set(ids[ids["ref_id"].isin(cur)]["result_id"]) if len(ids) else set()
     return df[df["result_id"].isin(keep)] if len(df) else df
@@ -254,7 +254,7 @@ def run_je_flags(c, eid: int, entity_id: int, by: str | None,
 
 
 def je_flags(c, eid: int) -> pd.DataFrame:
-    return pd.read_sql("SELECT f.*, e.entity_name, r.status AS review_status, r.note AS "
+    return db.read_sql("SELECT f.*, e.entity_name, r.status AS review_status, r.note AS "
                        "review_note, r.further_procedure, r.reviewed_by, r.reviewed_at FROM "
                        "je_flags f LEFT JOIN legal_entities e ON e.entity_id=f.entity_id "
                        "LEFT JOIN je_flag_reviews r ON r.engagement_id=f.engagement_id AND "
@@ -493,7 +493,7 @@ def save_population(c, eid: int, entity_id: int, fs_line: str, side: str, unit: 
 
 
 def populations(c, eid: int, current_only: bool = True) -> pd.DataFrame:
-    return pd.read_sql("SELECT p.*, e.entity_name, a.component_name FROM populations p "
+    return db.read_sql("SELECT p.*, e.entity_name, a.component_name FROM populations p "
                        "LEFT JOIN legal_entities e ON e.entity_id=p.entity_id LEFT JOIN "
                        "audit_components a ON a.component_id=p.component_id WHERE "
                        "p.engagement_id=?" + (" AND p.is_current=1" if current_only else "")
@@ -600,12 +600,12 @@ def review_misstatement(c, eid: int, mis_id: int, status: str, by: str) -> None:
 
 
 def misstatement_items(c, eid: int) -> list[dict]:
-    df = pd.read_sql("SELECT m.*, e.entity_name, a.component_name, r.risk_no FROM "
+    df = db.read_sql("SELECT m.*, e.entity_name, a.component_name, r.risk_no FROM "
                      "misstatements m LEFT JOIN legal_entities e ON e.entity_id=m.entity_id "
                      "LEFT JOIN audit_components a ON a.component_id=m.component_id LEFT JOIN "
                      "risks r ON r.risk_id=m.risk_id WHERE m.engagement_id=? ORDER BY m.mis_no",
                      c, params=(eid,))
-    lines = pd.read_sql("SELECT l.* FROM misstatement_lines l JOIN misstatements m ON "
+    lines = db.read_sql("SELECT l.* FROM misstatement_lines l JOIN misstatements m ON "
                         "m.mis_id=l.mis_id WHERE m.engagement_id=? ORDER BY l.mis_id, l.line_no",
                         c, params=(eid,))
     by_m: dict[int, list[dict]] = defaultdict(list)

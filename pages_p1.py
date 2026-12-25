@@ -25,7 +25,7 @@ from engines import sampling, tb_checks
 from ingest import journal as jn
 from ingest import reader
 from ingest.amounts import UNIT_FACTORS
-from pages_cn import L, _num, distinct, pick_record, status_label
+from pages_cn import L, Once, _num, distinct, pick_record, status_label
 
 NONE = "—"
 SEV = {"High": ("高", "High"), "Medium": ("中", "Medium"), "Low": ("低", "Low")}
@@ -76,16 +76,16 @@ def _followup_form(c, eid, df: pd.DataFrame, key: str, ctx: dict) -> None:
     """Management explanation / auditor response on a check result (validation_followups)."""
     if not len(df):
         return
-    with st.form(key):
-        items = {}
-        for r in df.itertuples():
-            item, field = _text(r.account_code), _text(r.field)
-            items[r.item_key] = " ".join(x for x in (
-                r.check_id, _who(r.check_id, r.entity_name), item,
-                field if field not in item else "") if x)
-        items = distinct(items)
-        k = st.selectbox(L("记录跟进", "Record follow-up"), list(items), format_func=items.get)
-        row = df[df["item_key"] == k].iloc[0]
+    items = {}
+    for r in df.itertuples():
+        item, field = _text(r.account_code), _text(r.field)
+        items[r.item_key] = " ".join(x for x in (
+            r.check_id, _who(r.check_id, r.entity_name), item,
+            field if field not in item else "") if x)
+    k = pick_record(st, L("记录跟进", "Record follow-up"), items, f"{key}_key")
+    row = df[df["item_key"] == k].iloc[0]
+    once = Once(key)
+    with st.form(f"{once.key}_{k}"):
         mg = st.text_area(L("管理层解释", "Management explanation"),
                           row.get("mgmt_explanation") or "")
         au = st.text_area(L("审计人员处理", "Auditor response"),
@@ -94,9 +94,10 @@ def _followup_form(c, eid, df: pd.DataFrame, key: str, ctx: dict) -> None:
         stt = st.selectbox(L("跟进状态", "Status"), fs,
                            index=fs.index(row["follow_up_status"])
                            if row.get("follow_up_status") in fs else 0)
-        if st.form_submit_button(L("保存", "Save")):
+        if once(st.form_submit_button(L("保存", "Save"))):
             intake.save_followup(c, eid, k, mg or None, au or None, stt, ctx["me"])
-            st.rerun()
+            once.done("已保存跟进记录。", "Follow-up saved.")
+    once.said()
 
 
 def _results_table(df: pd.DataFrame) -> None:
@@ -142,9 +143,12 @@ def cross_checks_section(c, eid: int, ctx: dict) -> None:
         "check_id": L("检查", "Check"), "check_name": L("名称", "Name"),
         "status": L("结果", "Result"), "cause": L("说明", "Detail")}),
         hide_index=True, width="stretch")
-    if st.button(L("运行跨资料勾稽", "Run cross-document checks"), type="primary"):
+    once = Once("x_run")
+    if once(st.button(L("运行跨资料勾稽", "Run cross-document checks"), type="primary",
+                      key=once.key)):
         planning.run_cross_checks(c, eid, ctx["me"])
-        st.rerun()
+        once.done("已运行跨资料勾稽。", "Cross-document checks run.")
+    once.said()
     det = planning.cross_results(c, eid)
     if len(det):
         last = det["run_at"].max()
@@ -193,7 +197,8 @@ def fx_section(c, eid: int, ctx: dict) -> None:
                          + L(" · 已折算" if fe["basis"] == "translated" else " · 未折算",
                              " · translated" if fe["basis"] == "translated"
                              else " · not translated"), expanded=fe["basis"] != "translated"):
-            with st.form(f"fx_{e['entity_id']}"):
+            once = Once(f"fx_{e['entity_id']}")
+            with st.form(once.key):
                 cc = st.columns(4)
                 closing = cc[0].number_input(L("期末汇率", "Closing rate"), 0.0, 1000.0,
                                              float(r.get("closing_rate") or 0.0), format="%.4f")
@@ -212,13 +217,13 @@ def fx_section(c, eid: int, ctx: dict) -> None:
                                       placeholder=L("未提供则按历史汇率近似", "Approximated if blank"))
                 src = st.text_input(L("汇率来源（必填）", "Rate source (required)"),
                                     r.get("rate_source") or "")
-                if st.form_submit_button(L("保存汇率", "Save rates")):
+                if once(st.form_submit_button(L("保存汇率", "Save rates"))):
                     try:
                         planning.save_fx(c, eid, e["entity_id"], closing=closing,
                                          average=average, historical=hist,
                                          opening_rate=op or None, opening_re_cny=ore,
                                          source=src, by=ctx["me"])
-                        st.rerun()
+                        once.done("已保存汇率。", "Rates saved.")
                     except ValueError as err:
                         st.error(str(err))
             if fe["basis"] == "translated":
@@ -237,6 +242,7 @@ def fx_section(c, eid: int, ctx: dict) -> None:
                                    for ln in s_["lines"] if abs(ln["amount"]) >= 0.005])
                 st.dataframe(df, hide_index=True, width="stretch", height=260,
                              column_config=_money(df, [L("人民币金额", "RMB")]))
+        once.said(corner=True)                   # not in the box: it shuts when the rates are in
 
 
 # ============================================================ module 4: analytics
@@ -251,7 +257,8 @@ def page_analytics(ctx: dict) -> None:
                  "developed and no assurance is obtained."))
     p = planning.analytics_params(c, eid)
     with st.expander(L("参数（示例参数，可按项目调整）", "Parameters (examples, adjustable)")):
-        with st.form("an_params"):
+        once = Once("an_params")
+        with st.form(once.key):
             cc = st.columns(4)
             pct = cc[0].number_input(L("变动比例阈值 %", "Change threshold %"), 0.0, 1000.0,
                                      float(p["pct_threshold"]))
@@ -264,26 +271,29 @@ def page_analytics(ctx: dict) -> None:
             st.caption(L("阈值为项目参数，不是审计准则规定。", "Thresholds are engagement "
                                                     "parameters, not requirements of the "
                                                     "standards."))
-            if st.form_submit_button(L("保存参数", "Save parameters")):
+            if once(st.form_submit_button(L("保存参数", "Save parameters"))):
                 planning.set_setting(c, eid, "analytics", {
                     "pct_threshold": pct, "amount_threshold": amt or None,
                     "pp_threshold": pp, "ar_vs_revenue_pp": ar}, ctx["me"])
-                st.rerun()
+                once.done("已保存参数。", "Parameters saved.")
+    once.said()
     basis = st.radio(L("比较基础", "Compare with"), planning.COMPARE_BASES, horizontal=True,
                      format_func=lambda b: L(b, {"上期科目余额表": "Prior-year TB",
                                                  "本期期初余额": "Opening balances"}[b]))
     last = planning.get_setting(c, eid, "analytics_findings")
     cols = st.columns([1, 3])
-    if cols[0].button(L("运行初步分析", "Run analytics"), type="primary"):
-        planning.run_analytics(c, eid, ctx["me"], basis)
-        st.rerun()
+    once = Once("an_run")
+    if once(cols[0].button(L("运行初步分析", "Run analytics"), type="primary", key=once.key)):
+        n = len(planning.run_analytics(c, eid, ctx["me"], basis)["findings"])
+        once.done(f"已运行初步分析：{n} 项需关注。", f"Analytics run: {n} items to look at.")
+    once.said()
     if last:
         cols[1].caption(L(f"上次运行：{last['run_at']}（{last['by']}，比较基础：{last['basis']}），"
                           f"{len(last['items'])} 项需关注",
                           f"Last run {last['run_at']} by {last['by']}: "
                           f"{len(last['items'])} items"))
     tabs = st.tabs([L("集团汇总", "Group"), L("单体公司", "Companies"),
-                    L("需跟进事项", "Follow-up"), L("数据不足的分析", "Not possible yet")])
+                    L("需跟进事项", "Follow-up"), L("数据不足的分析", "Not possible yet")], key="an_tabs")
     with tabs[0]:
         g = planning.group_analysis(c, eid)
         st.info(L("口径：抵销前汇总（不是合并报表）。包含：", "Basis: pre-elimination sum "
@@ -413,7 +423,8 @@ def _analytics_followups(c, eid, ctx, last) -> None:
     keys = {r["item_key"]: f"{r['scope']} · {r['kind']} · {r['item']}" for r in rows}
     k = pick_record(st, L("记录跟进", "Record follow-up"), keys, "an_fu_key")
     row = next(r for r in rows if r["item_key"] == k)
-    with st.form("an_fu"):
+    once = Once("an_fu")
+    with st.form(f"{once.key}_{k}"):
         mg = st.text_area(L("管理层解释", "Management explanation"), row["mgmt"] or "")
         an = st.text_area(L("审计人员分析", "Auditor analysis"), row["analysis"] or "")
         cc = st.columns(2)
@@ -430,8 +441,10 @@ def _analytics_followups(c, eid, ctx, last) -> None:
                              row["procedure"] or "")
         new_risk = st.checkbox(L("据此在风险登记表中新增一项待评估风险", "Add a risk to assess "
                                                                "from this item"))
-        if st.form_submit_button(L("保存", "Save")):
+        if once(st.form_submit_button(L("保存", "Save"))):
             try:
+                # Before the risk is written: a refusal afterwards would leave it behind.
+                planning.check_analytics_followup(stt, an)
                 if new_risk:
                     line = row["item"] if row["kind"] in ("重大变动", "余额方向异常") else None
                     rid = planning.save_risk(c, eid, {
@@ -444,9 +457,11 @@ def _analytics_followups(c, eid, ctx, last) -> None:
                     stt = "已关联风险" if stt == "待跟进" else stt
                 planning.save_analytics_followup(c, eid, row, mg or None, an or None, stt,
                                                  rid, proc or None, ctx["me"])
-                st.rerun()
+                once.done("已保存跟进记录。" + ("已新增一项待评估风险。" if new_risk else ""),
+                          "Follow-up saved." + (" Risk added." if new_risk else ""))
             except ValueError as err:
                 st.error(str(err))
+    once.said()
 
 
 def _ent_id(c, eid, name) -> int | None:
@@ -466,14 +481,19 @@ def page_risk(ctx: dict) -> None:
                  "CSA 1211 / 1231 / 1141. The system only prompts; whether a matter is a "
                  "risk and how it is assessed is the auditor's judgement."))
     issues = planning.presumption_status(c, eid)
+    place = st.container()                   # comes and goes, see Once
     for i in issues:
-        st.warning(i)
-    if issues and st.button(L("记录第1141号要求考虑的两项事项（待评估）",
-                              "Record the two CSA 1141 matters (to assess)")):
-        planning.add_presumed_risks(c, eid, ctx["me"])
-        st.rerun()
+        place.warning(i)
+    once = Once("rk_1141")
+    if issues and once(place.button(L("记录第1141号要求考虑的两项事项（待评估）",
+                                      "Record the two CSA 1141 matters (to assess)"),
+                                    key=once.key)):
+        n = len(planning.add_presumed_risks(c, eid, ctx["me"]))
+        once.done(f"已在风险登记表中新增 {n} 项待评估风险。",
+                  f"{n} risks to assess added to the register.")
+    once.said()
     tabs = st.tabs([L("风险登记表", "Risk register"), L("风险识别提示", "Prompts"),
-                    L("了解被审计单位及其环境", "Understanding the entity")])
+                    L("了解被审计单位及其环境", "Understanding the entity")], key="rk_tabs")
     with tabs[0]:
         _risk_register(c, eid, ctx)
     with tabs[1]:
@@ -485,15 +505,16 @@ def page_risk(ctx: dict) -> None:
 
 def _risk_register(c, eid, ctx, prefill: dict | None = None) -> None:
     rk = planning.risks(c, eid)
+    place = st.container()                   # comes and goes, see Once
     if len(rk):
         v = rk.assign(assertions=rk["assertions"].map(lambda s: "、".join(json.loads(s or "[]"))),
                       is_significant=rk["is_significant"].map({1: "✔", 0: ""}),
                       is_fraud=rk["is_fraud"].map({1: "✔", 0: ""}),
                       rebutted=rk["rebutted"].map({1: L("已推翻", "Rebutted"), 0: ""}))
-        st.dataframe(v[["risk_no", "level", "kind", "title", "entity_name", "component_name",
-                        "fs_line", "assertions", "inherent_risk", "control_risk",
-                        "is_significant", "is_fraud", "rebutted", "status", "response",
-                        "updated_by", "updated_at"]].rename(columns={
+        place.dataframe(v[["risk_no", "level", "kind", "title", "entity_name", "component_name",
+                           "fs_line", "assertions", "inherent_risk", "control_risk",
+                           "is_significant", "is_fraud", "rebutted", "status", "response",
+                           "updated_by", "updated_at"]].rename(columns={
                             "risk_no": L("编号", "No."), "level": L("层次", "Level"),
                             "kind": L("类别", "Kind"), "title": L("风险", "Risk"),
                             "entity_name": L("公司", "Company"),
@@ -506,10 +527,10 @@ def _risk_register(c, eid, ctx, prefill: dict | None = None) -> None:
                             "is_fraud": L("舞弊", "Fraud"), "rebutted": L("假定", "Presumption"),
                             "status": L("状态", "Status"), "response": L("总体应对", "Response"),
                             "updated_by": L("更新人", "By"), "updated_at": L("时间", "At")}),
-                     hide_index=True, width="stretch")
-        st.caption(L("已评估的风险会同步到“7 集团审计范围”及抽样使用的组成部分 / 报表项目风险评级。",
-                     "Assessed risks are copied to the component / line risk ratings used "
-                     "by scoping and sampling."))
+                        hide_index=True, width="stretch")
+        place.caption(L("已评估的风险会同步到“7 集团审计范围”及抽样使用的组成部分 / 报表项目风险评级。",
+                        "Assessed risks are copied to the component / line risk ratings used "
+                        "by scoping and sampling."))
     opts = {0: L("新增风险", "New risk")} | {int(r.risk_id): f"{r.risk_no} {r.title}"
                                          for r in rk.itertuples()}
     sel = pick_record(st, L("新增或修改", "Add or edit"), opts, "rk_sel")
@@ -519,7 +540,8 @@ def _risk_register(c, eid, ctx, prefill: dict | None = None) -> None:
                             for x in intake.components(c, eid)}
     _, _, fs = intake.reference()
     lines = [NONE] + [r["line"] for r in fs]
-    with st.form(f"rk_form_{sel}"):
+    once = Once("rk_form")
+    with st.form(f"{once.key}_{sel}"):
         cc = st.columns(3)
         level = cc[0].selectbox(L("层次", "Level"), risk.LEVELS,
                                 index=risk.LEVELS.index(cur.get("level") or risk.LEVELS[1]))
@@ -579,7 +601,7 @@ def _risk_register(c, eid, ctx, prefill: dict | None = None) -> None:
         cc = st.columns(2)
         tests = cc[0].text_input(L("测试结果", "Test results"), cur.get("test_results") or "")
         finds = cc[1].text_input(L("审计发现", "Findings"), cur.get("findings") or "")
-        if st.form_submit_button(L("保存", "Save"), type="primary"):
+        if once(st.form_submit_button(L("保存", "Save"), type="primary")):
             data = {"level": level, "kind": kind, "title": title, "description": desc,
                     "entity_id": ent, "component_id": comp,
                     "fs_line": None if line == NONE else line, "account_code": acct or None,
@@ -591,12 +613,11 @@ def _risk_register(c, eid, ctx, prefill: dict | None = None) -> None:
                     "prompt_key": cur.get("prompt_key"), "response": resp, "procedures": proc,
                     "test_results": tests, "findings": finds, "status": status}
             try:
-                st.session_state["rk_sel_saved"] = planning.save_risk(
-                    c, eid, data, ctx["me"], risk_id=sel or None)
-                st.session_state.pop("rk_prefill", None)
-                st.rerun()
+                rid = planning.save_risk(c, eid, data, ctx["me"], risk_id=sel or None)
+                once.done("已保存风险。", "Risk saved.", choose=("rk_sel", rid))
             except ValueError as err:
                 st.error(str(err))
+    once.said()
 
 
 def _risk_prompts(c, eid, ctx) -> None:
@@ -619,28 +640,31 @@ def _risk_prompts(c, eid, ctx) -> None:
                                                                        "Why not a risk")}),
                  hide_index=True, width="stretch")
     open_ = {p["key"]: f"{p['entity']} · {p['title']}" for p in ps if p["state"] == "待判断"}
+    once = Once("rk_prompt")
     if not open_:
+        once.said()                              # the last prompt took the form along
         return
     k = st.selectbox(L("处理提示", "Handle a prompt"), list(open_), format_func=open_.get,
                      key="rk_prompt")
     p = next(x for x in ps if x["key"] == k)
     cc = st.columns(2)
-    if cc[0].button(L("转为风险（待评估）", "Add as a risk to assess")):
+    if once(cc[0].button(L("转为风险（待评估）", "Add as a risk to assess"), key=once.key)):
         planning.save_risk(c, eid, {
             "level": "认定层次" if p["fs_line"] else "财务报表层次",
             "kind": "舞弊风险" if p["fraud"] else "一般风险", "title": p["title"],
             "description": p["detail"], "entity_id": p["entity_id"], "fs_line": p["fs_line"],
             "assertions": p["assertions"], "source": p["source"], "prompt_key": p["key"],
             "is_fraud": p["fraud"], "status": "待评估"}, ctx["me"])
-        st.rerun()
-    with cc[1].form("rk_dismiss"):
+        once.done(f"已转为待评估风险：{p['title']}", f"Added as a risk to assess: {p['title']}")
+    with cc[1].form(f"{once.key}_no"):
         why = st.text_input(L("不作为风险的理由", "Why not a risk"))
-        if st.form_submit_button(L("不作为风险", "Not a risk")):
+        if once(st.form_submit_button(L("不作为风险", "Not a risk"))):
             try:
                 planning.dismiss_prompt(c, eid, k, why, ctx["me"])
-                st.rerun()
+                once.done(f"已记录为不作为风险：{p['title']}", f"Not a risk: {p['title']}")
             except ValueError as err:
                 st.error(str(err))
+    once.said()
 
 
 def _understanding(c, eid, ctx) -> None:
@@ -648,7 +672,8 @@ def _understanding(c, eid, ctx) -> None:
     ent = st.selectbox(L("对象", "For"), list(ents), format_func=ents.get, key="und_ent")
     u = planning.understanding(c, eid)
     have = {r["topic"]: r for r in planning._records(u[u["entity_id"] == ent])} if len(u) else {}
-    with st.form(f"und_{ent}"):
+    once = Once("und")
+    with st.form(f"{once.key}_{ent}"):
         vals = {}
         for t in risk.UNDERSTANDING_TOPICS:
             r = have.get(t, {})
@@ -656,11 +681,12 @@ def _understanding(c, eid, ctx) -> None:
         src = st.text_input(L("信息来源（访谈、文件、观察等）", "Sources"),
                             next((r.get("source") for r in have.values() if r.get("source")),
                                  ""))
-        if st.form_submit_button(L("保存", "Save")):
+        if once(st.form_submit_button(L("保存", "Save"))):
             for t, (content, _) in vals.items():
                 if content.strip() or t in have:
                     planning.save_understanding(c, eid, ent, t, content, src or None, ctx["me"])
-            st.rerun()
+            once.done("已保存。", "Saved.")
+    once.said()
     done = sum(1 for t in risk.UNDERSTANDING_TOPICS if (have.get(t) or {}).get("content"))
     st.caption(L(f"已记录 {done}/{len(risk.UNDERSTANDING_TOPICS)} 个方面。",
                  f"{done}/{len(risk.UNDERSTANDING_TOPICS)} topics recorded."))
@@ -683,18 +709,21 @@ def scope_1401(ctx: dict) -> None:
     ov = planning.scoping_overview(c, eid)
     p = ov["params"]
     with st.expander(L("提示参数（示例参数）", "Pointer parameters (examples)")):
-        with st.form("sc_params"):
+        once = Once("sc_params")
+        with st.form(once.key):
             pct = st.number_input(L("单个组成部分占比达到 % 时提示可能具有财务重大性",
                                     "Point at financial significance from %"), 0.0, 100.0,
                                   float(p["fin_sig_pct"]))
             ms = st.multiselect(L("考虑的指标", "Measures"), list(group_scoping.MEASURES),
                                 default=p["measures"])
-            if st.form_submit_button(L("保存", "Save")):
+            if once(st.form_submit_button(L("保存", "Save"))):
                 planning.set_setting(c, eid, "scoping", {"fin_sig_pct": pct, "measures": ms},
                                      ctx["me"])
-                st.rerun()
+                once.done("已保存参数。", "Parameters saved.")
+    once.said()
+    place = st.container()                   # comes and goes, see Once
     for n in ov["notes"]:
-        st.warning(n)
+        place.warning(n)
     mat = db.active_materiality(c, eid)
     rows = []
     for r in ov["rows"]:
@@ -757,7 +786,8 @@ def _decision_form(c, eid, ctx, ov, mat) -> None:
     sugg = group_scoping.suggest_work(bool(d.get("financial_significance", r["pointer"])),
                                       bool(d.get("risk_significance", bool(
                                           r["significant_risks"]))))
-    with st.form(f"sc_form_{cid}"):
+    once = Once("sc_form")
+    with st.form(f"{once.key}_{cid}"):
         st.caption(L("系统提示：", "Pointer: ") + r["pointer_text"] + "；"
                    + L("特别风险：", "Significant risks: ")
                    + ("、".join(r["significant_risks"]) or L("登记表中无", "none recorded")))
@@ -794,7 +824,7 @@ def _decision_form(c, eid, ctx, ov, mat) -> None:
         why = st.text_area(L("判断理由（必填）", "Rationale (required)"), d.get("rationale") or "")
         chg = st.text_input(L("修改依据（修改已有判断时必填）", "Reason for change"), "") \
             if d else None
-        if st.form_submit_button(L("保存范围判断", "Save decision"), type="primary"):
+        if once(st.form_submit_button(L("保存范围判断", "Save decision"), type="primary")):
             try:
                 planning.save_decision(c, eid, cid, {
                     "financial_significance": fin, "risk_significance": rsk,
@@ -802,22 +832,25 @@ def _decision_form(c, eid, ctx, ov, mat) -> None:
                     "component_materiality": cm or None, "component_te": cte or None,
                     "reporting_threshold": rt or None, "rationale": why,
                     "change_reason": chg}, ctx["me"])
-                st.rerun()
+                once.done("已保存范围判断。", "Scope decision saved.")
             except ValueError as err:
                 st.error(str(err))
+    once.said()
 
 
 def _component_auditors(c, eid, ctx) -> None:
     with st.expander(L("组成部分注册会计师", "Component auditors")):
         ca = planning.component_auditors(c, eid)
+        place = st.container()               # comes and goes, see Once
         if len(ca):
-            st.dataframe(ca.drop(columns=["engagement_id"]), hide_index=True, width="stretch")
+            place.dataframe(ca.drop(columns=["engagement_id"]), hide_index=True, width="stretch")
         comps = {int(x["component_id"]): x["component_name"] for x in intake.components(c, eid)}
         cid = st.selectbox(L("组成部分", "Component"), list(comps), format_func=comps.get,
                            key="ca_comp")
         cur = planning._records(ca[ca["component_id"] == cid])[0] if len(ca) and \
             cid in set(ca["component_id"]) else {}
-        with st.form(f"ca_{cid}"):
+        once = Once("ca")
+        with st.form(f"{once.key}_{cid}"):
             cc = st.columns(2)
             vals = {}
             labels = {"firm": ("组成部分审计机构", "Firm"), "partner": ("项目负责人", "Partner"),
@@ -840,12 +873,13 @@ def _component_auditors(c, eid, ctx) -> None:
                                           index=planning.AUDITOR_STATUSES.index(cur["status"])
                                           if cur.get("status") in planning.AUDITOR_STATUSES
                                           else 0)
-            if st.form_submit_button(L("保存", "Save")):
+            if once(st.form_submit_button(L("保存", "Save"))):
                 try:
                     planning.save_component_auditor(c, eid, cid, vals, ctx["me"])
-                    st.rerun()
+                    once.done(f"已保存：{comps[cid]}。", f"Saved: {comps[cid]}.")
                 except ValueError as err:
                     st.error(str(err))
+    once.said()
 
 
 # ============================================================ module 8: PBC
@@ -858,9 +892,10 @@ def page_pbc(ctx: dict) -> None:
                  "Suggestions from what is received or missing, check differences, lines, "
                  "materiality, risks and scope - each with its reason; the auditor decides."))
     df = planning.pbc_requests(c, eid)
+    place = st.container()                   # comes and goes, see Once
     if len(df):
         cnt = df["status"].value_counts()
-        m = st.columns(5)
+        m = place.columns(5)
         m[0].metric(L("资料需求", "Requests"), len(df))
         m[1].metric(L("待发送", "To send"), int(cnt.get("待发送", 0)))
         m[2].metric(L("已发送 / 部分收到", "Sent / partly"),
@@ -868,7 +903,7 @@ def page_pbc(ctx: dict) -> None:
         m[3].metric(L("已收到", "Received"), int(cnt.get("已收到", 0)))
         m[4].metric(L("逾期", "Overdue"), int(df["overdue"].sum()))
     tabs = st.tabs([L("资料清单", "Request list"), L("系统建议", "Suggestions"),
-                    L("手工新增", "Add manually")])
+                    L("手工新增", "Add manually")], key="pbc_tabs")
     with tabs[0]:
         _pbc_list(c, eid, ctx, df)
     with tabs[1]:
@@ -908,7 +943,8 @@ def _pbc_list(c, eid, ctx, df) -> None:
     fopts = distinct({int(f.file_id): f"{f.original_name}（{f.doc_type}）"
                       for f in files.itertuples()})
     cur_f = [int(x) for x in json.loads(row["file_ids"] or "[]") if int(x) in fopts]
-    with st.form(f"pbc_{rid}"):
+    once = Once("pbc_upd_form")
+    with st.form(f"{once.key}_{rid}"):
         cc = st.columns(3)
         stt = cc[0].selectbox(L("状态", "Status"), pbc.STATUSES,
                               index=pbc.STATUSES.index(row["status"]),
@@ -920,13 +956,14 @@ def _pbc_list(c, eid, ctx, df) -> None:
         note = st.text_input(L("跟进记录", "Follow-up note"))
         if row["follow_up"]:
             st.caption(row["follow_up"].replace("\n", "  \n"))
-        if st.form_submit_button(L("保存", "Save")):
+        if once(st.form_submit_button(L("保存", "Save"))):
             try:
                 planning.update_pbc(c, eid, rid, ctx["me"], status=stt, note=note or None,
                                     file_ids=fsel, due_on=due.isoformat(), owner=owner or None)
-                st.rerun()
+                once.done(f"已保存 {rid}。", f"{rid} saved.")
             except ValueError as err:
                 st.error(str(err))
+    once.said()
 
 
 def _pbc_suggest(c, eid, ctx) -> None:
@@ -956,11 +993,13 @@ def _pbc_suggest(c, eid, ctx) -> None:
     due = cc[0].date_input(L("截止日期", "Due"), dt.date.today() + dt.timedelta(days=10),
                            key="pbc_due")
     owner = cc[1].text_input(L("客户负责人", "Client owner"), key="pbc_owner")
-    if cc[2].button(L(f"加入资料清单（{len(picked)}）", f"Add to the list ({len(picked)})"),
-                    disabled=not len(picked), type="primary"):
+    once = Once("pbc_add")
+    if once(cc[2].button(L(f"加入资料清单（{len(picked)}）", f"Add to the list ({len(picked)})"),
+                         disabled=not len(picked), type="primary", key=once.key)):
         planning.add_pbc(c, eid, planning._records(picked), ctx["me"], due.isoformat(),
                          owner or None)
-        st.rerun()
+        once.done(f"已加入 {len(picked)} 项。", f"{len(picked)} added.")
+    once.said()
 
 
 def _pbc_manual(c, eid, ctx) -> None:
@@ -969,7 +1008,8 @@ def _pbc_manual(c, eid, ctx) -> None:
     ents = {None: NONE} | _ent_names(c, eid)
     rk = planning.risks(c, eid)
     risks_ = {None: NONE} | {int(r.risk_id): f"{r.risk_no} {r.title}" for r in rk.itertuples()}
-    with st.form("pbc_manual"):
+    once = Once("pbc_manual")
+    with st.form("pbc_manual_form"):
         item = st.selectbox(L("资料", "Document"), items + [L("其他（下方填写）", "Other")])
         other = st.text_input(L("其他资料名称", "Other document"))
         cc = st.columns(2)
@@ -980,7 +1020,8 @@ def _pbc_manual(c, eid, ctx) -> None:
         purpose = st.text_input(L("资料用途", "Purpose"))
         due = cc[0].date_input(L("截止日期", "Due"), dt.date.today() + dt.timedelta(days=10))
         owner = cc[1].text_input(L("负责人", "Owner"))
-        if st.form_submit_button(L("新增", "Add")):
+        # The key on the button only: owner and due date stay for the next request.
+        if once(st.form_submit_button(L("新增", "Add"), key=once.key)):
             name = other if item not in items else item
             try:
                 planning.add_pbc(c, eid, [{"cycle": cyc, "item": name, "entity_id": ent,
@@ -988,9 +1029,10 @@ def _pbc_manual(c, eid, ctx) -> None:
                                            "procedure": proc or None, "purpose": purpose or None,
                                            "reason": "审计人员手工新增"}], ctx["me"],
                                  due.isoformat(), owner or None)
-                st.rerun()
+                once.done(f"已新增资料需求：{name}", f"Request added: {name}")
             except ValueError as err:
                 st.error(str(err))
+    once.said()
 
 
 # ============================================================ module 9: journal
@@ -1012,7 +1054,7 @@ def journal_section(ctx: dict) -> None:
                  "the population is defined (10.1)."))
     tabs = st.tabs([L("导入序时账", "Import"), L("已导入序时账及勾稽", "Imported journals"),
                     L("电子发票（数电票）", "E-invoices (数电票)"),
-                    L("银行流水", "Bank statements")])
+                    L("银行流水", "Bank statements")], key="td_tabs")
     with tabs[0]:
         _journal_import(c, eid, ctx)
     with tabs[1]:
@@ -1123,8 +1165,9 @@ def _journal_import(c, eid, ctx) -> None:
         with st.expander(L("未导入的行", "Rows not imported")):
             st.dataframe(pd.DataFrame(res["excluded"] + res["issues"]), hide_index=True,
                          width="stretch")
-    if st.button(L("确认导入（生成新的序时账版本）", "Confirm import (new version)"),
-                 type="primary"):
+    once = Once("jn_import")
+    if once(st.button(L("确认导入（生成新的序时账版本）", "Confirm import (new version)"),
+                      type="primary", key=once.key)):
         try:
             if fid is None:
                 fid, _dup = intake.store_file(c, eid, content, name, "序时账", ctx["me"],
@@ -1133,9 +1176,10 @@ def _journal_import(c, eid, ctx) -> None:
                                             period_start=d0.isoformat(),
                                             period_end=d1.isoformat(), unit=unit,
                                             by=ctx["me"], mapping=mapping)
-            st.success(L(f"已导入（编号 {jds}）。", f"Imported (id {jds})."))
+            once.done(f"已导入（编号 {jds}）。", f"Imported (id {jds}).")
         except ValueError as err:
             st.error(str(err))
+    once.said()
 
 
 def _journal_results(c, eid, ctx) -> None:
@@ -1187,9 +1231,12 @@ def _journal_results(c, eid, ctx) -> None:
         st.dataframe(df, hide_index=True, width="stretch", height=320,
                      column_config=_money(df, [k for k in df.columns if k not in (
                          L("科目", "Account"), L("名称", "Name"), L("结果", "Result"))]))
-    if st.button(L("按当前科目余额表重新勾稽", "Re-run against the current TB")):
+    once = Once("jn_rerun")
+    if once(st.button(L("按当前科目余额表重新勾稽", "Re-run against the current TB"),
+                      key=once.key)):
         fieldwork.run_journal_checks(c, eid, jds, ctx["me"])
-        st.rerun()
+        once.done("已按当前科目余额表重新勾稽。", "Checked again against the current TB.")
+    once.said()
 
 
 # ============================================================ module 10.1: population
@@ -1214,17 +1261,18 @@ def population_section(ctx: dict) -> None:
                      hide_index=True, width="stretch")
     names = {e: n for e, n in _ent_names(c, eid).items() if fieldwork.current_journal(c, eid, e)}
     pops = fieldwork.populations(c, eid)
+    place = st.container()                   # comes and goes, see Once
     if len(pops):
         cur = {e: fieldwork.current_journal(c, eid, e) for e in set(pops["entity_id"])}
         stale = pops[[j != cur.get(e) for e, j in zip(pops["entity_id"], pops["jds_id"])]]
         if len(stale):
-            st.warning(L(f"{len(stale)} 个总体基于已被替换的序时账版本定义，请重新定义并重新抽样。",
-                         f"{len(stale)} population(s) were defined on a replaced journal "
-                         f"version: define them again and re-sample."))
-        st.dataframe(pops[["entity_name", "component_name", "fs_line", "side", "sampling_unit",
-                           "objective", "assertions", "n_items", "amount", "n_excluded",
-                           "excluded_amount", "tb_amount", "completeness_status",
-                           "created_by", "created_at"]].assign(
+            place.warning(L(f"{len(stale)} 个总体基于已被替换的序时账版本定义，请重新定义并重新抽样。",
+                            f"{len(stale)} population(s) were defined on a replaced journal "
+                            f"version: define them again and re-sample."))
+        place.dataframe(pops[["entity_name", "component_name", "fs_line", "side",
+                              "sampling_unit", "objective", "assertions", "n_items", "amount",
+                              "n_excluded", "excluded_amount", "tb_amount",
+                              "completeness_status", "created_by", "created_at"]].assign(
             assertions=pops["assertions"].map(lambda s: "、".join(json.loads(s or "[]"))))
             .rename(columns={"entity_name": L("公司", "Company"),
                              "component_name": L("组成部分", "Component"),
@@ -1311,16 +1359,19 @@ def population_section(ctx: dict) -> None:
         mark = st.checkbox(L("将该报表项目纳入下方抽样运行（审计人员决定测试该总体）",
                              "Include this line in the sampling run below"), value=True,
                            key="pop_mark")
-        if st.button(L("保存总体并写入抽样数据", "Save the population"), type="primary"):
+        once = Once("pop_save")
+        if once(st.button(L("保存总体并写入抽样数据", "Save the population"), type="primary",
+                          key=once.key)):
             try:
                 fieldwork.save_population(c, eid, ent, line, side, unit, ex, ctx["me"],
                                           objective=obj, test_type=ttype, assertions=asr,
                                           manual_exclude=[x for x in manual.split(",")
                                                           if x.strip()],
                                           mark_for_testing=mark)
-                st.rerun()
+                once.done(f"已保存总体：{line}。", f"Population saved: {line}.")
             except ValueError as err:
                 st.error(str(err))
+    once.said(corner=True)                       # not in the box: it shuts after the first one
     c.close()
 
 
@@ -1342,7 +1393,7 @@ def je_section(ctx: dict) -> None:
         c.close()
         return
     tabs = st.tabs([L("分录测试规则", "Journal-entry rules"),
-                    L("首位数字检验（本福特定律）", "Leading digits (Benford's law)")])
+                    L("首位数字检验（本福特定律）", "Leading digits (Benford's law)")], key="je_tabs")
     with tabs[0]:
         _je_rules(c, eid, ctx, names)
     with tabs[1]:
@@ -1353,7 +1404,8 @@ def je_section(ctx: dict) -> None:
 def _je_rules(c, eid, ctx, names) -> None:
     p = fieldwork.je_params(c, eid)
     with st.expander(L("规则参数（示例参数）", "Rule parameters (examples)")):
-        with st.form("je_params"):
+        once = Once("je_params")
+        with st.form(once.key):
             cc = st.columns(4)
             thr = cc[0].number_input(L("金额阈值", "Amount threshold"), 0.0, 1e13,
                                      float(p["threshold"]), step=10000.0)
@@ -1382,22 +1434,26 @@ def _je_rules(c, eid, ctx, names) -> None:
                                p["keywords"])
             if p.get("threshold_basis"):
                 st.caption(L("金额阈值默认取", "Threshold defaults to ") + p["threshold_basis"])
-            if st.form_submit_button(L("保存参数", "Save parameters")):
+            if once(st.form_submit_button(L("保存参数", "Save parameters"))):
                 planning.set_setting(c, eid, "je_params", {
                     "threshold": thr, "period_end_days": ped, "after_days": aft,
                     "round_unit": ru, "split_days": sd, "split_limit": sl,
                     "rare_max_lines": rare, "keywords": kw, "benford_min_n": bn,
                     "benford_z": bz, "benford_min_excess": bx}, ctx["me"])
-                st.rerun()
+                once.done("已保存参数。", "Parameters saved.")
+    once.said()
     cc = st.columns([2, 1])
     ent = cc[0].selectbox(L("公司", "Company"), list(names), format_func=names.get,
                           key="je_ent")
-    if cc[1].button(L("运行分录测试", "Run journal-entry tests"), type="primary"):
+    once = Once("je_run")
+    if once(cc[1].button(L("运行分录测试", "Run journal-entry tests"), type="primary",
+                         key=once.key)):
         try:
             fieldwork.run_je_flags(c, eid, ent, ctx["me"])
-            st.rerun()
+            once.done("已运行分录测试。", "Journal-entry tests run.")
         except ValueError as err:
             st.error(str(err))
+    once.said()
     nr = fieldwork.je_not_run(c, eid, ent)
     if nr:
         st.warning(L("未运行的规则：", "Rules not run: ") + "；".join(
@@ -1449,7 +1505,8 @@ def _je_rules(c, eid, ctx, names) -> None:
         return
     k = pick_record(st, L("处理提示", "Review a flag"), keys, "je_key")
     row = fl[fl["flag_key"] == k].iloc[0]
-    with st.form(f"je_rev_{k}"):
+    once = Once("je_rev")
+    with st.form(f"{once.key}_{k}"):
         stt = st.selectbox(L("处理结果", "Outcome"), fieldwork.REVIEW_STATUSES,
                            index=fieldwork.REVIEW_STATUSES.index(row["review_status"])
                            if row["review_status"] in fieldwork.REVIEW_STATUSES else 0,
@@ -1457,12 +1514,13 @@ def _je_rules(c, eid, ctx, names) -> None:
         note = st.text_area(L("处理说明（检查的凭证及附件、取得的解释、追加的程序）",
                               "Note (documents inspected, explanation, procedures)"),
                             row["review_note"] or "")
-        if st.form_submit_button(L("保存", "Save")):
+        if once(st.form_submit_button(L("保存", "Save"))):
             try:
                 fieldwork.save_je_review(c, eid, k, stt, note, ctx["me"])
-                st.rerun()
+                once.done("已保存处理结果。", "Outcome saved.")
             except ValueError as err:
                 st.error(str(err))
+    once.said()
 
 
 BF_BLUE, BF_SPIKE, BF_INK = "#257de0", "#c8610f", "#344054"
@@ -1648,12 +1706,13 @@ def page_misstatements(ctx: dict) -> None:
     m[3].metric(L("未更正：绝对值合计", "Uncorrected: gross"), f"{s['gross_pl']:,.0f}")
     m[4].metric(L("整体重要性 / 实际执行", "PM / TE"),
                 f"{mat.get('pm') or 0:,.0f} / {mat.get('te') or 0:,.0f}" if mat else NONE)
+    place = st.container()                   # comes and goes, see Once
     for w in s["warnings"]:
-        st.warning(w)
+        place.warning(w)
     st.caption(s["note"])
     tabs = st.tabs([L("错报清单", "Misstatements"), L("新增 / 修改", "Add / edit"),
                     L("未更正错报汇总", "Uncorrected summary"),
-                    L("审计调整后科目余额表", "Adjusted trial balance")])
+                    L("审计调整后科目余额表", "Adjusted trial balance")], key="mis_tabs")
     with tabs[0]:
         _mis_list(c, eid, ctx, items)
     with tabs[1]:
@@ -1704,15 +1763,17 @@ def _mis_list(c, eid, ctx, items) -> None:
                              column_config=_money(d, ["debit", "credit"]))
     if ctx.get("can_review"):
         ids = {m["mis_id"]: f"{m['mis_no']} {m['description'][:30]}" for m in items}
-        with st.form("mis_review"):
-            k = st.selectbox(L("复核", "Review"), list(ids), format_func=ids.get)
+        once = Once("mis_review")
+        k = pick_record(st, L("复核", "Review"), ids, "mis_rev_key")
+        with st.form(once.key):
             stt = st.selectbox(L("复核结果", "Result"), fieldwork.REVIEW[1:])
-            if st.form_submit_button(L("保存复核", "Save review")):
+            if once(st.form_submit_button(L("保存复核", "Save review"))):
                 try:
                     fieldwork.review_misstatement(c, eid, k, stt, ctx["me"])
-                    st.rerun()
+                    once.done(f"已保存复核结果：{ids[k]}", f"Review saved: {ids[k]}")
                 except ValueError as err:
                     st.error(str(err))
+        once.said()
 
 
 def _mis_form(c, eid, ctx, items) -> None:
@@ -1801,9 +1862,10 @@ def _mis_form(c, eid, ctx, items) -> None:
     rid = st.selectbox(L("关联风险", "Risk"), list(risks_), format_func=risks_.get,
                        index=list(risks_).index(cur.get("risk_id")) if cur.get("risk_id")
                        in risks_ else 0, key=f"mis_rk_{sel}")
-    if st.button(L("保存错报", "Save"), type="primary", key=f"mis_save_{sel}"):
+    once = Once("mis_save")
+    if once(st.button(L("保存错报", "Save"), type="primary", key=f"{once.key}_{sel}")):
         try:
-            st.session_state["mis_sel_saved"] = fieldwork.save_misstatement(c, eid, {
+            mid = fieldwork.save_misstatement(c, eid, {
                 "entity_id": ent, "type": typ, "kind": kind, "description": desc,
                 "amount": amount, "tax_effect": tax or None, "disclosure_effect": dis or None,
                 "found_by": found or None, "evidence_ref": evid or None,
@@ -1811,12 +1873,10 @@ def _mis_form(c, eid, ctx, items) -> None:
                 "qualitative_reason": qr or None, "prior_year": py,
                 "auditor_evaluation": ev or None, "risk_id": rid,
                 "source_key": cur.get("source_key")}, lines, ctx["me"], mis_id=sel or None)
-            st.session_state["mis_flash"] = L("已保存，等待复核。", "Saved - awaiting review.")
-            st.rerun()
+            once.done("已保存，等待复核。", "Saved - awaiting review.", choose=("mis_sel", mid))
         except ValueError as err:
             st.error(str(err))
-    if msg := st.session_state.pop("mis_flash", None):
-        st.success(msg)
+    once.said()
 
 
 def _mis_summary(s: dict) -> None:

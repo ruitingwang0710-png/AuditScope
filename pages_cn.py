@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import os
+import time
 import zipfile
 from collections import Counter
 
@@ -40,18 +41,119 @@ def distinct(opts: dict) -> dict:
     return out
 
 
-def pick_record(box, label: str, opts: dict, key: str):
-    """A drop-down of records. The browser remembers the choice by its text on screen. When that
-    text has changed (the record was edited or renamed), the choice is handed over again, or the
-    next click would send the old text and fall back to the first record. A record just saved
-    (key + "_saved") becomes the choice: a second Save then changes it and adds no copy."""
-    opts = distinct(opts)
-    now, old = st.session_state.get(key), st.session_state.get(key + "_texts", {})
-    v = st.session_state.pop(key + "_saved", now)
-    if v in opts and (v != now or old.get(v, opts[v]) != opts[v]):
+def _kept(name: str) -> dict:
+    return st.session_state.setdefault(name, {})
+
+
+DOUBLE_CLICK = 0.7         # seconds between the work of a click and a second one that belongs to it
+
+
+def choose(key: str, record) -> None:
+    """The app itself chooses in the list of this key (see keep_choice)."""
+    _kept("_choose")[key] = record, time.monotonic(), False
+
+
+def keep_choice(opts: dict, key: str) -> None:
+    """Before a list {record: text} is drawn. The browser remembers the choice by its text on
+    screen. When that text has changed (the record was edited or renamed), the choice is handed
+    over again, or the next click would send the old text and fall back to the first record.
+    The second of two quick clicks still sends the old one, so the earlier texts are known, too;
+    and what the app itself has chosen stays chosen for as long as such a click can come. A
+    record that is gone gives way to the first one."""
+    now, held = st.session_state.get(key), _kept("_choose")
+    last, texts = st.session_state.get(key + "_texts", ({}, {}))
+    want = [now, texts.get(now)]
+    if key in held:
+        record, at, used = held[key]
+        if not used or st.session_state.get("_run_at", at) - at < DOUBLE_CLICK:
+            want.insert(0, record)
+            held[key] = record, at, True
+    v = next((x for x in [*want, *opts] if x in opts), None)
+    if opts and (v != now or last.get(v, opts[v]) != opts[v]):
         st.session_state[key] = v
-    st.session_state[key + "_texts"] = opts
+    st.session_state[key + "_texts"] = opts, {**texts, **{t: k for k, t in opts.items()}}
+
+
+def pick_record(box, label: str, opts: dict, key: str):
+    """A drop-down of records. One just saved (Once.done(choose=...)) becomes the choice: a second
+    Save then changes it and adds no copy."""
+    opts = distinct(opts)
+    keep_choice(opts, key)
     return box.selectbox(label, list(opts), format_func=opts.get, key=key)
+
+
+class Once:
+    """A form or button that does its work once per click, and says so afterwards.
+
+    A second click while the page still works on the first starts it again with the same button
+    pressed: the record was written twice, or the next one in the list was changed as well. After
+    its work the button therefore has another key, and a click on the old one finds nothing; one
+    on the new button within DOUBLE_CLICK still belongs to the first. This needs one run at a
+    time in a window (fastReruns = false in .streamlit/config.toml), or both write side by side.
+
+    The first run may also stop before it has done anything; the second click then does the work,
+    and must bring the same input. A form with clear_on_submit is emptied by the browser at the
+    first click: the files of the second were none, and nothing was received.
+
+    A message right before st.rerun() is wiped out unread: done() keeps it for the next run, where
+    said() shows it - at the button, not a screen above it, and not in a box that folds. Buttons
+    that share the guard are named "group.place": each place shows its own message.
+
+    What the save makes come or go above the button (a warning, the first line of a list) is drawn
+    into a container that is always there. Else the form or the tabs below move by one place, the
+    browser tears them down and builds them anew, and jumps to the top of the page meanwhile."""
+
+    def __init__(self, name: str, now: float | None = None):
+        # Fetched before the work: a second click can cut in at every look into session_state,
+        # also between the write and the note that it is done. A plain dict has no such gap.
+        self.all, self.choose, self.name, self.out = _kept("_once"), _kept("_choose"), name, []
+        self.group = name.split(".")[0]
+        self.n, at, text, more, place = self.all.get(self.group,
+                                                     (0, float("-inf"), [], None, ""))
+        self.key = f"{self.group}#{self.n}"
+        if now is None:                      # when the run began; an on_click runs before that
+            now = st.session_state.get("_run_at", time.monotonic())
+        self.since = now - at
+        # Also for the run that a second click starts, or it would wipe the message out.
+        self.text, self.more = (text, more) if self.since < 3 and place == name else ([], None)
+        if more is not None and self.since >= 3:             # a full account number does not stay
+            self.all[self.group] = self.n, at, [], None, place
+
+    def __call__(self, pressed: bool) -> bool:
+        return pressed and self.since > DOUBLE_CLICK
+
+    def say(self, zh: str, en: str, kind: str = "success") -> None:
+        self.out.append((kind, zh, en))
+
+    def noted(self, zh: str = "", en: str = "", choose: tuple | None = None, more=None) -> None:
+        """Right after the write. The texts are plain: L() would be one of the gaps."""
+        if zh:
+            self.say(zh, en)
+        self.all[self.group] = self.n + 1, time.monotonic(), self.out, more, self.name
+        if choose:
+            self.choose[choose[0]] = choose[1], time.monotonic(), False
+
+    def done(self, *args, **kw) -> None:
+        self.noted(*args, **kw)
+        st.rerun()
+
+    def said(self, corner: bool = False) -> None:
+        """corner: in the corner of the window, too, where the button does not keep its place: a box
+        that shuts itself takes it away, a table that comes in above pushes it down."""
+        with st.container():          # there without a message too: what is below keeps its place
+            for kind, zh, en in self.text:
+                getattr(st, kind)(L(zh, en))
+                if corner:
+                    st.toast(L(zh, en))
+
+    @staticmethod
+    def other_engagement() -> None:
+        """What was said belongs to one engagement, except what module 14 says about engagements.
+        The count goes on: archiving the open one is itself a click that opens another."""
+        kept = _kept("_once")
+        for g, (n, at, text, more, place) in list(kept.items()):
+            if g != "eng":
+                kept[g] = n, at, [], None, place
 
 
 STATUS_ZH = {"Passed": "通过", "Failed": "未通过", "Warning": "警告",
@@ -99,8 +201,11 @@ def page_intake(ctx: dict) -> None:
                  "what is missing is listed on the dashboard."))
     c = ctx["con"]()
     eid = intake.engagement_id(c)
+    # All tabs have a key. The browser knows those without one by their place on the page: with a
+    # warning more or less above them, the first was open again and the message out of sight.
     tabs = st.tabs([L("项目信息", "Engagement"), L("资料接收", "Files received"),
-                    L("集团架构", "Group structure"), L("科目余额表导入", "Trial balance import")])
+                    L("集团架构", "Group structure"),
+                    L("科目余额表导入", "Trial balance import")], key="cn_tabs")
     with tabs[0]:
         _engagement_form(c, ctx)
     eid = intake.engagement_id(c)
@@ -121,14 +226,16 @@ def page_intake(ctx: dict) -> None:
 
 def _engagement_form(c, ctx) -> None:
     p = intake.get_profile(c) or {}
+    place = st.container()                   # comes and goes, see Once
     if p and not p.get("client_name") and p.get("group_name"):
-        st.info(L("该项目由旧版 CSV 模板创建，请补充客户名称、期间等信息。",
-                  "This engagement came from the old CSV templates - complete the profile."))
+        place.info(L("该项目由旧版 CSV 模板创建，请补充客户名称、期间等信息。",
+                     "This engagement came from the old CSV templates - complete the profile."))
 
     def pick(options, value, default=0):
         return options.index(value) if value in options else default
 
-    with st.form("cn_profile"):
+    once = Once("cn_profile")
+    with st.form(once.key):
         a = st.columns(3)
         client = a[0].text_input(L("客户名称（法人主体）*", "Client (legal entity) *"),
                                  p.get("client_name") or p.get("group_name") or "")
@@ -180,7 +287,7 @@ def _engagement_form(c, ctx) -> None:
         st.caption(L("系统只记录承接、独立性等状态，不代替审计人员的判断，也不生成任何结论。",
                      "The system records these statuses only; it draws no conclusions."))
         ok = st.form_submit_button(L("保存项目信息", "Save engagement"), type="primary")
-    if ok:
+    if once(ok):
         try:
             intake.save_profile(c, {
                 "client_name": client, "group_name": group or client, "project_name": proj,
@@ -192,10 +299,10 @@ def _engagement_form(c, ctx) -> None:
                 "prepared_by": prep, "reviewed_by": rev, "status": status,
                 "acceptance_status": acceptance, "independence_status": indep,
                 "engagement_letter_ref": letter}, ctx["me"])
-            st.success(L("已保存。", "Saved."))
-            st.rerun()
+            once.done("已保存。", "Saved.")
         except ValueError as err:
             st.error(str(err))
+    once.said()
 
     if p:
         _standards_for_period(p)
@@ -225,6 +332,8 @@ def _standards_for_period(p: dict) -> None:
 
 def _demo_box(c, ctx) -> None:
     import demo_cn
+    once = Once("cn_demo")
+    once.said()
     with st.expander(L("演示数据：华辰科技集团（模拟客户资料）",
                        "Demo: 华辰科技集团 (simulated client files)")):
         st.write(L("6 家公司、5 种财务系统导出格式的科目余额表，以及序时账、客户的合并报表底稿、合并调整及"
@@ -254,17 +363,16 @@ def _demo_box(c, ctx) -> None:
                                kwargs={"obj": "华辰科技集团_演示客户资料.zip"})
         empty = not len(intake.list_files(c, intake.engagement_id(c) or -1)) and \
             not c.execute("SELECT COUNT(*) FROM components").fetchone()[0]
-        if col[1].button(L("一键导入演示数据", "Import the demo in one click"),
-                         disabled=not empty, width="stretch",
-                         help=None if empty else L("仅适用于没有任何资料的项目",
-                                                   "Only for an engagement with no data")):
+        if once(col[1].button(L("一键导入演示数据", "Import the demo in one click"), key=once.key,
+                              disabled=not empty, width="stretch",
+                              help=None if empty else L("仅适用于没有任何资料的项目",
+                                                        "Only for an engagement with no data"))):
             with st.spinner(L("正在导入…", "Importing…")):
                 res = demo_cn.import_demo(c, ctx["me"])
-            st.success(L(f"已导入 {res['entities']} 家公司；{res['confirmed']} 个高分映射建议已由"
-                         f"演示批量确认（真实项目中由审计人员逐项确认）。",
-                         f"Imported {res['entities']} companies; {res['confirmed']} "
-                         f"high-score suggestions confirmed in bulk for the demo."))
-            st.rerun()
+                once.done(f"已导入 {res['entities']} 家公司；{res['confirmed']} 个高分映射建议已由"
+                          f"演示批量确认（真实项目中由审计人员逐项确认）。",
+                          f"Imported {res['entities']} companies; {res['confirmed']} "
+                          f"high-score suggestions confirmed in bulk for the demo.")
         with st.popover(L("预设问题及预期结果", "Planted issues and expected results")):
             st.dataframe(pd.DataFrame(demo_cn.EXPECTED, columns=[
                 L("问题", "Issue"), L("文件", "File"), L("预期结果", "Expected")]),
@@ -278,10 +386,12 @@ def _files_tab(c, eid, ctx) -> None:
     m[1].metric(L("法律实体", "Legal entities"), stt["entities"])
     m[2].metric(L("已导入本期科目余额表", "Entities with a TB"), stt["entities_with_tb"])
     m[3].metric(L("缺少的核心资料", "Core documents missing"), len(stt["missing_core"]))
+    place = st.container()                   # comes and goes, see Once
     if stt["missing_core"]:
-        st.warning(L("尚未收到：", "Not yet received: ") + "、".join(stt["missing_core"]))
+        place.warning(L("尚未收到：", "Not yet received: ") + "、".join(stt["missing_core"]))
 
-    with st.form("cn_receive", clear_on_submit=True):
+    once = Once("cn_receive")
+    with st.form(once.key):                  # not clear_on_submit, see Once
         files = st.file_uploader(L("上传客户资料（可多选）", "Upload client files"),
                                  accept_multiple_files=True,
                                  type=["xlsx", "xlsm", "xls", "csv", "txt", "pdf", "docx",
@@ -295,18 +405,21 @@ def _files_tab(c, eid, ctx) -> None:
                                [NONE] + intake.FS_STAGES)
         note = st.text_input(L("备注", "Note"))
         go = st.form_submit_button(L("接收", "Receive"), type="primary")
-    if go and files:
+    if once(go) and not files:
+        st.error(L("请先选择文件。", "Choose a file first."))
+    elif once(go):
         ids = {e["entity_name"]: e["entity_id"] for e in ents}
         for f in files:
             try:
                 fid, dup = intake.store_file(c, eid, f.getvalue(), f.name, doc_type, ctx["me"],
                                              doc_stage=None if stage == NONE else stage,
                                              entity_id=ids.get(ent), note=note or None)
-                st.success(L(f"已接收 {f.name}", f"Received {f.name}")
-                           + (L(f"（与已接收的“{dup}”内容相同）", f" (same content as {dup})")
-                              if dup else ""))
+                once.say(f"已接收 {f.name}" + (f"（与已接收的“{dup}”内容相同）" if dup else ""),
+                         f"Received {f.name}" + (f" (same content as {dup})" if dup else ""))
             except ValueError as err:
-                st.error(f"{f.name}: {err}")
+                once.say(f"{f.name}：{err}", f"{f.name}: {err}", "error")
+        once.done()
+    once.said()
     df = intake.list_files(c, eid)
     if len(df):
         df = df.assign(file_hash=df["file_hash"].str[:12] + "…")
@@ -330,6 +443,7 @@ def _structure_tab(c, eid, ctx) -> None:
     up = st.file_uploader(L("上传集团架构及子公司清单（Excel / CSV）",
                             "Upload the group structure list"),
                           type=["xlsx", "xls", "csv"], key="cn_struct_up")
+    once = Once("cn_struct_go")
     if up is not None:
         try:
             wb = reader.read_workbook(up.getvalue(), up.name)
@@ -340,8 +454,9 @@ def _structure_tab(c, eid, ctx) -> None:
                          f"{info['header_row']}; columns: ")
                        + "、".join(f"{v}→{k}" for k, v in info["columns"].items()))
             st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-            if st.button(L("用此清单更新实体（新增，不删除已有实体）",
-                           "Add these entities (existing ones are kept)"), type="primary"):
+            if once(st.button(L("用此清单更新实体（新增，不删除已有实体）",
+                                "Add these entities (existing ones are kept)"), type="primary",
+                              key=once.key)):
                 have = {e["entity_name"]: e for e in intake.entities(c, eid)}
                 merged = [dict(have[r["entity_name"]], **{k: v for k, v in r.items()
                                                          if v is not None})
@@ -352,13 +467,13 @@ def _structure_tab(c, eid, ctx) -> None:
                                            "集团架构及子公司清单", ctx["me"])
                 try:
                     res = intake.save_entities(c, eid, merged, ctx["me"], source=up.name)
-                    st.success(L(f"新增 {res['new']}，更新 {res['updated']}",
-                                 f"{res['new']} added, {res['updated']} updated"))
-                    st.rerun()
+                    once.done(f"新增 {res['new']}，更新 {res['updated']}",
+                              f"{res['new']} added, {res['updated']} updated")
                 except ValueError as err:
                     st.error(str(err))
         except ValueError as err:
             st.error(str(err))
+    once.said()
 
     ents = intake.entities(c, eid)
     cols = ["entity_id", "entity_name", "short_name", "uscc", "parent_name", "is_parent",
@@ -392,22 +507,23 @@ def _structure_tab(c, eid, ctx) -> None:
             "control_basis": L("控制 / 判断依据", "Control basis"),
             "scope_change": L("本期变动", "Change"), "scope_change_date": L("变动日期", "Date"),
             "scope_change_reason": L("变动原因", "Reason")})
-    if st.button(L("保存实体清单", "Save entities")):
-        rows = edited.to_dict("records")
+    once = Once("cn_ent_save")
+    if once(st.button(L("保存实体清单", "Save entities"), key=once.key)):
+        rows = intake._records(edited)
         for r in rows:
             r["is_parent"] = int(bool(r.get("is_parent")))
         try:
             res = intake.save_entities(c, eid, rows, ctx["me"])
-            st.success(L(f"新增 {res['new']}，更新 {res['updated']}，删除 {res['removed']}",
-                         f"{res['new']} added, {res['updated']} updated, "
-                         f"{res['removed']} removed"))
-            st.rerun()
+            once.done(f"新增 {res['new']}，更新 {res['updated']}，删除 {res['removed']}",
+                      f"{res['new']} added, {res['updated']} updated, {res['removed']} removed")
         except ValueError as err:
             st.error(str(err))
+    once.said()
     from engines import group_structure as gs
     issues = gs.validate_entities(ents)
+    place = st.container()                   # comes and goes, see Once
     if issues:
-        st.dataframe(pd.DataFrame(issues).rename(columns={
+        place.dataframe(pd.DataFrame(issues).rename(columns={
             "entity": L("公司", "Company"), "severity": L("级别", "Severity"),
             "message": L("提示", "Message")}), hide_index=True, width="stretch")
 
@@ -415,32 +531,36 @@ def _structure_tab(c, eid, ctx) -> None:
     st.markdown(L("**审计组成部分**（由集团项目组确定，可以是一个或多个法律实体，或某项业务活动）",
                   "**Audit components** (decided by the group engagement team)"))
     comps = intake.components(c, eid)
+    place = st.container()                   # comes and goes, see Once
     if comps:
         cdf = pd.DataFrame(comps)
         cdf["entities"] = cdf["entities"].apply("、".join)
-        st.dataframe(cdf[["component_name", "basis", "entities", "significance",
-                          "significance_reason", "status", "decided_by", "decided_at"]]
-                     .rename(columns={"component_name": L("组成部分", "Component"),
-                                      "basis": L("划分依据", "Basis"),
-                                      "entities": L("包含的法律实体", "Entities"),
-                                      "significance": L("重要性评价", "Significance"),
-                                      "significance_reason": L("理由", "Reason"),
-                                      "status": L("状态", "Status"),
-                                      "decided_by": L("确定人", "By"),
-                                      "decided_at": L("时间", "At")}),
-                     hide_index=True, width="stretch")
+        place.dataframe(cdf[["component_name", "basis", "entities", "significance",
+                             "significance_reason", "status", "decided_by", "decided_at"]]
+                        .rename(columns={"component_name": L("组成部分", "Component"),
+                                         "basis": L("划分依据", "Basis"),
+                                         "entities": L("包含的法律实体", "Entities"),
+                                         "significance": L("重要性评价", "Significance"),
+                                         "significance_reason": L("理由", "Reason"),
+                                         "status": L("状态", "Status"),
+                                         "decided_by": L("确定人", "By"),
+                                         "decided_at": L("时间", "At")}),
+                        hide_index=True, width="stretch")
     a = st.columns(2)
-    if a[0].button(L("按法律实体生成建议组成部分", "Suggest one component per entity"),
-                   disabled=not ents, width="stretch"):
+    once = Once("cn_suggest")
+    if once(a[0].button(L("按法律实体生成建议组成部分", "Suggest one component per entity"),
+                        disabled=not ents, width="stretch", key=once.key)):
         n = intake.suggest_components(c, eid, ctx["me"])
-        st.success(L(f"新增 {n} 个建议组成部分（状态“建议”，需确认后才用于范围确定）",
-                     f"{n} suggested components added (status 'suggested')"))
-        st.rerun()
-    with st.form("cn_component"):
-        names = {f"{x['component_id']} {x['component_name']}": x for x in comps}
-        sel = st.selectbox(L("修改已有组成部分或新建", "Edit a component or add one"),
-                           [L("（新建）", "(new)")] + list(names))
-        cur = names.get(sel, {})
+        once.done(f"新增 {n} 个建议组成部分（状态“建议”，需确认后才用于范围确定）",
+                  f"{n} suggested components added (status 'suggested')")
+    once.said()
+    by_id = {x["component_id"]: x for x in comps}
+    sel = pick_record(st, L("修改已有组成部分或新建", "Edit a component or add one"),
+                      {0: L("（新建）", "(new)")} | {k: f"{k} {x['component_name']}"
+                                                 for k, x in by_id.items()}, "cn_comp_sel")
+    once = Once("cn_component")
+    with st.form(f"{once.key}_{sel}"):
+        cur = by_id.get(sel, {})
         b = st.columns(3)
         name = b[0].text_input(L("组成部分名称", "Name"), cur.get("component_name") or "")
         basis = b[1].selectbox(L("划分依据", "Basis"), COMPONENT_BASIS,
@@ -460,17 +580,20 @@ def _structure_tab(c, eid, ctx) -> None:
         save = d[0].form_submit_button(L("保存组成部分", "Save component"), type="primary")
         delete = d[1].form_submit_button(L("删除所选组成部分", "Delete selected"),
                                          disabled=not cur)
-    if save:
+    if once(save):
         try:
-            intake.save_component(c, eid, name, members, ctx["me"], basis=basis,
-                                  significance=sig, reason=reason or None, status=status,
-                                  component_id=cur.get("component_id"))
-            st.rerun()
+            cid = intake.save_component(c, eid, name, members, ctx["me"], basis=basis,
+                                        significance=sig, reason=reason or None, status=status,
+                                        component_id=cur.get("component_id"))
+            once.done(f"已保存组成部分“{name}”。", f"Component {name} saved.",
+                      choose=("cn_comp_sel", cid))
         except ValueError as err:
             st.error(str(err))
-    if delete and cur:
+    if once(delete) and cur:
         intake.delete_component(c, eid, int(cur["component_id"]), ctx["me"])
-        st.rerun()
+        once.done(f"已删除组成部分“{cur['component_name']}”。",
+                  f"Component {cur['component_name']} deleted.")
+    once.said()
     st.caption(L("系统不自动判断重要组成部分。第1401号（2022 年修订）以“重要组成部分”为核心概念；"
                  "2024 年征求意见稿的“组成部分实际执行的重要性”等概念尚未生效，未被采用。",
                  "Significance is not decided by the system. The 2024 exposure draft "
@@ -484,22 +607,22 @@ def _tb_import_tab(c, eid, ctx) -> None:
     up = st.file_uploader(L("上传科目余额表（xlsx / xls / csv），或从已接收文件中选择",
                             "Upload a trial balance, or pick a received file"),
                           type=["xlsx", "xlsm", "xls", "csv", "txt"], key="cn_tb_up")
-    if up is not None and st.button(L("接收该文件", "Receive this file")):
+    once = Once("cn_tb_receive")
+    if up is not None and once(st.button(L("接收该文件", "Receive this file"), key=once.key)):
         fid, dup = intake.store_file(c, eid, up.getvalue(), up.name, "科目余额表", ctx["me"])
-        st.session_state["cn_tb_file"] = fid
+        once.say(f"已接收 {up.name}，请在下方核对后确认导入。",
+                 f"Received {up.name}. Check it below, then confirm the import.")
         if dup:
-            st.warning(L(f"该文件与已接收的“{dup}”内容相同（将在校验 TB-08 中提示）",
-                         f"Same content as {dup} (flagged by TB-08)"))
-        st.rerun()
+            once.say(f"该文件与已接收的“{dup}”内容相同（将在校验 TB-08 中提示）",
+                     f"Same content as {dup} (flagged by TB-08)", "warning")
+        once.done(choose=("cn_tb_file", fid))
+    once.said()
     if not len(tb_files):
         st.info(L("尚未接收科目余额表。", "No trial balance received yet."))
         return
     opts = {int(r.file_id): f"{r.original_name}（#{r.file_id}，{r.status}）"
             for r in tb_files.itertuples()}
-    keys = list(opts)
-    default = st.session_state.get("cn_tb_file")
-    fid = st.selectbox(L("要导入的文件", "File to import"), keys, format_func=opts.get,
-                       index=keys.index(default) if default in keys else 0)
+    fid = pick_record(st, L("要导入的文件", "File to import"), opts, "cn_tb_file")
     content = intake.file_content(c, fid)
     name = files.set_index("file_id").loc[fid, "original_name"]
     try:
@@ -637,8 +760,9 @@ def _tb_import_tab(c, eid, ctx) -> None:
         with st.expander(L(f"解析提示（{len(issues)}）", f"Parsing notes ({len(issues)})"),
                          expanded=True):
             st.dataframe(pd.DataFrame(issues), hide_index=True, width="stretch")
-    if st.button(L("确认导入（形成新的数据版本）", "Confirm import (new data version)"),
-                 type="primary", disabled=not lines):
+    once = Once("cn_tb_import")
+    if once(st.button(L("确认导入（形成新的数据版本）", "Confirm import (new data version)"),
+                      type="primary", disabled=not lines, key=once.key)):
         try:
             if new_name is not None:
                 ent_id = intake.add_entity(c, eid, new_name, ctx["me"],
@@ -652,15 +776,16 @@ def _tb_import_tab(c, eid, ctx) -> None:
                 entity_in_file=meta.get("entity_name"), complete=complete,
                 convention=conv if single else None, segments=seg or None, mapping=mapping)
             d = intake.dataset(c, ds)
-            summ = tb_checks.summary(intake.run_validation(c, eid, ds))
-            st.success(L(f"已导入为 v{d['version_no']}；校验：", f"Imported as "
-                         f"v{d['version_no']}; checks: ")
-                       + "，".join(f"{L(STATUS_ZH[k], k)} {v}" for k, v in
-                                  summ["counts"].items() if v)
-                       + L("。请到“2 数据校验及科目映射”处理。",
-                           ". Continue on page 2."))
+            got = [(k, v) for k, v in tb_checks.summary(
+                intake.run_validation(c, eid, ds))["counts"].items() if v]
+            once.done(f"已导入为 v{d['version_no']}；校验："
+                      + "，".join(f"{STATUS_ZH[k]} {v}" for k, v in got)
+                      + "。请到“2 数据校验及科目映射”处理。",
+                      f"Imported as v{d['version_no']}; checks: "
+                      + ", ".join(f"{k} {v}" for k, v in got) + ". Continue on page 2.")
         except (ValueError, StopIteration) as err:
             st.error(str(err) or L("请选择法律实体", "Choose an entity"))
+    once.said()
 
 
 # ============================================================ page 2
@@ -674,7 +799,7 @@ def page_validation(ctx: dict) -> None:
         c.close()
         return
     tabs = st.tabs([L("数据校验", "Checks"), L("科目映射", "Account mapping"),
-                    L("报表项目", "Statement lines"), L("数据版本", "Versions")])
+                    L("报表项目", "Statement lines"), L("数据版本", "Versions")], key="dv_tabs")
     with tabs[0]:
         _checks_tab(c, eid, ctx)
     with tabs[1]:
@@ -751,13 +876,12 @@ def _checks_tab(c, eid, ctx) -> None:
                                 for k in (L("预期", "Expected"), L("实际", "Actual"),
                                           L("差异", "Difference"))})
     if len(det):
-        with st.form("cn_followup"):
-            items = distinct({r.item_key: f"{r.key} · {r.check_id} {r.account_code or ''} "
-                                          f"{r.field or ''}".strip()
-                              for r in det.itertuples()})
-            k = st.selectbox(L("记录跟进", "Record follow-up"), list(items),
-                             format_func=items.get)
-            row = det[det["item_key"] == k].iloc[0]
+        items = {r.item_key: f"{r.key} · {r.check_id} {r.account_code or ''} "
+                             f"{r.field or ''}".strip() for r in det.itertuples()}
+        k = pick_record(st, L("记录跟进", "Record follow-up"), items, "cn_fu_key")
+        row = det[det["item_key"] == k].iloc[0]
+        once = Once("cn_followup")
+        with st.form(f"{once.key}_{k}"):
             mg = st.text_area(L("管理层解释", "Management explanation"),
                               row["mgmt_explanation"] or "")
             au = st.text_area(L("审计人员处理", "Auditor response"),
@@ -766,14 +890,19 @@ def _checks_tab(c, eid, ctx) -> None:
             stt = st.selectbox(L("跟进状态", "Status"), fs,
                                index=fs.index(row["follow_up_status"])
                                if row["follow_up_status"] in fs else 0)
-            if st.form_submit_button(L("保存", "Save")):
+            if once(st.form_submit_button(L("保存", "Save"))):
                 intake.save_followup(c, eid, k, mg or None, au or None, stt, ctx["me"])
-                st.rerun()
-    if st.button(L("重新运行科目余额表校验", "Re-run trial balance checks")):
+                once.done("已保存跟进记录。", "Follow-up saved.")
+        once.said()
+    once = Once("cn_rerun")
+    if once(st.button(L("重新运行科目余额表校验", "Re-run trial balance checks"), key=once.key)):
         ds = intake.datasets(c, eid)
-        for d in ds[ds["is_current"] == 1]["dataset_id"]:
+        cur = ds[ds["is_current"] == 1]["dataset_id"]
+        for d in cur:
             intake.run_validation(c, eid, int(d))
-        st.rerun()
+        once.done(f"已重新校验 {len(cur)} 份现行科目余额表。",
+                  f"{len(cur)} current trial balances checked again.")
+    once.said()
     st.divider()
     import pages_p1                     # late import: pages_p1 imports this module
     pages_p1.cross_checks_section(c, eid, ctx)
@@ -824,30 +953,33 @@ def _mapping_tab(c, eid, ctx) -> None:
     pick = a[0].multiselect(L("确认所选建议", "Confirm selected suggestions"),
                             list(sugg["client_code"]),
                             format_func=lambda k: f"{k} {sugg.set_index('client_code').loc[k, 'client_name']}")
-    if a[1].button(L("确认", "Confirm"), disabled=not pick, width="stretch"):
+    once = Once("cn_map_ok")
+    if once(a[1].button(L("确认", "Confirm"), disabled=not pick, width="stretch", key=once.key)):
         n = intake.confirm_suggestions(c, eid, e_id, pick, ctx["me"])
-        st.success(L(f"已确认 {n} 项", f"{n} confirmed"))
-        st.rerun()
+        once.done(f"已确认 {n} 项", f"{n} confirmed")
     hi = sugg[sugg["score"] >= 95]
-    if len(hi) and st.button(L(f"确认全部分数 ≥95 的建议（{len(hi)} 项，逐项记录）",
-                               f"Confirm all suggestions scoring ≥95 ({len(hi)})")):
-        intake.confirm_suggestions(c, eid, e_id, list(hi["client_code"]), ctx["me"])
-        st.rerun()
+    place = st.container()                   # comes and goes, see Once
+    if len(hi) and once(place.button(L(f"确认全部分数 ≥95 的建议（{len(hi)} 项，逐项记录）",
+                                       f"Confirm all suggestions scoring ≥95 ({len(hi)})"),
+                                     key=once.key + "_all")):
+        n = intake.confirm_suggestions(c, eid, e_id, list(hi["client_code"]), ctx["me"])
+        once.done(f"已确认 {n} 项", f"{n} confirmed")
+    once.said()
 
     st.markdown(L("**修改映射**", "**Change a mapping**"))
     ds = intake.current_dataset_id(c, eid, e_id)
     all_codes = sorted({x["account_code"] for x in intake.lines(c, ds)
                         if not x.get("auxiliary")}) if ds else []
     ids, opts = _ref_options()
-    with st.form("cn_set_map"):
-        b = st.columns(2)
-        code = b[0].selectbox(L("客户科目（含下级科目）", "Client account (incl. sub-accounts)"),
-                              all_codes)
+    code = pick_record(st, L("客户科目（含下级科目）", "Client account (incl. sub-accounts)"),
+                       {x: x for x in all_codes}, "cn_map_code")
+    once = Once("cn_set_map")
+    with st.form(f"{once.key}_{e_id}_{code}"):
         cur = df.set_index("client_code").to_dict("index").get(code, {})
-        std = b[1].selectbox(L("参考科目 → 报表项目", "Reference account → line"),
-                             [NONE] + ids, format_func=lambda k: k if k == NONE else opts[k],
-                             index=(ids.index(cur["std_id"]) + 1)
-                             if cur.get("std_id") in ids else 0)
+        std = st.selectbox(L("参考科目 → 报表项目", "Reference account → line"),
+                           [NONE] + ids, format_func=lambda k: k if k == NONE else opts[k],
+                           index=(ids.index(cur["std_id"]) + 1)
+                           if cur.get("std_id") in ids else 0)
         _, _, fs = intake.reference()
         lines_ = [NONE] + [r["line"] for r in fs]
         d = st.columns(2)
@@ -858,14 +990,15 @@ def _mapping_tab(c, eid, ctx) -> None:
         reason = st.text_input(L("修改原因（修改系统建议时必填）",
                                  "Reason (required when changing the suggestion)"))
         go = st.form_submit_button(L("保存映射", "Save mapping"), type="primary")
-    if go:
+    if once(go):
         try:
             intake.set_mapping(c, eid, e_id, code, None if std == NONE else std, ctx["me"],
                                status=stt, reason=reason or None,
                                fs_line=None if fs_over == NONE else fs_over)
-            st.rerun()
+            once.done(f"已保存科目 {code} 的映射。", f"Mapping of {code} saved.")
         except ValueError as err:
             st.error(str(err))
+    once.said()
     if code:
         name = next((x.get("account_name") for x in intake.lines(c, ds)
                      if x["account_code"] == code), "")
@@ -986,7 +1119,7 @@ def page_group(ctx: dict) -> None:
     tabs = st.tabs([L("抵销前汇总", "Pre-elimination sum"),
                     L("外币报表折算", "Translation"),
                     L("合并底稿及抵销", "Consolidation"),
-                    L("范围确定数据", "Scoping data")])
+                    L("范围确定数据", "Scoping data")], key="gf_tabs")
     with tabs[0]:
         by = st.radio(L("汇总口径", "Aggregate by"), ["entity", "component", "segment"],
                       horizontal=True, format_func=lambda k: {
@@ -1052,15 +1185,20 @@ def page_group(ctx: dict) -> None:
         if legacy:
             rep = st.checkbox(L(f"替换通过 CSV 模板导入的 {legacy} 个组成部分数据",
                                 f"Replace {legacy} components imported from CSV templates"))
-        if st.button(L("生成 / 更新范围确定数据", "Prepare scoping data"), type="primary"):
+        once = Once("cn_prepare")
+        if once(st.button(L("生成 / 更新范围确定数据", "Prepare scoping data"), type="primary",
+                          key=once.key)):
             try:
                 r = intake.prepare_scoping(c, eid, ctx["me"], replace_legacy=rep)
-                st.success(L(f"已写入 {r['components']} 个组成部分、{r['accounts']} 个报表项目行。",
-                             f"{r['components']} components, {r['accounts']} rows written."))
+                once.say(f"已写入 {r['components']} 个组成部分、{r['accounts']} 个报表项目行。",
+                         f"{r['components']} components, {r['accounts']} rows written.")
                 if r["skipped"]:
-                    st.warning(L("未包含：", "Not included: ") + "、".join(r["skipped"]))
+                    once.say("未包含：" + "、".join(r["skipped"]),
+                             "Not included: " + ", ".join(r["skipped"]), "warning")
+                once.done()
             except ValueError as err:
                 st.error(str(err))
+        once.said()
     c.close()
 
 

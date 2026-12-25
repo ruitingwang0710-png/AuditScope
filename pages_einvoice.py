@@ -19,7 +19,7 @@ import intake
 import planning
 from engines import einvoice_match as M
 from engines import tb_checks
-from pages_cn import L, distinct, status_label
+from pages_cn import L, Once, distinct, status_label
 from pages_p1 import _ent_names, _followup_form, _money
 
 
@@ -39,6 +39,7 @@ def einvoice_tab(c, eid: int, ctx: dict) -> None:
     with st.expander(L("导入数电票（XML 或 ZIP）", "Import e-invoices (XML or ZIP)"),
                      expanded=not have):
         _import(c, eid, ctx)
+    Once("ev_import").said(corner=True)          # not in the box: it shuts after the first import
     if not have:
         st.info(L("尚未导入数电票。", "No e-invoices imported yet."))
         return
@@ -117,8 +118,9 @@ def _import(c, eid: int, ctx: dict) -> None:
                 "reason": L("原因", "Reason")}), hide_index=True, width="stretch")
     if not invs:
         return
-    if st.button(L("确认导入并核对收入（X-11）", "Import and check revenue (X-11)"),
-                 type="primary", key="ev_go"):
+    once = Once("ev_import")
+    if once(st.button(L("确认导入并核对收入（X-11）", "Import and check revenue (X-11)"),
+                      type="primary", key=once.key)):
         added = dup = other = 0
         for name, content, fid, b in bundles:
             try:
@@ -127,15 +129,15 @@ def _import(c, eid: int, ctx: dict) -> None:
                                                ctx["me"], entity_id=ent)
                 r = einvoice.import_invoices(c, eid, ent, fid, b, ctx["me"])
             except ValueError as err:
-                st.error(f"{name}：{err}")
+                once.say(f"{name}：{err}", f"{name}: {err}", "error")
                 continue
             added += r["added"]
             dup += len(r["duplicates"])
             other += len(r["skipped"]) - len(b["skipped"])
-        st.success(L(f"已导入 {added} 张；已导入过的 {dup} 张未重复导入；非本公司的 {other} 张未导入。"
-                     f"已重新运行 X-11。",
-                     f"Imported {added}; {dup} already imported; {other} not this company's. "
-                     f"X-11 re-run."))
+        once.done(f"已导入 {added} 张；已导入过的 {dup} 张未重复导入；非本公司的 {other} 张未导入。"
+                  f"已重新运行 X-11。",
+                  f"Imported {added}; {dup} already imported; {other} not this company's. "
+                  f"X-11 re-run.")
 
 
 def _LIST_COLS() -> dict:
@@ -230,9 +232,11 @@ def _reconcile(c, eid: int, ctx: dict, ent: int) -> None:
     cc[0].caption(L(f"X-11 上次保存：{last or '尚未运行'}", f"X-11 last saved: {last or 'never'}")
                   + (L("；之后序时账有变化，请重新运行。", "; the journal changed since - re-run.")
                      if changed else ""))
-    if cc[1].button(L("重新运行 X-11", "Re-run X-11"), width="stretch", key="ev_rerun"):
+    once = Once("ev_rerun")
+    if once(cc[1].button(L("重新运行 X-11", "Re-run X-11"), width="stretch", key=once.key)):
         einvoice.run_check(c, eid, ctx["me"])
-        st.rerun()
+        once.done("已重新运行 X-11。", "X-11 re-run.")
+    once.said()
     det = planning.cross_results(c, eid)
     det = det[(det["check_id"] == M.CHECK_ID) & (det["entity_id"] == ent)
               & (det["status"] != tb_checks.PASSED)] if len(det) else det

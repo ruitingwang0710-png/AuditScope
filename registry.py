@@ -281,11 +281,15 @@ class Registry:
                                    PBKDF2_ITERATIONS).hex()
 
     @staticmethod
-    def _check_new(username: str, password: str, role: str) -> None:
-        if not re.fullmatch(r"[a-z0-9._-]{3,32}", username or ""):
-            raise ValueError("Username: 3-32 characters, lowercase letters, digits, . _ -")
+    def check_password(password: str) -> None:
         if len(password or "") < MIN_PASSWORD_LENGTH:
             raise ValueError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
+
+    @classmethod
+    def _check_new(cls, username: str, password: str, role: str) -> None:
+        if not re.fullmatch(r"[a-z0-9._-]{3,32}", username or ""):
+            raise ValueError("Username: 3-32 characters, lowercase letters, digits, . _ -")
+        cls.check_password(password)
         if role not in ROLES:
             raise ValueError(f"Role must be one of {ROLES}")
 
@@ -348,8 +352,7 @@ class Registry:
         self.log(by, "user activated" if active else "user deactivated", username)
 
     def reset_password(self, username: str, password: str, by: str) -> None:
-        if len(password or "") < MIN_PASSWORD_LENGTH:
-            raise ValueError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
+        self.check_password(password)
         salt = secrets.token_bytes(16)
         with self._con(write=True) as c:
             c.execute("UPDATE users SET password_hash=?, salt=? WHERE username=?",

@@ -432,6 +432,14 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | V5.6.1：切换审计项目后，表单中不再留有上一个项目的内容 | `app._open_module` | `test_another_engagement_has_its_own_values_in_the_form`、`test_compared_versions_follow_the_active_one` |
 | V5.6.1：同名项目、同名文件和文字相同的提示带编号，选哪一条就是哪一条 | `pages_cn.distinct` | `test_two_engagements_with_the_same_name_can_both_be_opened`、`test_a_corrected_file_under_the_old_name_is_the_one_read`、`test_equal_lines_of_a_voucher_are_two_flags` |
 | V5.6.1：10.2 的首位数字检验显示图表，不再报错 | `pages_p1._benford_chart` | `test_the_first_digit_test_opens` |
+| V5.6.2：保存类按钮连按两次只做一次，不多出一条，也不改动列表中的下一条 | `pages_cn.Once`、`.streamlit/config.toml` | `test_v562_once.py`：各模块连按测试、`test_each_button_that_writes_goes_through_once`、`test_a_second_click_waits_for_the_first` |
+| V5.6.2：每次保存都有提示，留在所按的按钮旁；按钮随输入框一起收起时，右上角同时显示 | `pages_cn.Once.said` | `test_a_message_is_kept_and_shown`、`test_no_message_is_in_a_box_that_folds`、`test_a_box_that_shuts_itself_says_it_in_the_corner` |
+| V5.6.2：保存后停留在原标签页、原位置和原来的选择 | 带 key 的标签页、固定位置的容器、`pages_cn.keep_choice` | `test_tabs_are_known_by_a_key`、`test_a_message_moves_nothing`、`test_a_jump_stays_where_it_went`、`test_a_language_clicked_twice_is_the_one_chosen` |
+| V5.6.2：连续为几条记录写说明，每条都保存；没有填写的文字显示为空，不再出现“nan” | `Once.key`、`db.read_sql` | `test_a_note_stays_with_its_record`、`test_a_missing_text_is_none`、`test_what_was_never_written_is_an_empty_field` |
+| V5.6.2：为一个用户重置的密码不会带给下一个用户 | `app.py`（模块 14） | `test_a_password_is_for_one_user` |
+| V5.6.2：归档当前打开的项目有提示；在团队文件夹中先写回最后的修改并签入 | `app.py`、`pages_cn.Once.other_engagement` | `test_the_open_project_is_archived_once`、`test_an_archived_project_is_checked_in` |
+| V5.6.2：采纳或驳回一条结论后弹出框关闭，不会停在下一条结论上；没有通过的原因同时显示在右上角 | `pages_agents._card`、`_refused` | `test_a_decision_is_for_one_finding` |
+| V5.6.2：没有选择文件就点“接收”会提示 | `pages_cn._files_tab`、`pages_p2._import` | `test_receiving_nothing_says_so` |
 
 ### 未完成
 

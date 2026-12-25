@@ -2,6 +2,11 @@
 # this computer only: other devices on the network cannot open the app
 address = "127.0.0.1"
 
+[runner]
+# one click at a time in a window: by default a second click gets a run of its own beside the
+# first, and both write (two engagements from one double click). See Once in pages_cn.py.
+fastReruns = false
+
 [client]
 toolbarMode = "viewer"
 

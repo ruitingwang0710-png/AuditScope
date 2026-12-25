@@ -192,7 +192,7 @@ def confirm(c, eid: int, kind: str, file_id: int, sheets: list[dict], by: str,
 
 
 def datasets(c, eid: int) -> pd.DataFrame:
-    return pd.read_sql("SELECT d.cds_id, d.kind, d.version_no, d.is_current, d.row_count, "
+    return db.read_sql("SELECT d.cds_id, d.kind, d.version_no, d.is_current, d.row_count, "
                        "d.unit, d.sheets, d.imported_by, d.imported_at, f.original_name "
                        "FROM consol_datasets d LEFT JOIN source_files f ON f.file_id=d.file_id "
                        "WHERE d.engagement_id=? ORDER BY d.kind, d.version_no DESC", c,
@@ -206,7 +206,7 @@ def current(c, eid: int, kind: str) -> int | None:
 
 
 def wp_rows(c, cds_id: int) -> list[dict]:
-    out = _records(pd.read_sql("SELECT * FROM consol_wp_lines WHERE cds_id=? ORDER BY row_id",
+    out = _records(db.read_sql("SELECT * FROM consol_wp_lines WHERE cds_id=? ORDER BY row_id",
                                c, params=(cds_id,)))
     for r in out:
         r["entities"] = json.loads(r.pop("entity_amounts") or "{}")
@@ -217,12 +217,12 @@ def wp_rows(c, cds_id: int) -> list[dict]:
 
 
 def entries(c, cds_id: int) -> list[dict]:
-    return _records(pd.read_sql("SELECT * FROM consol_entries WHERE cds_id=? ORDER BY row_id",
+    return _records(db.read_sql("SELECT * FROM consol_entries WHERE cds_id=? ORDER BY row_id",
                                 c, params=(cds_id,)))
 
 
 def ic_details(c, cds_id: int) -> list[dict]:
-    return _records(pd.read_sql("SELECT * FROM ic_details WHERE cds_id=? ORDER BY row_id", c,
+    return _records(db.read_sql("SELECT * FROM ic_details WHERE cds_id=? ORDER BY row_id", c,
                                 params=(cds_id,)))
 
 

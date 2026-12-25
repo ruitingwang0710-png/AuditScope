@@ -292,6 +292,8 @@ Agents over the results of modules 1-12, on a model that runs on this computer.
 | 3 | The reviewer asks for no record for the reason of an advice, nor for a guess that leaves the cause open | 16 | done |
 | 4 | V5.6.1: what is on screen is what is saved: after a switch of language or engagement, after saving, and with two records of the same name | all | done |
 | 5 | V5.6.1: the first-digit test shows its chart | 10.2 | done |
+| 6 | V5.6.2: a click does its work once and says so: a second click adds no copy and leaves the next record alone; the confirmation stays in sight, and so does the place on the page | all | done |
+| 7 | V5.6.2: each of several notes in a row is saved; what nobody wrote is an empty field, not "nan" | all | done |
 
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at

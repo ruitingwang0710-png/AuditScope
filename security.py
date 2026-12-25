@@ -28,6 +28,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+import db
 import protect
 import security_cases as SC
 from engines import behaviour as B
@@ -144,7 +145,7 @@ def inventory(c, registry_path: str | None = None) -> pd.DataFrame:
             rows += scan_db(rc, "registry", ["users"])
         finally:
             rc.close()
-    df = pd.DataFrame(rows)
+    df = db.empty_as_none(pd.DataFrame(rows))
     if df.empty:
         return df
     lv = {k: i for i, k in enumerate(policy()["levels"])}
@@ -193,7 +194,7 @@ def apply_decisions(df: pd.DataFrame, dec: dict[str, dict]) -> pd.DataFrame:
     keep = (df["status"] == "Warning") & (df["level"] != "L4") & (df["decision"] == "keep") \
         & (df["database"] == "engagement")
     df.loc[keep, "status"] = "Passed"
-    return df
+    return db.empty_as_none(df)
 
 
 def inventory_summary(df: pd.DataFrame) -> dict:
@@ -581,7 +582,7 @@ def detail_frame(c, eid: int, dataset: str, entity_id: int | None = None,
     if end:
         q += f" AND {date}<=?"
         args.append(end)
-    df = pd.read_sql(q + order, c, params=args)
+    df = db.read_sql(q + order, c, params=args)
     for colname in ("本方账号", "对方账号"):
         if colname in df:
             df[colname] = df[colname].map(lambda v: T.masked(v) if v else v)

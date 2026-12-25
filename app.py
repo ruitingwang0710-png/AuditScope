@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import html
 import os
+import time
 
 import altair as alt
 import pandas as pd
@@ -38,7 +39,7 @@ import pipeline
 import pages_security
 import protect
 import security
-from pages_cn import L, distinct, pick_record
+from pages_cn import L, Once, choose, distinct, keep_choice, pick_record
 from engines import (compute_materiality, add_hashes, ASSERTIONS,
                      required_assertions, reuse_summary, transaction_risk_scores,
                      alert_summary, DEFAULT_RULES, REVIEW_STATUSES, merge_reviews,
@@ -60,12 +61,14 @@ TPL = os.path.join(HERE, "data", "templates")
 
 st.set_page_config(page_title="AuditScope", page_icon=":material/fact_check:",
                    layout="wide")
-APP_VERSION = "5.6.1"
+APP_VERSION = "5.6.2"
+st.session_state["_run_at"] = time.monotonic()         # when this click came: pages_cn.Once
 
 # ============================================================ Language + display labels
 LANGS = {"zh": "中文", "en": "English"}
-if st.session_state.get("lang") not in LANGS:          # Chinese unless English is picked
-    st.session_state["lang"] = "zh"
+if st.session_state.get("lang") not in LANGS:          # Chinese at first; the same one clicked
+    st.session_state["lang"] = st.session_state.get("_lang", "zh")       # again changes nothing
+st.session_state["_lang"] = st.session_state["lang"]
 
 # Stored values (statuses, scope decisions, sample types, roles ...) stay in English in
 # the databases; ZH is the label shown on screen when Chinese is selected.
@@ -294,12 +297,20 @@ def _auth_shell() -> None:
 def _relabel() -> None:
     """The language has changed. The browser remembers a choice by its text on screen, so each
     one is handed over again in the new language. Otherwise the next click sends a text that no
-    longer exists, and the choice falls back to the first option (the menu: to module 0)."""
-    for k in list(st.session_state):
-        v = st.session_state[k]
-        items = v if isinstance(v, list) else [v]
-        if items and all(type(x) in (str, int) for x in items):    # no button, file or table
-            st.session_state[k] = v
+    longer exists, and the choice falls back to the first option (the menu: to module 0). The
+    second of two quick clicks still sends the old texts: it gets the choices of the first."""
+    held = st.session_state.setdefault("_labels", {})
+    if time.monotonic() - held.get("at", float("-inf")) >= pages_cn.DOUBLE_CLICK:
+        of = {}
+        for k in list(st.session_state):
+            v = st.session_state[k]
+            items = v if isinstance(v, list) else [v]
+            if items and all(type(x) in (str, int) for x in items) \
+                    and not k.startswith(("_", "lang")):            # no button, file or table
+                of[k] = v
+        held.update(at=time.monotonic(), of=of)
+    for k, v in held["of"].items():
+        st.session_state[k] = v
 
 
 def _sync_lang() -> None:
@@ -503,34 +514,41 @@ st.sidebar.caption(L("集团审计辅助系统（中国注册会计师审计准�
 def _check_in(key: int, release: bool = True, quiet: bool = False) -> None:
     """Team folder: save a checked-out engagement back (and release it)."""
     path = teamfolder.cache_paths(WS.cache, key)[0]
+    # Fetched before the work, see Once: a project checked in but missing in this set would be
+    # checked out again at once, and nobody else could edit it.
+    view, once = st.session_state.setdefault("team_view", set()), Once("team", time.monotonic())
+    if not quiet:
+        st.session_state["team_rerun"] = True    # the message is not in the fragment
+        if not once(True):
+            return                               # the second of two clicks
     if agents.active(path):                      # V5.0: agents still write to this copy
         if not quiet:
-            st.session_state["flash_team"] = (
-                "error", L("智能体正在运行，请等待完成，或在“16 智能体协作”中停止后再保存。",
-                           "Agents are running: wait for them, or stop them on "
-                           "'16 Agent Team', then save."))
-            st.session_state["team_rerun"] = True      # the message is on the main page
+            once.say("智能体正在运行，请等待完成，或在“16 智能体协作”中停止后再保存。",
+                     "Agents are running: wait for them, or stop them on '16 Agent Team', "
+                     "then save.", "error")
+            once.noted()
             return
         agents.stop(path)
     try:
         r = teamfolder.save(WS.home, WS.cache, key, REG.engagement_path(key),
                             USER["username"], release=release)
     except teamfolder.ConflictError as e:
-        st.session_state["flash_team"] = ("error", str(e))
+        once.say(str(e), str(e), "error")
+        once.noted()
         st.session_state["team_rerun"] = True
         return
     except ValueError:
         return                                   # not checked out here
     if release:
-        st.session_state.setdefault("team_view", set()).add(key)
-    st.session_state["team_rerun"] = True
-    if not quiet:
-        what = (L("已保存到团队文件夹", "Saved to the team folder") if r["saved"]
-                else L("没有需要保存的更改", "No changes to save"))
-        st.session_state["flash_team"] = (
-            "success", what + (L("；已签入，其他成员现在可以编辑。",
-                                 "; checked in - others can edit it now.") if release
-                               else L("；仍由你签出。", "; still checked out to you.")))
+        view.add(key)
+    if quiet:
+        st.session_state["team_rerun"] = True
+    else:
+        once.noted(("已保存到团队文件夹" if r["saved"] else "没有需要保存的更改")
+                   + ("；已签入，其他成员现在可以编辑。" if release else "；仍由你签出。"),
+                   ("Saved to the team folder" if r["saved"] else "No changes to save")
+                   + ("; checked in - others can edit it now." if release
+                      else "; still checked out to you."))
 
 
 def _check_out(key: int, take_over: bool = False) -> None:
@@ -557,18 +575,17 @@ ENGS = REG.list_engagements()
 if not ENGS:
     REG.create_engagement("New engagement", USER["username"])
     ENGS = REG.list_engagements()
-_keys = [e["eng_key"] for e in ENGS]
 _names = distinct({e["eng_key"]: e["name"] for e in ENGS})
-if st.session_state.get("eng_key") not in _keys:
-    st.session_state["eng_key"] = _keys[0]
 ENG_KEY = pick_record(st.sidebar, L("审计项目", "Engagement"), _names, "eng_key")
 if st.session_state.get("_last_eng") != ENG_KEY:
-    for k in ("rescope", "flash", "flash_link", "flash_scope", "flash_mat", "cs_flash",
-              "ag_flash", "cn_bench", "cn_tb_file"):
+    for k in ("rescope", "cn_bench", "cn_tb_file"):
         st.session_state.pop(k, None)          # results belong to one engagement
+    Once.other_engagement()
+    st.session_state["_choose"] = {k: v for k, v in st.session_state.get("_choose", {}).items()
+                                   if k == "eng_key"}
     prev = st.session_state.get("_last_eng")
-    if WS.team and prev is not None and prev in _keys:
-        _check_in(prev, quiet=True)            # leaving it: save and release
+    if WS.team and prev is not None:
+        _check_in(prev, quiet=True)            # leaving it (or archived): save and release
     if prev is not None:
         st.session_state["_turn"] = "new"      # and so do its fields: see _open_module
     st.session_state["_last_eng"] = ENG_KEY
@@ -654,6 +671,7 @@ def _team_status() -> None:
 if WS.team:
     with st.sidebar:
         _team_status()
+        Once("team").said()
 
 PAGE_NAMES = {   # id: (中文, English)
     "0": ("项目概览", "Dashboard"), "1": ("客户资料接收", "Client Data Intake"),
@@ -675,10 +693,9 @@ def page_label(pid: str) -> str:
     return f"{pid} {L(*PAGE_NAMES[pid])}"
 
 
-if st.session_state.get("nav") not in PAGES:          # first run: honour ?page=ID
-    st.session_state["nav"] = str(st.query_params.get("page", "0"))
-    if st.session_state["nav"] not in PAGES:
-        st.session_state["nav"] = "0"
+if st.session_state.get("nav") is None:               # first run: honour ?page=ID
+    st.session_state["nav"] = st.query_params.get("page")
+keep_choice({p: page_label(p) for p in PAGES}, "nav")
 page = st.sidebar.radio(L("功能模块", "Modules"), PAGES, key="nav", format_func=page_label)
 _views = st.session_state.setdefault("_views", set())
 if (ENG_KEY, page) not in _views:                     # V4.5: once per module and session
@@ -700,7 +717,7 @@ def _open_module() -> None:
 
 def go_to(pid: str) -> None:
     """Button callback: switch the sidebar navigation to another module."""
-    st.session_state["nav"] = pid
+    choose("nav", pid)
 
 
 def _detail_export(c, eid: int) -> None:
@@ -743,9 +760,6 @@ st.sidebar.caption(L("教学原型 · 模拟数据 · 不含客户保密信息�
                      "Educational prototype - simulated data - no client-confidential "
                      "information or proprietary firm methodology"))
 
-if page and st.session_state.get("flash_team"):
-    kind, msg = st.session_state.pop("flash_team")
-    (st.success if kind == "success" else st.error)(msg)
 if WS.team and TEAM["mode"] == "readonly":
     lk = TEAM["lock"]
     st.info(L("📖 团队文件夹的只读副本 - ", "📖 Read-only copy of the team folder - ")
@@ -772,7 +786,7 @@ def _portfolio(entries: tuple) -> list[dict]:
 
 
 def _open_engagement(key: int) -> None:
-    st.session_state["eng_key"] = key
+    choose("eng_key", key)
 
 
 if page is None:
@@ -781,7 +795,7 @@ if page is None:
 elif page == "0":
     st.title(page_label("0"))
     tab_eng, tab_all = st.tabs([L("本项目", "This engagement"),
-                                L("全部项目", "All engagements")])
+                                L("全部项目", "All engagements")], key="home_tabs")
 
     with tab_eng:
         c = con()
@@ -1157,6 +1171,7 @@ elif page == "0":
                 pick = oc[0].selectbox(L("审计项目", "Engagement"), [r["eng_key"] for r in active],
                                        format_func=_names.get, key="portfolio_pick")
                 oc[1].button(L("在项目概览中打开", "Open on the dashboard"),
+                             key=f"open_from_{ENG_KEY}",     # the next page has one that goes back
                              on_click=_open_engagement, args=(pick,),
                              disabled=pick == ENG_KEY, width="stretch")
 
@@ -1372,58 +1387,63 @@ elif page == "5":
                              hide_index=True, width="stretch",
                              column_config=col_labels(show))
 
-    flash = st.session_state.pop("flash_mat", None)
-    if flash:
-        st.success(flash["msg"])
-        if flash["changes"]:
+    once, once_act = Once("mat"), Once("mat_act")
+
+    def outcome(of: Once) -> None:
+        """Below the button pressed: the message, what changed and what has to follow."""
+        of.said()
+        place = st.container()               # comes and goes, see Once
+        if of.more and of.more["changes"]:
             fcols = ["level", "item", "before", "after", "reason"]
-            st.dataframe(pd.DataFrame(flash["changes"])[fcols],
-                         hide_index=True, width="stretch", column_config=col_labels(fcols))
-        if flash["resample"]:
-            fc = st.columns([4, 1], vertical_alignment="center")
+            place.dataframe(pd.DataFrame(of.more["changes"])[fcols],
+                            hide_index=True, width="stretch", column_config=col_labels(fcols))
+        if of.more and of.more["resample_recommended"]:
+            fc = place.columns([4, 1], vertical_alignment="center")
             fc[0].warning(L("实际执行的重要性或审计范围已变化：请重新运行抽样，使样本与现行版本一致。",
                             "TE or scope changed: re-run sampling so the samples follow "
                             "the active version."))
             fc[1].button(L("前往 10.1 审计抽样", "Go to 10.1 Sampling"), on_click=go_to,
-                         args=("10.1",),
-                         width="stretch")
+                         args=("10.1",), width="stretch", key=f"{of.name}_to_sampling")
 
     act = db.active_materiality(c, eid)
     vers = db.read_materiality_versions(c, eid)
     vno = dict(zip(vers["version_id"], vers["version_no"]))
+    place = st.container()                   # comes and goes, see Once
     if act:
         n_act = vno.get(act["version_id"], "?")
-        st.subheader(L(f"现行重要性水平 - v{n_act}", f"Active materiality - v{n_act}"))
-        m1, m2, m3 = st.columns(3)
+        place.subheader(L(f"现行重要性水平 - v{n_act}", f"Active materiality - v{n_act}"))
+        m1, m2, m3 = place.columns(3)
         m1.metric(L("财务报表整体的重要性（PM）", "PM"), f"{act['pm']:,.0f}")
         m2.metric(L("实际执行的重要性（TE）", "TE (performance)"), f"{act['te']:,.0f}")
         m3.metric(L("明显微小错报临界值（SAD）", "SAD (clearly trivial)"), f"{act['sad']:,.0f}")
         bt = act["benchmark_type"]
-        st.caption(L(f"基准 {tr(bt, BENCHMARK_ZH)} {act['benchmark_amount']:,.0f} × "
-                     f"{act['percentage']:.1%} × 调整系数 {act['adjustment_factor']} - "
-                     f"修订原因：{act['reason_for_revision']}",
-                     f"Benchmark {bt} {act['benchmark_amount']:,.0f} x "
-                     f"{act['percentage']:.1%} x adjustment {act['adjustment_factor']} - "
-                     f"revision: {act['reason_for_revision']}")
-                   + (f" - {L('基准来源', 'source')}: {act['benchmark_source']}"
-                      if act.get("benchmark_source") else ""))
+        place.caption(L(f"基准 {tr(bt, BENCHMARK_ZH)} {act['benchmark_amount']:,.0f} × "
+                        f"{act['percentage']:.1%} × 调整系数 {act['adjustment_factor']} - "
+                        f"修订原因：{act['reason_for_revision']}",
+                        f"Benchmark {bt} {act['benchmark_amount']:,.0f} x "
+                        f"{act['percentage']:.1%} x adjustment {act['adjustment_factor']} - "
+                        f"revision: {act['reason_for_revision']}")
+                      + (f" - {L('基准来源', 'source')}: {act['benchmark_source']}"
+                         if act.get("benchmark_source") else ""))
 
     pick = pages_cn.benchmark_box(c, eid)
     st.subheader(L("新增 / 修订版本", "Add / revise a version"))
     base = act or {"benchmark_type": "PBT", "benchmark_amount": 4000000.0,
                    "percentage": 0.05, "adjustment_factor": 1.0, "te_percentage": 0.65,
                    "sad_percentage": 0.05}
+    place = st.container()                   # comes and goes, see Once
     if pick:
         base = dict(base, benchmark_type=pick["benchmark_type"],
                     benchmark_amount=pick["benchmark_amount"])
-        st.caption(L("已填入候选基准：", "Benchmark filled from: ") + pick["benchmark_source"])
+        place.caption(L("已填入候选基准：", "Benchmark filled from: ") + pick["benchmark_source"])
     benchmarks = ["PBT", "Revenue", "Assets", "Equity", "Expenses", "Other"]
-    with st.form("mat"):
+    with st.form(once.key):
+        place = st.container()               # comes and goes, see Once
         if act:
             n_act = vno.get(act["version_id"])
-            st.caption(L(f"以现行版本 v{n_act} 为起点；只修改需要修订的项目。",
-                         f"Starts from the active version v{n_act}; "
-                         f"change what you are revising."))
+            place.caption(L(f"以现行版本 v{n_act} 为起点；只修改需要修订的项目。",
+                            f"Starts from the active version v{n_act}; "
+                            f"change what you are revising."))
         cc = st.columns(3)
         btype = cc[0].selectbox(L("基准", "Benchmark"), benchmarks,
                                 index=benchmarks.index(base["benchmark_type"])
@@ -1455,8 +1475,8 @@ elif page == "5":
                                    "Re-run scoping on the new version (logged)"), value=True)
         fb = st.columns([1, 1, 3])
         preview = fb[0].form_submit_button(L("预览影响", "Preview impact"), width="stretch")
-        ok = fb[1].form_submit_button(L("保存为现行版本", "Save as active version"),
-                                      type="primary", width="stretch")
+        ok = once(fb[1].form_submit_button(L("保存为现行版本", "Save as active version"),
+                                           type="primary", width="stretch"))
     if preview or ok:
         same = pick and btype == pick["benchmark_type"] and \
             abs(amount - pick["benchmark_amount"]) < 0.5
@@ -1485,18 +1505,15 @@ elif page == "5":
                           f"TE {proposal['te']:,.0f}, SAD {proposal['sad']:,.0f}. "
                           f"Nothing to compare yet."))
         if ok:
-            res = pipeline.save_materiality(c, eid, inputs, by=ME, rescope=do_rescope)
-            n_new = len(vers) + 1
-            n_chg = len(res["changes"])
-            st.session_state["flash_mat"] = {
-                "msg": L(f"已保存 v{n_new}（PM {res['new']['pm']:,.0f}）并设为现行版本",
-                         f"Saved v{n_new} (PM {res['new']['pm']:,.0f}) as the active version")
-                       + (L(f"；已重新运行范围确定，{n_chg} 项判断发生变化。",
-                            f"; scoping re-run - {n_chg} decision(s) changed.")
-                          if res["rescoped"] else L("。", ".")),
-                "changes": res["changes"], "resample": res["resample_recommended"]}
             st.session_state.pop("cn_bench", None)
-            st.rerun()
+            res = pipeline.save_materiality(c, eid, inputs, by=ME, rescope=do_rescope)
+            n_new, n_chg = len(vers) + 1, len(res["changes"])
+            once.done(f"已保存 v{n_new}（PM {res['new']['pm']:,.0f}）并设为现行版本"
+                      + (f"；已重新运行范围确定，{n_chg} 项判断发生变化。" if res["rescoped"] else "。"),
+                      f"Saved v{n_new} (PM {res['new']['pm']:,.0f}) as the active version"
+                      + (f"; scoping re-run - {n_chg} decision(s) changed."
+                         if res["rescoped"] else "."), more=res)
+    outcome(once)
 
     if len(vers):
         st.subheader(L(f"版本历史（{len(vers)}）", f"Version history ({len(vers)})"))
@@ -1584,7 +1601,7 @@ elif page == "5":
                          "Changing the active version needs the Reviewer role."))
         else:
             others = [v for v in ids if not act or v != act["version_id"]]
-            with st.form("activate"):
+            with st.form(once_act.key):
                 ac = st.columns([1, 2])
                 pick = ac[0].selectbox(L("要启用的版本", "Version to activate"), others,
                                        format_func=lambda v: label[int(v)])
@@ -1597,7 +1614,7 @@ elif page == "5":
                                        value=True)
                 go_act = st.form_submit_button(L("启用版本", "Activate version"),
                                                type="primary")
-            if go_act:
+            if once_act(go_act):
                 try:
                     res = pipeline.activate_materiality(c, eid, int(pick), ME, why,
                                                         re_scope)
@@ -1605,15 +1622,14 @@ elif page == "5":
                     st.error(str(e))
                 else:
                     n_chg = len(res["changes"])
-                    st.session_state["flash_mat"] = {
-                        "msg": L(f"v{vno[pick]} 已设为现行版本（PM {res['new']['pm']:,.0f}）",
-                                 f"v{vno[pick]} is now active (PM {res['new']['pm']:,.0f})")
-                               + (L(f"；已重新运行范围确定，{n_chg} 项判断发生变化。",
-                                    f"; scoping re-run - {n_chg} decision(s) "
-                                    f"changed.") if res["rescoped"] else L("。", ".")),
-                        "changes": res["changes"],
-                        "resample": res["resample_recommended"]}
-                    st.rerun()
+                    once_act.done(
+                        f"v{vno[pick]} 已设为现行版本（PM {res['new']['pm']:,.0f}）"
+                        + (f"；已重新运行范围确定，{n_chg} 项判断发生变化。"
+                           if res["rescoped"] else "。"),
+                        f"v{vno[pick]} is now active (PM {res['new']['pm']:,.0f})"
+                        + (f"; scoping re-run - {n_chg} decision(s) changed."
+                           if res["rescoped"] else "."), more=res)
+            outcome(once_act)
     c.close()
 
 
@@ -1649,10 +1665,12 @@ elif page == "7":
     st.caption(L(f"使用现行重要性水平 v{n_act}：TE {te:,.0f} - SAD {sad:,.0f}",
                  f"Using active materiality v{n_act}: TE {te:,.0f} - SAD {sad:,.0f}"))
 
-    if st.button(L("运行范围确定", "Run scoping engines"), type="primary"):
+    once = Once("sc_run")
+    if once(st.button(L("运行范围确定", "Run scoping engines"), type="primary", key=once.key)):
         pipeline.run_scoping(c, te, sad, by=ME)
-        st.success(L("范围确定已完成，结果已写回数据库。",
-                     "Scoping complete and written back to the database."))
+        once.done("范围确定已完成，结果已写回数据库。",
+                  "Scoping complete and written back to the database.")
+    once.said()
     runs = db.read_scoping_runs(c, eid)
     sfacts = {"scoping_runs": runs.to_dict("records"), "materiality": act,
               "materiality_versions": vers.to_dict("records")}
@@ -1681,8 +1699,6 @@ elif page == "7":
                                                      "full-scope components"),
                              accounts_to_test=L("需测试科目", "accounts to test")))
 
-    if st.session_state.get("flash_scope"):
-        st.success(st.session_state.pop("flash_scope"))
     adj_comp, adj_acc = pipeline.adjusted_figures(c, eid)
     has_adj = any(r["adjustment_total"] for r in adj_acc) or \
         any(r["pbt_adjustment"] or r["revenue_adjustment"] for r in adj_comp)
@@ -1727,29 +1743,33 @@ elif page == "7":
                  "active materiality version is saved, scoping re-runs on adjusted "
                  "figures, and every changed decision is listed and logged."))
     adj = db.read_adjustments(c, eid)
+    place = st.container()                   # comes and goes, see Once
     if len(adj):
         acols = ["adjustment_id", "entity_id", "account_code", "account_type", "amount",
                  "description", "posted_by", "posted_at", "applied_in_version"]
-        st.dataframe(adj[acols], width="stretch", hide_index=True,
-                     column_config=col_labels(acols))
+        place.dataframe(adj[acols], width="stretch", hide_index=True,
+                        column_config=col_labels(acols))
     ac = st.columns(3)
-    if ac[0].button(L("载入示例审计调整（AJE-01、AJE-02）",
-                      "Load sample adjustments (AJE-01, AJE-02)")):
+    once = Once("adj")
+    if once(ac[0].button(L("载入示例审计调整（AJE-01、AJE-02）",
+                           "Load sample adjustments (AJE-01, AJE-02)"),
+                         key=once.key + "_sample")):
         rows = pd.read_csv(os.path.join(TPL, "audit_adjustments.csv")).to_dict("records")
         for r in rows:
             r["posted_by"] = ME
         db.add_adjustments(c, eid, rows)
-        st.session_state["flash_scope"] = L(f"已载入 {len(rows)} 行示例审计调整。",
-                                            f"Loaded {len(rows)} sample adjustment lines.")
-        st.rerun()
+        once.done(f"已载入 {len(rows)} 行示例审计调整。",
+                  f"Loaded {len(rows)} sample adjustment lines.")
     pending = adj[adj["applied_in_version"].isna()] if len(adj) else adj
     if len(pending):
         del_id = ac[1].selectbox(L("待处理行", "Pending line"), list(pending["adjustment_id"]),
                                  label_visibility="collapsed")
-        if ac[1].button(L("删除待处理行", "Delete pending line")):
+        if once(ac[1].button(L("删除待处理行", "Delete pending line"), key=once.key + "_del")):
             db.delete_adjustment(c, eid, int(del_id))
-            st.rerun()
-    with st.expander(L("新增一行审计调整", "Add an adjustment line")):
+            once.done(f"已删除待处理行 {del_id}。", f"Pending line {del_id} deleted.")
+    once.said(corner=True)                   # the first lines bring a table in above
+    once = Once("adj.add")
+    with st.expander(L("新增一行审计调整", "Add an adjustment line"), key="adj_box"):
         with st.form("adj"):
             fc = st.columns(4)
             ent = fc[0].selectbox(L("公司", "Entity"), list(comp["entity_id"]),
@@ -1763,7 +1783,8 @@ elif page == "7":
                                        "Amount (+ increases the account)"), value=0.0,
                                      step=10000.0)
             desc = st.text_input(L("摘要", "Description"), "AJE-")
-            if st.form_submit_button(L("新增", "Add line")):
+            # The key on the button only: what was typed stays for the entry's other side.
+            if once(st.form_submit_button(L("新增", "Add line"), key=once.key + "_add")):
                 if not amt:
                     st.error(L("金额不能为零。", "Amount cannot be zero."))
                 else:
@@ -1771,20 +1792,22 @@ elif page == "7":
                         "entity_id": int(ent), "account_code": code.strip(),
                         "account_type": atype, "amount": amt, "description": desc,
                         "posted_by": ME}])
-                    st.session_state["flash_scope"] = L("已新增审计调整行。",
-                                                        "Adjustment line added.")
-                    st.rerun()
+                    once.done("已新增审计调整行。", "Adjustment line added.")
+    once.said()
     if len(adj) and not CAN_REVIEW:
         st.info(L("重新确定范围会改变重要性水平和审计范围，需要复核人或管理员角色。",
                   "Re-scoping changes materiality and scope - it needs the Reviewer "
                   "or Admin role."))
-    if len(adj) and CAN_REVIEW and st.button(L("按审计调整重新确定范围",
-                                               "Re-scope after adjustments"),
-                                             type="primary"):
-        r = pipeline.run_rescope(c, eid, by=ME)
-        st.session_state["rescope"] = r
-        st.rerun()
-    r = st.session_state.get("rescope")
+    r = st.session_state.setdefault("rescope", {})      # fetched before the work, see Once
+    once = Once("adj.scope")
+    if len(adj) and CAN_REVIEW and once(st.button(
+            L("按审计调整重新确定范围", "Re-scope after adjustments"), type="primary",
+            key=once.key + "_rescope")):
+        res = pipeline.run_rescope(c, eid, by=ME)
+        r.clear()
+        r.update(res)
+        once.done("已按审计调整重新确定范围。", "Re-scoped after the adjustments.")
+    once.said()
     if r:
         o, n = r["old"], r["new"]
         mc = st.columns(4)
@@ -1879,7 +1902,8 @@ elif page == "10.1":
                                "Run note (kept in the sampling history)"),
                              placeholder=L("例如：排除异常提示后重新运行",
                                            "e.g. Re-run after clearing red flags"))
-    if st.button(L("运行抽样", "Run sampling"), type="primary"):
+    once = Once("sampling")
+    if once(st.button(L("运行抽样", "Run sampling"), type="primary", key=once.key)):
         try:
             n, n_acc = pipeline.run_sampling(
                 c, eid, te, int(nss_n), float(rf_thr), run_by=ME,
@@ -1889,9 +1913,10 @@ elif page == "10.1":
         except ValueError as e:
             st.error(str(e))
             st.stop()
-        st.success(L(f"已在 {n_acc} 个需测试科目中生成 {n} 个样本（已按已记录的审计证据评估复用状态）。",
-                     f"Generated {n} samples across {n_acc} testable accounts "
-                     f"(reuse status assessed against recorded evidence)."))
+        once.done(f"已在 {n_acc} 个需测试科目中生成 {n} 个样本（已按已记录的审计证据评估复用状态）。",
+                  f"Generated {n} samples across {n_acc} testable accounts "
+                  f"(reuse status assessed against recorded evidence).")
+    once.said()
 
     samples = db.read_table(c, "samples")
     if len(samples):
@@ -1963,9 +1988,13 @@ elif page == "10.1":
                       "book_amount"],
             hide_index=True, width="stretch", key=f"mus_{pick}",
             column_config=col_labels(mcols))
-        if st.button(L("保存审定金额并评价", "Save audited amounts & evaluate")):
+        once = Once("mus")
+        if once(st.button(L("保存审定金额并评价", "Save audited amounts & evaluate"),
+                          key=once.key)):
             db.set_audited_amounts(c, [(r.sample_id, float(r.audited_amount))
                                        for r in edited.itertuples()])
+            once.done("已保存审定金额。", "Audited amounts saved.")
+        once.said()
         res = evaluate_mus(edited.to_dict("records"), float(plan["interval"]),
                            float(plan["te"]), int(plan["confidence"]))
         em = st.columns(5)
@@ -2038,7 +2067,7 @@ elif page == "11":
 
     tab_dash, tab_rec, tab_req = st.tabs(
         [L("复用概览", "Reuse dashboard"), L("记录测试", "Record a test"),
-         L("认定要求", "Assertion requirements")])
+         L("认定要求", "Assertion requirements")], key="reuse_tabs")
 
     # ---------------------------------------------------------- record a test
     with tab_rec:
@@ -2082,6 +2111,7 @@ elif page == "11":
                      f"Account type: {atype or 'unknown'} - required assertions: "
                      f"{', '.join(req) or 'none defined'}"))
         todo = [a for a in str(srow.get("assertions_to_perform") or "").split(", ") if a]
+        once = Once("ev")
         with st.form("ev"):
             chosen = st.multiselect(L("已测试的认定", "Assertions tested"), ASSERTIONS,
                                     default=todo or req, format_func=tr)
@@ -2102,7 +2132,9 @@ elif page == "11":
             prep = cc2[0].text_input(L("编制人", "Prepared by"), ME)
             rev = cc2[1].text_input(L("复核人", "Reviewed by"), "")
             tdate = cc2[2].date_input(L("测试日期", "Test date"))
-            ok = st.form_submit_button(L("记录测试", "Record test"), type="primary")
+            # The key on the button only: reviewer and date stay for the next sample.
+            ok = once(st.form_submit_button(L("记录测试", "Record test"), type="primary",
+                                            key=once.key))
         if ok:
             if not chosen:
                 st.error(L("请至少选择一项认定。", "Select at least one assertion."))
@@ -2114,9 +2146,10 @@ elif page == "11":
                     "test_result": result, "prepared_by": prep, "reviewed_by": rev,
                     "test_date": str(tdate)} for a in chosen])
                 run_reuse_assessment(c)
-                st.success(L(f"已记录 {len(chosen)} 项认定测试；已重新评估所有样本的复用状态。",
-                             f"Recorded {len(chosen)} assertion test(s); reuse "
-                             f"status re-assessed for every sample."))
+                once.done(f"已记录 {len(chosen)} 项认定测试；已重新评估所有样本的复用状态。",
+                          f"Recorded {len(chosen)} assertion test(s); reuse "
+                          f"status re-assessed for every sample.")
+        once.said()
         ev = db.read_table(c, "evidence_tests")
         if len(ev):
             st.markdown(L(f"**审计证据记录（{len(ev)} 行）**",
@@ -2138,23 +2171,28 @@ elif page == "11":
         if not CAN_REVIEW:
             st.caption(L("修改认定要求需要复核人角色。",
                          "Changing assertion requirements needs the Reviewer role."))
-        if CAN_REVIEW and st.button(L("保存认定要求", "Save requirements")):
+        once = Once("req")
+        if CAN_REVIEW and once(st.button(L("保存认定要求", "Save requirements"), key=once.key)):
             c.execute("DELETE FROM assertion_requirements")
             c.executemany("INSERT INTO assertion_requirements (account_type, "
                           "assertion, is_required) VALUES (?,?,?)",
                           [(r["account_type"], r["assertion"], int(r["is_required"] or 0))
-                           for r in edited.dropna(subset=["account_type", "assertion"])
-                           .to_dict("records")])
+                           for r in intake._records(edited)
+                           if r["account_type"] and r["assertion"]])
             c.commit()
             run_reuse_assessment(c)
-            st.success(L("已保存；已重新评估样本。", "Saved; samples re-assessed."))
+            once.done("已保存；已重新评估样本。", "Saved; samples re-assessed.")
+        once.said()
 
     # ---------------------------------------------------------- dashboard
     with tab_dash:
         minutes = st.number_input(L("每个新样本测试所需分钟数", "Minutes per fresh sample test"),
                                   value=15, min_value=1, step=5)
-        if st.button(L("重新评估复用", "Re-assess reuse")):
+        once = Once("reuse")
+        if once(st.button(L("重新评估复用", "Re-assess reuse"), key=once.key)):
             run_reuse_assessment(c)
+            once.done("已重新评估所有样本的复用状态。", "Reuse re-assessed for all samples.")
+        once.said()
         samples = db.read_table(c, "samples")
         summ = reuse_summary(samples.to_dict("records"), atypes, reqs,
                              minutes_per_sample=minutes)
@@ -2256,15 +2294,18 @@ elif page == "10.2":
     top_share = mlc[1].slider(L("模型提示的交易比例", "Share of transactions the model flags"),
                               0.01, 0.20, DEFAULT_ANOMALY["top_share"], step=0.01,
                               disabled=not use_ml)
-    if st.button(L("运行异常交易检测", "Run red-flag detection"), type="primary"):
+    once = Once("rf_run")
+    if once(st.button(L("运行异常交易检测", "Run red-flag detection"), type="primary",
+                      key=once.key)):
         n = pipeline.run_red_flags(c, eid, rules,
                                    ml={"top_share": top_share} if use_ml else None)
         n_ml = sum(a["alert_type"] == "ML_ANOMALY" for a in db.read_alerts(c, eid))
-        st.success(L(f"已生成 {n} 条提示（其中机器学习模型 {n_ml} 条）。请重新运行“10.1 审计抽样”，"
-                     f"将高分交易作为特定项目选取。",
-                     f"{n} alerts generated ({n_ml} from the ML model). Re-run "
-                     f"'10.1 审计抽样' to pull high-score transactions into the target "
-                     f"sample."))
+        once.done(f"已生成 {n} 条提示（其中机器学习模型 {n_ml} 条）。请重新运行“10.1 审计抽样”，"
+                  f"将高分交易作为特定项目选取。",
+                  f"{n} alerts generated ({n_ml} from the ML model). Re-run "
+                  f"'10.1 审计抽样' to pull high-score transactions into the target "
+                  f"sample.")
+    once.said()
 
     alerts = db.read_alerts(c, eid)
     if not alerts:
@@ -2272,8 +2313,6 @@ elif page == "10.2":
                   "No alerts yet - click 'Run red-flag detection'."))
         st.stop()
 
-    if st.session_state.get("flash"):
-        st.success(st.session_state.pop("flash"))
     reviews = db.read_alert_reviews(c, eid)
     alerts = merge_reviews(alerts, reviews)
     summ = alert_summary(alerts)
@@ -2328,8 +2367,11 @@ elif page == "10.2":
     labels = distinct({a["alert_key"]: f"[{tr(a['review_status'])}] {tr(a['severity'])} "
                                        f"{a['alert_type']} - {a['description'][:90]}"
                        for a in alerts})
-    with st.form("review"):
-        key = st.selectbox(L("异常提示", "Alert"), list(labels), format_func=labels.get)
+    # Outside the form: its text changes with the status, and the next click would then have
+    # gone to the first alert of the list.
+    key = pick_record(st, L("异常提示", "Alert"), labels, "rf_key")
+    once = Once("review")
+    with st.form(once.key):
         rc = st.columns([1, 1, 2])
         allowed = REVIEW_STATUSES if CAN_REVIEW else ["Open", "Under review"]
         new_status = rc[0].selectbox(L("新状态", "New status"), allowed,
@@ -2345,14 +2387,14 @@ elif page == "10.2":
         st.caption(L("你的角色（编制人）只能将提示改为“复核中”；排除和升级需要复核人。",
                      "Your role (Preparer) can move alerts to Under review; clearing "
                      "and escalating need a Reviewer."))
-    if submitted:
+    if once(submitted):
         try:
             db.set_alert_review(c, eid, key, new_status, note, reviewer)
-            st.session_state["flash"] = L(f"提示状态已改为“{tr(new_status)}”。",
-                                          f"Alert set to {new_status}.")
-            st.rerun()
+            once.done(f"提示状态已改为“{ZH.get(new_status, new_status)}”。",
+                      f"Alert set to {new_status}.")
         except ValueError as e:
             st.error(str(e))
+    once.said()
     log = db.read_review_log(c, eid)
     if len(log):
         with st.expander(L(f"复核日志（{len(log)} 次变更）", f"Review log ({len(log)} changes)")):
@@ -2454,8 +2496,6 @@ elif page == "10.3":
         st.warning(L("请先在“1 客户资料接收”导入包含交易明细的审计项目。",
                      "Import an engagement with transactions on '1 客户资料接收' first."))
         st.stop()
-    if st.session_state.get("flash_link"):
-        st.success(st.session_state.pop("flash_link"))
 
     pc = st.columns(4)
     cfg = {"max_days": pc[0].number_input(L("日期窗口（天）", "Date window (days)"), 0, 30,
@@ -2490,8 +2530,9 @@ elif page == "10.3":
         labels = distinct({i: f"[{tr(x['status'])}] {x['score']:.0f} - {x['doc_a']} "
                               f"({x['account_a']}) ~ {x['doc_b']} ({x['account_b']})"
                            for i, x in enumerate(cands, 1)})
-        with st.form("link"):
-            pick = st.selectbox(L("候选配对", "Candidate"), list(labels), format_func=labels.get)
+        pick = pick_record(st, L("候选配对", "Candidate"), labels, "link_key")
+        once = Once("link")
+        with st.form(once.key):
             lc = st.columns([1, 1, 2])
             decision = lc[0].selectbox(L("决定", "Decision"), ["Confirmed", "Rejected"],
                                        format_func=tr)
@@ -2506,18 +2547,17 @@ elif page == "10.3":
         if not CAN_REVIEW:
             st.caption(L("确认或拒绝匹配需要复核人角色。",
                          "Confirming or rejecting a match needs the Reviewer role."))
-        if go and CAN_REVIEW:
+        if once(go) and CAN_REVIEW:
             try:
                 db.set_transaction_link(c, eid, cands[pick - 1], decision, why, who)
                 pipeline.run_reuse_assessment(c)
-                st.session_state["flash_link"] = L(
-                    f"关联{tr(decision)}；已重新评估审计证据复用。请重新运行“10.1 审计抽样”，"
-                    f"以更新非统计抽样的排除项。",
-                    f"Link {decision.lower()}; evidence reuse re-assessed. Re-run "
-                    f"'10.1 审计抽样' to refresh NSS exclusions.")
-                st.rerun()
+                once.done(f"关联{ZH.get(decision, decision)}；已重新评估审计证据复用。请重新运行"
+                          f"“10.1 审计抽样”，以更新非统计抽样的排除项。",
+                          f"Link {decision.lower()}; evidence reuse re-assessed. Re-run "
+                          f"'10.1 审计抽样' to refresh NSS exclusions.")
             except ValueError as e:
                 st.error(str(e))
+        once.said()
     if len(links):
         with st.expander(L(f"已决定的关联（{len(links)}）", f"Decided links ({len(links)})")):
             ldf = links.drop(columns=["engagement_id"])
@@ -2586,11 +2626,9 @@ elif page == "13":
 # ============================================================ Page 14: Administration
 elif page == "14":
     st.title(page_label("14"))
-    if st.session_state.get("flash_admin"):
-        st.success(st.session_state.pop("flash_admin"))
     tab_eng, tab_users, tab_ws, tab_std, tab_log = st.tabs(
         [L("审计项目", "Engagements"), L("用户", "Users"), L("工作区", "Workspace"),
-         L("准则库", "Standards registry"), L("访问日志", "Access log")])
+         L("准则库", "Standards registry"), L("访问日志", "Access log")], key="admin_tabs")
 
     with tab_std:
         pages_cn.standards_registry()
@@ -2605,47 +2643,58 @@ elif page == "14":
         edf = pd.DataFrame(allx).drop(columns=["db_file"])
         st.dataframe(edf.assign(status=edf["status"].map(lambda s: tr(s, ENG_STATUS_ZH))),
                      width="stretch", hide_index=True, column_config=col_labels(edf.columns))
-        with st.form("new_eng"):
+        once = Once("eng.new")
+        with st.form(once.key + "_new"):
             nm = st.text_input(L("新审计项目名称", "New engagement name"),
                                placeholder=L("例如：XYZ 集团有限公司 2026 年度",
                                              "e.g. XYZ Group Ltd FY2026"))
-            if st.form_submit_button(L("创建审计项目", "Create engagement"), type="primary"):
+            if once(st.form_submit_button(L("创建审计项目", "Create engagement"),
+                                          type="primary")):
                 try:
                     k = REG.create_engagement(nm, USER["username"])
-                    st.session_state["flash_admin"] = L(
-                        f"已创建审计项目 {k}。请在侧边栏选择该项目，然后在“1 客户资料接收”导入数据。",
-                        f"Created engagement {k}. Select it in the sidebar, then "
-                        f"import data on '1 客户资料接收'.")
-                    st.rerun()
+                    once.done(f"已创建审计项目 {k}。请在侧边栏选择该项目，然后在“1 客户资料接收”导入数据。",
+                              f"Created engagement {k}. Select it in the sidebar, then "
+                              f"import data on '1 客户资料接收'.")
                 except ValueError as e:
                     st.error(str(e))
-        with st.form("ren_eng"):
-            ec = st.columns([2, 3])
-            names = distinct({e["eng_key"]: e["name"] for e in allx})
-            k = ec[0].selectbox(L("审计项目", "Engagement"), list(names), format_func=names.get)
-            new_name = ec[1].text_input(L("新名称", "Rename to"))
-            if st.form_submit_button(L("重命名", "Rename")):
-                try:
-                    REG.rename_engagement(int(k), new_name, USER["username"])
-                    st.rerun()
-                except ValueError as e:
-                    st.error(str(e))
+        once.said()
+        # Chosen outside the form: the new name or status changes the text in the list, and
+        # the next click would then have gone to the first engagement.
+        names = {e["eng_key"]: e["name"] for e in allx}
+        once = Once("eng.name")
+        with st.container(border=True):
+            k = pick_record(st, L("审计项目", "Engagement"), names, "ren_key")
+            with st.form(once.key + "_name", border=False):
+                new_name = st.text_input(L("新名称", "Rename to"))
+                if once(st.form_submit_button(L("重命名", "Rename"))):
+                    try:
+                        REG.rename_engagement(int(k), new_name, USER["username"])
+                        once.done(f"已将“{names[k]}”重命名为“{new_name.strip()}”。",
+                                  f"{names[k]} renamed to {new_name.strip()}.")
+                    except ValueError as e:
+                        st.error(str(e))
+        once.said()
         if CAN_ADMIN:
             ac = st.columns([2, 1, 1])
             status_of = {e["eng_key"]: e["status"] for e in allx}
-            k2 = ac[0].selectbox(L("归档 / 恢复", "Archive / restore"), list(names),
-                                 format_func=lambda x: f"{names[x]} "
-                                 f"({tr(status_of[x], ENG_STATUS_ZH)})")
-            if ac[1].button(L("归档", "Archive")):
+            k2 = pick_record(ac[0], L("归档 / 恢复", "Archive / restore"),
+                             {x: f"{n} ({tr(status_of[x], ENG_STATUS_ZH)})"
+                              for x, n in distinct(names).items()}, "arch_key")
+            once = Once("eng.state")
+            if once(ac[1].button(L("归档", "Archive"), key=once.key + "_off")):
                 if len([e for e in allx if e["status"] == "Active"]) <= 1:
                     st.error(L("至少保留一个进行中的审计项目。",
                                "Keep at least one active engagement."))
                 else:
                     REG.set_engagement_status(int(k2), "Archived", USER["username"])
-                    st.rerun()
-            if ac[2].button(L("恢复", "Restore")):
+                    # Without the open one another opens, and the page starts at its top again.
+                    once.say(f"已归档“{names[k2]}”。", f"{names[k2]} archived.",
+                             "toast" if k2 == ENG_KEY else "success")
+                    once.done()
+            if once(ac[2].button(L("恢复", "Restore"), key=once.key + "_on")):
                 REG.set_engagement_status(int(k2), "Active", USER["username"])
-                st.rerun()
+                once.done(f"已恢复“{names[k2]}”。", f"{names[k2]} restored.")
+            once.said()
         else:
             st.caption(L("归档审计项目需要管理员角色。", "Archiving engagements needs the Admin role."))
 
@@ -2662,22 +2711,25 @@ elif page == "14":
         if not CAN_ADMIN:
             st.info(L("用户管理需要管理员角色。", "User management needs the Admin role."))
         else:
-            with st.form("new_user"):
+            once = Once("new_user")
+            with st.form(once.key):
                 uc = st.columns(4)
                 nu = uc[0].text_input(L("用户名", "Username"))
                 nd = uc[1].text_input(L("显示名称", "Display name"))
                 nr = uc[2].selectbox(L("角色", "Role"), ROLES, format_func=tr)
                 npw = uc[3].text_input(L("初始密码", "Initial password"), type="password")
-                if st.form_submit_button(L("添加用户", "Add user"), type="primary"):
+                if once(st.form_submit_button(L("添加用户", "Add user"), type="primary")):
                     try:
                         REG.create_user(nu, nd, nr, npw, by=USER["username"])
-                        st.session_state["flash_admin"] = L(f"已添加用户 {nu}。",
-                                                            f"User {nu} added.")
-                        st.rerun()
+                        once.done(f"已添加用户 {nu}。", f"User {nu} added.")
                     except ValueError as e:
                         st.error(str(e))
+            once.said()
             users = [x["username"] for x in REG.list_users()]
-            with st.form("edit_user"):
+            # Empty again after each user: a password left in the field was given to the next
+            # one as well, whose role was all that should change.
+            once = Once("edit_user")
+            with st.form(once.key):
                 ec = st.columns(4)
                 who = ec[0].selectbox(L("用户", "User"), users)
                 role = ec[1].selectbox(L("设置角色", "Set role"), ["(no change)"] + ROLES,
@@ -2685,21 +2737,24 @@ elif page == "14":
                 act = ec[2].selectbox(L("状态", "Status"), ["(no change)", "Active", "Inactive"],
                                       format_func=lambda s: tr(s, USER_STATUS_ZH))
                 rpw = ec[3].text_input(L("重置密码", "Reset password"), type="password")
-                if st.form_submit_button(L("应用", "Apply")):
+                if once(st.form_submit_button(L("应用", "Apply"))):
                     try:
+                        if rpw:
+                            REG.check_password(rpw)      # before anything is written
                         if role != "(no change)":
                             REG.set_role(who, role, USER["username"])
                         if act != "(no change)":
                             REG.set_active(who, act == "Active", USER["username"])
                         if rpw:
                             REG.reset_password(who, rpw, USER["username"])
-                        st.session_state["flash_admin"] = L(f"已更新 {who}。",
-                                                            f"Updated {who}.")
-                        st.rerun()
+                        once.done(f"已更新 {who}。", f"Updated {who}.")
                     except ValueError as e:
                         st.error(str(e))
+            once.said()
 
     with tab_ws:
+        publish = Once("publish")
+        publish.said()
         st.markdown(f"**{tr(WS.kind)}** - {html.escape(WS.label)}")
         st.caption(L(f"文件夹：`{WS.home}`", f"Folder: `{WS.home}`"))
         if WS.team:
@@ -2713,6 +2768,7 @@ elif page == "14":
                          f"A check-out idle for {teamfolder.STALE_HOURS} hours can be "
                          f"taken over."))
             locks = teamfolder.list_locks(WS.home)
+            once = Once("release")
             st.subheader(L(f"已签出（{len(locks)}）", f"Checked out ({len(locks)})"))
             if locks:
                 lk_df = pd.DataFrame(locks)
@@ -2730,7 +2786,7 @@ elif page == "14":
                                             "saved_at": L("最近保存", "last saved"),
                                             "idle": L("状态", "idle")})
                 if CAN_ADMIN:
-                    with st.form("release_lock"):
+                    with st.form(once.key):
                         rk = st.selectbox(L("释放签出", "Release a check-out"),
                                           [x["eng_key"] for x in locks],
                                           format_func=lambda k: _names.get(k, f"#{k}"))
@@ -2739,7 +2795,7 @@ elif page == "14":
                                                           "丢弃",
                                                           "e.g. Laptop lost; work since "
                                                           "the last save is discarded"))
-                        if st.form_submit_button(L("释放", "Release")):
+                        if once(st.form_submit_button(L("释放", "Release"))):
                             if not why.strip():
                                 st.error(L("请填写原因。", "Give a reason."))
                             else:
@@ -2747,11 +2803,10 @@ elif page == "14":
                                                    force=True)
                                 REG.log(USER["username"], "check-out released",
                                         f"{rk}: {why.strip()}")
-                                st.session_state["flash_admin"] = L("已释放签出。",
-                                                                    "Check-out released.")
-                                st.rerun()
+                                once.done("已释放签出。", "Check-out released.")
             else:
                 st.caption(L("没有已签出的审计项目。", "Nothing is checked out."))
+            once.said()
             conflicts = teamfolder.conflict_copies(WS.home)
             if conflicts:
                 st.warning(L("团队文件夹中有冲突副本：请打开并比较，然后在 OneDrive 中删除不需要的"
@@ -2775,7 +2830,7 @@ elif page == "14":
                              "OneDrive - each teammate picks it under 'Change workspace' "
                              "on the sign-in page."))
                 roots = workspace.onedrive_roots()
-                with st.form("publish"):
+                with st.form(publish.key):
                     if roots:
                         pc = st.columns([3, 2])
                         root = pc[0].selectbox(
@@ -2792,19 +2847,18 @@ elif page == "14":
                                                           "Path to a OneDrive folder"))
                     go_pub = st.form_submit_button(L("发布到 OneDrive", "Publish to OneDrive"),
                                                    type="primary")
-                if go_pub:
+                if publish(go_pub):
                     try:
                         if not dst.strip():
                             raise ValueError(L("请选择文件夹", "Choose a folder"))
                         n_pub = workspace.publish(WS.home, dst.strip(), USER["username"])
                         workspace.save(dst.strip(), team=True)
-                        st.session_state["flash_admin"] = L(
-                            f"已将 {n_pub} 个审计项目发布到 {workspace.describe(dst.strip())}。"
+                        where = workspace.describe(dst.strip())
+                        publish.done(
+                            f"已将 {n_pub} 个审计项目发布到 {where}。"
                             f"本机现已使用该团队文件夹；请在 OneDrive 中将其共享给项目组。",
-                            f"Published {n_pub} engagement(s) to "
-                            f"{workspace.describe(dst.strip())}. This computer now uses "
-                            f"the team folder; share it with your team in OneDrive.")
-                        st.rerun()
+                            f"Published {n_pub} engagement(s) to {where}. This computer now "
+                            f"uses the team folder; share it with your team in OneDrive.")
                     except (ValueError, OSError) as e:
                         st.error(str(e))
 

@@ -241,7 +241,7 @@ def run_cross_checks(c, eid: int, by: str | None = None) -> list[dict]:
     check that cannot run says which document is missing.
     """
     c.execute("DELETE FROM cross_check_results WHERE engagement_id=? AND scope='cross'", (eid,))
-    files = _records(pd.read_sql("SELECT file_id, original_name, doc_type, doc_stage, "
+    files = _records(db.read_sql("SELECT file_id, original_name, doc_type, doc_stage, "
                                  "entity_id, parsing_config FROM source_files WHERE "
                                  "engagement_id=? ORDER BY file_id", c, params=(eid,)))
     prof = intake.get_profile(c) or {}
@@ -394,7 +394,7 @@ def run_cross_checks(c, eid: int, by: str | None = None) -> list[dict]:
 
 
 def cross_results(c, eid: int, scope: str = "cross") -> pd.DataFrame:
-    return pd.read_sql(
+    return db.read_sql(
         "SELECT r.result_id, r.ref_id, r.entity_id, e.entity_name, r.check_id, r.check_name, "
         "r.status, "
         "r.account_code, r.field, r.method, r.expected, r.actual, r.difference, r.source_ref, "
@@ -538,17 +538,21 @@ def run_analytics(c, eid: int, by: str | None, basis: str = COMPARE_BASES[0]) ->
 
 
 def analytics_followups(c, eid: int) -> pd.DataFrame:
-    return pd.read_sql("SELECT * FROM analytics_followups WHERE engagement_id=?", c,
+    return db.read_sql("SELECT * FROM analytics_followups WHERE engagement_id=?", c,
                        params=(eid,))
+
+
+def check_analytics_followup(status: str, analysis: str | None) -> None:
+    if status not in FOLLOW_STATUSES:
+        raise ValueError("跟进状态无效")
+    if status in ("无需进一步程序", "已关闭") and not (analysis or "").strip():
+        raise ValueError("关闭或认为无需进一步程序时，请记录审计人员分析")
 
 
 def save_analytics_followup(c, eid: int, f: dict, mgmt: str | None, analysis: str | None,
                             status: str, risk_id: int | None, procedure: str | None,
                             by: str) -> None:
-    if status not in FOLLOW_STATUSES:
-        raise ValueError("跟进状态无效")
-    if status in ("无需进一步程序", "已关闭") and not (analysis or "").strip():
-        raise ValueError("关闭或认为无需进一步程序时，请记录审计人员分析")
+    check_analytics_followup(status, analysis)
     old = c.execute("SELECT status FROM analytics_followups WHERE engagement_id=? AND "
                     "item_key=?", (eid, f["item_key"])).fetchone()
     c.execute("INSERT INTO analytics_followups (engagement_id, item_key, scope, item, stage, "
@@ -574,7 +578,7 @@ RISK_STATUSES_EN = {"待评估": "To assess", "已评估": "Assessed", "已应�
 
 
 def understanding(c, eid: int) -> pd.DataFrame:
-    return pd.read_sql("SELECT * FROM entity_understanding WHERE engagement_id=?", c,
+    return db.read_sql("SELECT * FROM entity_understanding WHERE engagement_id=?", c,
                        params=(eid,))
 
 
@@ -593,7 +597,7 @@ def save_understanding(c, eid: int, entity_id: int, topic: str, content: str,
 
 
 def risks(c, eid: int) -> pd.DataFrame:
-    df = pd.read_sql("SELECT r.*, e.entity_name, a.component_name FROM risks r "
+    df = db.read_sql("SELECT r.*, e.entity_name, a.component_name FROM risks r "
                      "LEFT JOIN legal_entities e ON e.entity_id=r.entity_id "
                      "LEFT JOIN audit_components a ON a.component_id=r.component_id "
                      "WHERE r.engagement_id=? ORDER BY r.risk_no", c, params=(eid,))
@@ -682,7 +686,7 @@ def risk_prompts(c, eid: int) -> list[dict]:
     params = {**risk.DEFAULT, **(get_setting(c, eid, "risk_params", {}) or {})}
     dismissed = get_setting(c, eid, "risk_prompts_dismissed", {}) or {}
     used = {r["prompt_key"] for r in _risk_dicts(c, eid) if r.get("prompt_key")}
-    je = pd.read_sql("SELECT entity_id, rule, COUNT(*) AS n FROM je_flags WHERE "
+    je = db.read_sql("SELECT entity_id, rule, COUNT(*) AS n FROM je_flags WHERE "
                      "engagement_id=? GROUP BY entity_id, rule", c, params=(eid,))
     ic = ic_rows(c, eid)
     out = []
@@ -779,7 +783,7 @@ def _component_totals(c, eid: int) -> tuple[dict[str, dict], dict[str, dict], li
 
 
 def current_decisions(c, eid: int) -> dict[int, dict]:
-    df = pd.read_sql("SELECT * FROM scoping_decisions WHERE engagement_id=? AND is_current=1",
+    df = db.read_sql("SELECT * FROM scoping_decisions WHERE engagement_id=? AND is_current=1",
                      c, params=(eid,))
     out = {}
     for r in _records(df):
@@ -896,7 +900,7 @@ def save_decision(c, eid: int, component_id: int, d: dict, by: str) -> int:
 
 
 def decision_history(c, eid: int) -> pd.DataFrame:
-    return pd.read_sql("SELECT a.component_name, d.version_no, d.is_current, d.significance, "
+    return db.read_sql("SELECT a.component_name, d.version_no, d.is_current, d.significance, "
                        "d.work_type, d.specific_scope, d.component_materiality, "
                        "d.component_te, d.reporting_threshold, d.rationale, d.change_reason, "
                        "d.decided_by, d.decided_at FROM scoping_decisions d LEFT JOIN "
@@ -924,7 +928,7 @@ AUDITOR_STATUSES = ["未开始", "已发出集团审计指令", "执行中", "�
 
 
 def component_auditors(c, eid: int) -> pd.DataFrame:
-    return pd.read_sql("SELECT a.component_name, x.* FROM component_auditors x JOIN "
+    return db.read_sql("SELECT a.component_name, x.* FROM component_auditors x JOIN "
                        "audit_components a ON a.component_id=x.component_id WHERE "
                        "x.engagement_id=?", c, params=(eid,))
 
@@ -960,7 +964,7 @@ PBC_HEAD = {"request_id": ("编号", "Request ID"), "entity_name": ("公司", "E
 
 
 def pbc_requests(c, eid: int) -> pd.DataFrame:
-    df = pd.read_sql("SELECT p.*, e.entity_name, a.component_name, r.risk_no FROM pbc_requests p "
+    df = db.read_sql("SELECT p.*, e.entity_name, a.component_name, r.risk_no FROM pbc_requests p "
                      "LEFT JOIN legal_entities e ON e.entity_id=p.entity_id LEFT JOIN "
                      "audit_components a ON a.component_id=p.component_id LEFT JOIN risks r "
                      "ON r.risk_id=p.risk_id WHERE p.engagement_id=? ORDER BY p.request_id",
@@ -1019,8 +1023,9 @@ def pbc_suggestions(c, eid: int) -> list[dict]:
     existing = {(names.get(r["entity_id"]), r["item"]) for r in _records(pbc_requests(c, eid))}
     sug = pbc.suggest(in_scope, rs, status.get("missing_core", []), failed, len(ents) > 1,
                       bool(ic_rows(c, eid)), existing)
+    ids = _entity_ids(c, eid)
     for s in sug:
-        s["entity_id"] = _entity_ids(c, eid).get(s["entity"]) if s.get("entity") else None
+        s["entity_id"] = ids.get(s["entity"]) if s.get("entity") else None
         s["component_id"] = comp_of.get(s["entity"]) if s.get("entity") else None
     return sug
 

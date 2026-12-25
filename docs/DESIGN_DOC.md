@@ -772,7 +772,8 @@ No table changes and no new package.
 
 ## 5n. Architecture (V5.6 - a third group, two repairs)
 
-No table changes and no new package.
+No table changes and no new package. V5.6.2 needs Streamlit 1.56 or later: from there on
+tabs with a key stay open.
 
 | Choice | Reason |
 |---|---|
@@ -788,6 +789,15 @@ No table changes and no new package.
 | Records are chosen through one function, `pick_record` (V5.6.1) | a record's text changes when the record is edited, renamed or filtered; the choice is then set again, as on a language switch. A record just saved becomes the choice, so that a second Save changes it |
 | Records with the same text show a number (V5.6.1) | the browser sends a text, and of two equal ones the last is always taken. Files and engagements show their own number, which modules 1 and 14 list; other records their place among the equal ones |
 | After a switch of engagement one run is made without the module (V5.6.1) | the browser forgets a field only after a whole run without it. The other way is the engagement's number in the key of every control: one forgotten would write one client's text into another client's file |
+| A button that writes goes through one class, `Once` (V5.6.2) | a second click while the page still works on the first starts it again with the same button pressed, and the work was done twice, or on the next record of the list. After its work a button has another key: the late click finds nothing. For 0.7 s a click on the new button still belongs to the first |
+| "Done" is noted in a plain dict fetched before the write (V5.6.2) | the second click can cut in at every look into the session, also between the write and the note |
+| One window works on one click at a time: `fastReruns = false` (V5.6.2) | by default the second click gets a run of its own beside the first, and both write. The price: during a long calculation another click is answered only after the current step |
+| What was saved is said in the next run, at the button (V5.6.2) | a page is drawn again right after a save, which wiped the message out unread. Not in a box that folds, and not a screen above |
+| It is said in the corner of the window as well where the button goes with its box, where a table comes in above it, and where archiving the open engagement opens another (V5.6.2) | the page then stands somewhere else, and the message is out of sight |
+| The card of each finding has a key (V5.6.2) | the browser knows a box without one by its place in the list. After a decision the open "Adopt" box stayed there for the next finding, its button under the mouse |
+| Tabs have a key, and what comes and goes above them or above a form is drawn into a container that is always there (V5.6.2) | the browser knows a block by its place in the page. One warning more or less, and the tabs below went back to the first one and the page to its top |
+| No form is emptied by the browser (`clear_on_submit`) (V5.6.2) | it does so at the first click; the second sends an empty form, takes the place of the first, and the file was not received |
+| Every query goes through `db.read_sql` (V5.6.2) | pandas 3 returns NaN for a missing text as soon as another row has one. NaN counts as true: it was shown as "nan" and saved as such |
 
 ## 6. V1 MVP implementation boundary
 

@@ -426,6 +426,21 @@ def connect(db_path: str = DEFAULT_DB) -> sqlite3.Connection:
     return con
 
 
+def empty_as_none(df: pd.DataFrame) -> pd.DataFrame:
+    """A text that is missing is None. pandas 3 makes it NaN as soon as another row of the column
+    has a text, and NaN counts as true: `note or ""` then gives the word "nan"."""
+    for i, t in enumerate(df.dtypes):
+        if isinstance(t, pd.StringDtype):
+            texts = df.iloc[:, i].array.to_numpy(object, na_value=None)
+            df.isetitem(i, pd.Series(texts, df.index, object))
+    return df
+
+
+def read_sql(sql: str, con, params=None) -> pd.DataFrame:
+    """Every query of the app goes through here (pandas' own read_sql gives NaN, see above)."""
+    return empty_as_none(pd.read_sql(sql, con, params=params))
+
+
 # Columns added after the original schema; ALTERed into older databases.
 _MIGRATIONS = {
     "samples": [("reuse_reason", "TEXT"), ("assertions_reused", "TEXT"),
@@ -558,8 +573,8 @@ def set_active_materiality(con, engagement_id: int, version_id: int) -> None:
 
 def read_materiality_versions(con, engagement_id: int) -> pd.DataFrame:
     """All versions, oldest first, with version_no (1, 2, ...) for display."""
-    df = pd.read_sql("SELECT * FROM materiality_versions WHERE engagement_id=? "
-                     "ORDER BY version_id", con, params=(engagement_id,))
+    df = read_sql("SELECT * FROM materiality_versions WHERE engagement_id=? "
+                  "ORDER BY version_id", con, params=(engagement_id,))
     df.insert(0, "version_no", range(1, len(df) + 1))
     return df
 
@@ -581,8 +596,8 @@ def record_scoping_run(con, engagement_id: int, te: float, sad: float,
 
 
 def read_scoping_runs(con, engagement_id: int) -> pd.DataFrame:
-    return pd.read_sql("SELECT * FROM scoping_runs WHERE engagement_id=? "
-                       "ORDER BY run_id DESC", con, params=(engagement_id,))
+    return read_sql("SELECT * FROM scoping_runs WHERE engagement_id=? "
+                    "ORDER BY run_id DESC", con, params=(engagement_id,))
 
 
 def active_materiality(con, engagement_id: int) -> dict | None:
@@ -708,8 +723,8 @@ def save_alerts(con, engagement_id: int, alerts: list[dict]) -> int:
 
 
 def read_alerts(con, engagement_id: int) -> list[dict]:
-    df = pd.read_sql("SELECT * FROM alerts WHERE engagement_id=? "
-                     "ORDER BY alert_score DESC, alert_id", con, params=(engagement_id,))
+    df = read_sql("SELECT * FROM alerts WHERE engagement_id=? "
+                  "ORDER BY alert_score DESC, alert_id", con, params=(engagement_id,))
     rows = df.astype(object).where(df.notna(), None).to_dict("records")
     return rows
 
@@ -755,10 +770,10 @@ def log_change(con, engagement_id: int, object_type: str, object_key: str,
 
 
 def read_review_log(con, engagement_id: int) -> pd.DataFrame:
-    return pd.read_sql("SELECT changed_at, object_type, object_key, from_status, "
-                       "to_status, note, changed_by FROM review_logs "
-                       "WHERE engagement_id=? ORDER BY log_id", con,
-                       params=(engagement_id,))
+    return read_sql("SELECT changed_at, object_type, object_key, from_status, "
+                    "to_status, note, changed_by FROM review_logs "
+                    "WHERE engagement_id=? ORDER BY log_id", con,
+                    params=(engagement_id,))
 
 
 # -- fuzzy transaction links (V3) --------------------------------------------
@@ -789,8 +804,8 @@ def set_transaction_link(con, engagement_id: int, candidate: dict, status: str,
 
 
 def read_transaction_links(con, engagement_id: int) -> pd.DataFrame:
-    return pd.read_sql("SELECT * FROM transaction_links WHERE engagement_id=? "
-                       "ORDER BY decided_at", con, params=(engagement_id,))
+    return read_sql("SELECT * FROM transaction_links WHERE engagement_id=? "
+                    "ORDER BY decided_at", con, params=(engagement_id,))
 
 
 def confirmed_links(con, engagement_id: int) -> list[tuple[str, str]]:
@@ -805,8 +820,8 @@ def record_sampling_run(con, engagement_id: int, method: str, params: dict,
     """Snapshot the engagement's current samples as a new sampling run."""
     import json
     act = active_materiality(con, engagement_id) or {}
-    smp = pd.read_sql("SELECT * FROM samples WHERE engagement_id=?", con,
-                      params=(engagement_id,))
+    smp = read_sql("SELECT * FROM samples WHERE engagement_id=?", con,
+                   params=(engagement_id,))
     n_t = int((smp["sample_type"] == "Target").sum()) if len(smp) else 0
     cur = con.execute(
         "INSERT INTO sampling_runs (engagement_id, run_by, method, params, "
@@ -827,13 +842,13 @@ def record_sampling_run(con, engagement_id: int, method: str, params: dict,
 
 
 def read_sampling_runs(con, engagement_id: int) -> pd.DataFrame:
-    return pd.read_sql("SELECT * FROM sampling_runs WHERE engagement_id=? "
-                       "ORDER BY run_id DESC", con, params=(engagement_id,))
+    return read_sql("SELECT * FROM sampling_runs WHERE engagement_id=? "
+                    "ORDER BY run_id DESC", con, params=(engagement_id,))
 
 
 def read_run_samples(con, run_id: int) -> list[dict]:
-    return pd.read_sql("SELECT * FROM sample_history WHERE run_id=?", con,
-                       params=(run_id,)).to_dict("records")
+    return read_sql("SELECT * FROM sample_history WHERE run_id=?", con,
+                    params=(run_id,)).to_dict("records")
 
 
 # -- audit adjustments (V3) --------------------------------------------------
@@ -857,8 +872,8 @@ def add_adjustments(con, engagement_id: int, rows: list[dict]) -> int:
 
 
 def read_adjustments(con, engagement_id: int) -> pd.DataFrame:
-    return pd.read_sql("SELECT * FROM audit_adjustments WHERE engagement_id=? "
-                       "ORDER BY adjustment_id", con, params=(engagement_id,))
+    return read_sql("SELECT * FROM audit_adjustments WHERE engagement_id=? "
+                    "ORDER BY adjustment_id", con, params=(engagement_id,))
 
 
 def delete_adjustment(con, engagement_id: int, adjustment_id: int) -> None:
@@ -894,8 +909,8 @@ def save_mus_plans(con, engagement_id: int, plans: list[dict]) -> None:
 
 
 def read_mus_plans(con, engagement_id: int) -> pd.DataFrame:
-    return pd.read_sql("SELECT * FROM mus_plans WHERE engagement_id=? ORDER BY "
-                       "entity_id, account_code", con, params=(engagement_id,))
+    return read_sql("SELECT * FROM mus_plans WHERE engagement_id=? ORDER BY "
+                    "entity_id, account_code", con, params=(engagement_id,))
 
 
 def set_audited_amounts(con, pairs: list[tuple[int, float | None]]) -> None:
@@ -925,9 +940,9 @@ def save_anomaly_scores(con, engagement_id: int, rows: list[dict],
 
 
 def read_anomaly_scores(con, engagement_id: int) -> pd.DataFrame:
-    return pd.read_sql("SELECT * FROM anomaly_scores WHERE engagement_id=? "
-                       "ORDER BY rank", con, params=(engagement_id,))
+    return read_sql("SELECT * FROM anomaly_scores WHERE engagement_id=? "
+                    "ORDER BY rank", con, params=(engagement_id,))
 
 
 def read_table(con, table: str) -> pd.DataFrame:
-    return pd.read_sql(f"SELECT * FROM {table}", con)
+    return read_sql(f"SELECT * FROM {table}", con)

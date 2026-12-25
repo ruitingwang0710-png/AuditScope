@@ -25,7 +25,7 @@ from engines import bank_checks as K
 from engines import tb_checks, tokens
 from ingest import bank as rd
 from ingest import reader
-from pages_cn import L, pick_record, status_label
+from pages_cn import L, Once, pick_record, status_label
 from pages_p1 import SEV, SEV_ICON, _ent_names, _followup_form, _money
 
 NONE = "—"
@@ -49,6 +49,7 @@ def bank_tab(c, eid: int, ctx: dict) -> None:
     have = bank.entities_with_statements(c, eid)
     with st.expander(L("导入银行流水", "Import bank statements"), expanded=not have):
         _import(c, eid, ctx)
+    Once("bk_import").said(corner=True)          # not in the box: it shuts after the first import
     if not have:
         st.info(L("尚未导入银行流水。", "No bank statements imported yet."))
         return
@@ -64,7 +65,7 @@ def bank_tab(c, eid: int, ctx: dict) -> None:
     t = st.tabs([L("余额与逐笔核对（X-12）", "Balances and matching (X-12)"),
                  L("银行存款余额调节表", "Bank reconciliation"),
                  L("流水检查（B-01～B-04）", "Statement checks (B-01..B-04)"),
-                 L("资金流水提示", "Fund-flow prompts")])
+                 L("资金流水提示", "Fund-flow prompts")], key="bk_tabs")
     with t[0]:
         _matching(c, eid, ctx, ent, r)
     with t[1]:
@@ -161,8 +162,9 @@ def _import(c, eid: int, ctx: dict) -> None:
                 hide_index=True, width="stretch")
     if not res["txns"]:
         return
-    if st.button(L("确认导入并核对（X-12）", "Import and check (X-12)"), type="primary",
-                 key="bk_go"):
+    once = Once("bk_import")
+    if once(st.button(L("确认导入并核对（X-12）", "Import and check (X-12)"), type="primary",
+                      key=once.key)):
         try:
             if fid is None:
                 fid, _ = intake.store_file(c, eid, content, name, bank.DOC_TYPE, ctx["me"],
@@ -173,12 +175,12 @@ def _import(c, eid: int, ctx: dict) -> None:
             st.error(str(err))
             return
         rep = sum(x["replaced"] for x in out["statements"])
-        st.success(L(f"已导入 {len(out['statements'])} 个账户、{sum(x['txns'] for x in out['statements'])}"
-                     f" 笔流水" + (f"；替换了期间重叠的旧流水 {rep} 份" if rep else "") + "。已运行 X-12。",
-                     f"Imported {len(out['statements'])} account(s), "
-                     f"{sum(x['txns'] for x in out['statements'])} transactions"
-                     + (f"; replaced {rep} overlapping statement(s)" if rep else "")
-                     + ". X-12 run."))
+        n = sum(x["txns"] for x in out["statements"])
+        once.done(f"已导入 {len(out['statements'])} 个账户、{n} 笔流水"
+                  + (f"；替换了期间重叠的旧流水 {rep} 份" if rep else "") + "。已运行 X-12。",
+                  f"Imported {len(out['statements'])} account(s), {n} transactions"
+                  + (f"; replaced {rep} overlapping statement(s)" if rep else "")
+                  + ". X-12 run.")
 
 
 def _field_editor(p: dict, sheet: str) -> dict[str, int]:
@@ -259,9 +261,12 @@ def _accounts(c, eid: int, ctx: dict, ent: int) -> None:
         code = cc[1].selectbox(L("银行存款明细科目", "Ledger account"), codes,
                                index=codes.index(cur) if cur in codes else 0,
                                format_func=names.get, key="bk_map_code")
-        if cc[2].button(L("保存并重新核对", "Save and re-run"), width="stretch", key="bk_map_go"):
+        once = Once("bk_map")
+        if once(cc[2].button(L("保存并重新核对", "Save and re-run"), width="stretch",
+                             key=once.key)):
             bank.set_ledger(c, eid, ent, acct, code, ctx["me"])
-            st.rerun()
+            once.done("已保存并重新核对。", "Saved and checked again.")
+    once.said()
     if ctx.get("audit"):                                  # V4.5
         with st.expander(L("查看完整账号（须写明理由，记入操作日志）",
                            "Reveal a full account number (reason required, logged)")):
@@ -338,9 +343,11 @@ def _matching(c, eid: int, ctx: dict, ent: int, r: dict) -> None:
                   + (L("；之后序时账或科目余额表有变化，请重新运行。",
                        "; the journal or trial balance changed since - re-run.")
                      if changed else ""))
-    if cc[1].button(L("重新运行 X-12", "Re-run X-12"), width="stretch", key="bk_rerun"):
+    once = Once("bk_rerun")
+    if once(cc[1].button(L("重新运行 X-12", "Re-run X-12"), width="stretch", key=once.key)):
         bank.run_check(c, eid, ctx["me"])
-        st.rerun()
+        once.done("已重新运行 X-12。", "X-12 re-run.")
+    once.said()
     det = planning.cross_results(c, eid)
     det = det[(det["check_id"].isin(bank.CHECK_IDS)) & (det["entity_id"] == ent)
               & (det["status"] != tb_checks.PASSED)] if len(det) else det
@@ -469,7 +476,8 @@ def _flags(c, eid: int, ctx: dict, ent: int) -> None:
             for x in fl.itertuples()}
     k = pick_record(st, L("处理提示", "Review a prompt"), keys, "bk_flag_key")
     row = fl[fl["flag_key"] == k].iloc[0]
-    with st.form(f"bk_rev_{k}"):
+    once = Once("bk_rev")
+    with st.form(f"{once.key}_{k}"):
         stt = st.selectbox(L("处理结果", "Outcome"), fieldwork.REVIEW_STATUSES,
                            index=fieldwork.REVIEW_STATUSES.index(row["review_status"])
                            if row["review_status"] in fieldwork.REVIEW_STATUSES else 0,
@@ -477,12 +485,13 @@ def _flags(c, eid: int, ctx: dict, ent: int) -> None:
         note = st.text_area(L("处理说明（取得的解释、合同或协议、追加的程序）",
                               "Note (explanation, contract or agreement, procedures)"),
                             row["review_note"] or "")
-        if st.form_submit_button(L("保存", "Save")):
+        if once(st.form_submit_button(L("保存", "Save"))):
             try:
                 bank.save_review(c, eid, k, stt, note, ctx["me"])
-                st.rerun()
+                once.done("已保存处理结果。", "Outcome saved.")
             except ValueError as err:
                 st.error(str(err))
+    once.said()
 
 
 # ----------------------------------------------------------------- samples

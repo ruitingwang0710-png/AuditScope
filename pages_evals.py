@@ -315,7 +315,7 @@ def page_evals(ctx: dict) -> None:
     ms = evals.marks(rec)
     _numbers(rec, ms)
     have = [p for p in PLANTED if ms.get(p)]
-    for tab, p in zip(st.tabs([_group(p) for p in have]) if have else [], have):
+    for tab, p in zip(st.tabs([_group(p) for p in have], key="ev_tabs") if have else [], have):
         with tab:
             _cases(ms[p], p)
     _notes(ms)

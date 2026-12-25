@@ -164,7 +164,7 @@ def statements(c, eid: int, current_only: bool = True) -> pd.DataFrame:
          "f.file_id=s.file_id WHERE s.engagement_id=?")
     if current_only:
         q += " AND s.is_current=1"
-    return pd.read_sql(q + " ORDER BY s.entity_id, s.account_number, s.period_start", c,
+    return db.read_sql(q + " ORDER BY s.entity_id, s.account_number, s.period_start", c,
                        params=(eid,))
 
 
@@ -176,7 +176,7 @@ def txns(c, eid: int, entity_id: int, account: str | None = None) -> list[dict]:
     if account:
         q += " AND t.account_number=?"
         args.append(protect.as_token(account))
-    df = pd.read_sql(q + " ORDER BY t.account_number, s.period_start, s.statement_id, t.seq", c,
+    df = db.read_sql(q + " ORDER BY t.account_number, s.period_start, s.statement_id, t.seq", c,
                      params=args)
     out = []
     for i, r in enumerate(_records(df)):
@@ -473,7 +473,7 @@ def run_check(c, eid: int, by: str | None = None) -> list[dict]:
 
 
 def flags(c, eid: int) -> pd.DataFrame:
-    return pd.read_sql("SELECT f.*, e.entity_name, r.status AS review_status, r.note AS "
+    return db.read_sql("SELECT f.*, e.entity_name, r.status AS review_status, r.note AS "
                        "review_note, r.further_procedure, r.reviewed_by, r.reviewed_at FROM "
                        "bank_flags f LEFT JOIN legal_entities e ON e.entity_id=f.entity_id "
                        "LEFT JOIN je_flag_reviews r ON r.engagement_id=f.engagement_id AND "
@@ -540,7 +540,7 @@ def sample_rows(c, eid: int, samples: pd.DataFrame) -> dict[str, list[dict]]:
     """transaction_hash -> bank lines, for samples drawn from a journal population."""
     if not len(samples) or not entities_with_statements(c, eid):
         return {}
-    tx = pd.read_sql("SELECT t.transaction_hash, t.document_number, p.entity_id FROM "
+    tx = db.read_sql("SELECT t.transaction_hash, t.document_number, p.entity_id FROM "
                      "transactions t JOIN populations p ON p.population_id=t.population_id "
                      "WHERE t.source='journal' AND p.engagement_id=?", c, params=(eid,))
     tx = tx[tx["transaction_hash"].isin(set(samples["transaction_hash"]))]

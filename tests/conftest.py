@@ -37,3 +37,19 @@ def agents_demo(agents_master, tmp_path):
     yield path, agents_master[1], c
     c.close()
     agents.JOBS.pop(path, None)
+
+
+# V5.6.1 / V5.6.2: a workspace to open the pages with
+@pytest.fixture
+def home(agents_master, tmp_path, monkeypatch):
+    """A workspace of its own with the 华辰 demo; no key, account or file of the user's."""
+    import pages_cn
+    from registry import Registry
+    h = str(tmp_path / "home")
+    reg = Registry(h)
+    reg.create_user("lead", "Lead", "Admin", "only-for-this-test")
+    shutil.copyfile(agents_master[0], reg.engagement_path(reg.create_engagement("华辰", "lead")))
+    monkeypatch.setenv("AUDITSCOPE_HOME", h)
+    monkeypatch.setenv("AUDITSCOPE_CONFIG", str(tmp_path / "cfg"))
+    monkeypatch.setattr(pages_cn, "DOUBLE_CLICK", 0)     # each press here is meant, however fast
+    return h

@@ -7,9 +7,9 @@ for as long as the field is on the page."""
 import ast
 import json
 import pathlib
+import re
 import shutil
 
-import pytest
 from streamlit.proto.WidgetStates_pb2 import WidgetState, WidgetStates
 from streamlit.testing.v1 import AppTest
 from streamlit.testing.v1.element_tree import Widget
@@ -69,12 +69,17 @@ class Browser:
         self.shown[w.id] = [text] if w.type in ("multiselect", "button_group") else text
         self.click()
 
-    def click(self, button: str | None = None, fragment: str = "") -> None:
-        """Press a button (by its key, or its form), or without one anything else on the page."""
-        if button:
-            next(x for x in self.at.button if button in (x.key, x.form_id)).click()
+    def button(self, name: str):
+        """By its key or its form; the count that Once puts into them is left out."""
+        return next(x for x in self.at.button if name in (
+            re.sub(r"#\d+", "", k or "") for k in (x.key, x.form_id)))
+
+    def states(self) -> WidgetStates:
+        """What the browser sends with a click: of the buttons only the one pressed."""
         states = WidgetStates()
         for w in (x for x in self.at._tree if isinstance(x, Widget)):
+            if w.type == "button" and not w.value:
+                continue
             if w.id not in self.shown:
                 states.widgets.append(w._widget_state)
                 continue
@@ -84,19 +89,13 @@ class Browser:
             elif text is not None:
                 s.string_value = text
             states.widgets.append(s)
-        self._look(self.at._run(states, fragment_id=fragment))
+        return states
 
-
-@pytest.fixture
-def home(agents_master, tmp_path, monkeypatch):
-    """A workspace of its own with the 华辰 demo; no key, account or file of the user's."""
-    h = str(tmp_path / "home")
-    reg = Registry(h)
-    reg.create_user("lead", "Lead", "Admin", "only-for-this-test")
-    shutil.copyfile(agents_master[0], reg.engagement_path(reg.create_engagement("华辰", "lead")))
-    monkeypatch.setenv("AUDITSCOPE_HOME", h)
-    monkeypatch.setenv("AUDITSCOPE_CONFIG", str(tmp_path / "cfg"))
-    return h
+    def click(self, button: str | None = None, fragment: str = "") -> None:
+        """Press a button, or without one anything else on the page."""
+        if button:
+            self.button(button).click()
+        self._look(self.at._run(self.states(), fragment_id=fragment))
 
 
 def _open(page: str | None, lang: str = "zh") -> Browser:
@@ -197,7 +196,7 @@ def test_a_new_misstatement_is_added_once(home):
     b.at.text_input(key="mis_dis_0").set_value("附注缺少担保事项")
     b.at.number_input(key="mis_amt_0").set_value(1000.0)
     b.click("mis_save_0")
-    b.click(next(x.key for x in b.at.button if (x.key or "").startswith("mis_save_")))
+    b.click(f"mis_save_{b.at.session_state['mis_sel']}")
     assert c.execute("SELECT COUNT(*) FROM misstatements WHERE description = '关联方担保未披露'"
                      ).fetchone()[0] == 1
     assert b.text("mis_sel").endswith(" 关联方担保未披露")

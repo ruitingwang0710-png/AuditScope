@@ -119,7 +119,7 @@ def invoices(c, eid: int, entity_id: int | None = None,
     if side:
         q += " AND i.direction=?"
         args.append(side)
-    return pd.read_sql(q + " ORDER BY i.entity_id, i.issue_date, i.invoice_number", c,
+    return db.read_sql(q + " ORDER BY i.entity_id, i.issue_date, i.invoice_number", c,
                        params=args)
 
 
@@ -216,7 +216,7 @@ def sample_invoices(c, eid: int, samples: pd.DataFrame) -> dict[str, dict]:
     """
     if not len(samples) or not entities_with_invoices(c, eid):
         return {}
-    tx = pd.read_sql("SELECT t.transaction_hash, t.document_number, p.entity_id FROM "
+    tx = db.read_sql("SELECT t.transaction_hash, t.document_number, p.entity_id FROM "
                      "transactions t JOIN populations p ON p.population_id=t.population_id "
                      "WHERE t.source='journal' AND p.engagement_id=?", c, params=(eid,))
     tx = tx[tx["transaction_hash"].isin(set(samples["transaction_hash"]))]

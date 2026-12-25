@@ -101,7 +101,7 @@ PROFILE_FIELDS = ["client_name", "group_name", "project_name", "financial_year",
 
 
 def get_profile(c) -> dict | None:
-    df = pd.read_sql("SELECT * FROM engagements ORDER BY engagement_id LIMIT 1", c)
+    df = db.read_sql("SELECT * FROM engagements ORDER BY engagement_id LIMIT 1", c)
     return _records(df)[0] if len(df) else None
 
 
@@ -175,7 +175,7 @@ def file_content(c, file_id: int) -> bytes:
 
 
 def list_files(c, eid: int) -> pd.DataFrame:
-    return pd.read_sql("SELECT f.file_id, f.original_name, f.doc_type, f.doc_stage, "
+    return db.read_sql("SELECT f.file_id, f.original_name, f.doc_type, f.doc_stage, "
                        "e.entity_name, f.status, f.data_version, f.amount_unit, "
                        "f.validation_status, f.uploaded_by, f.uploaded_at, f.size_bytes, "
                        "f.file_hash FROM source_files f LEFT JOIN legal_entities e "
@@ -283,7 +283,7 @@ def confirm_tb(c, eid: int, entity_id: int, file_id: int, sheet: str, result: di
 
 
 def datasets(c, eid: int) -> pd.DataFrame:
-    return pd.read_sql("SELECT d.dataset_id, e.entity_name, d.entity_id, d.tb_kind, "
+    return db.read_sql("SELECT d.dataset_id, e.entity_name, d.entity_id, d.tb_kind, "
                        "d.tb_stage, d.version_no, d.is_current, d.period_start, d.period_end, "
                        "d.amount_unit, d.currency, d.is_complete_ledger, d.confirmed_by, "
                        "d.confirmed_at, f.original_name, d.source_sheet, "
@@ -296,7 +296,7 @@ def datasets(c, eid: int) -> pd.DataFrame:
 
 
 def dataset(c, dataset_id: int) -> dict:
-    df = pd.read_sql("SELECT * FROM tb_datasets WHERE dataset_id=?", c, params=(dataset_id,))
+    df = db.read_sql("SELECT * FROM tb_datasets WHERE dataset_id=?", c, params=(dataset_id,))
     if not len(df):
         raise ValueError("数据版本不存在")
     d = _records(df)[0]
@@ -319,7 +319,7 @@ def current_dataset_id(c, eid: int, entity_id: int, kind: str = "本期",
 
 
 def lines(c, dataset_id: int) -> list[dict]:
-    df = pd.read_sql("SELECT * FROM tb_lines WHERE dataset_id=? ORDER BY line_id", c,
+    df = db.read_sql("SELECT * FROM tb_lines WHERE dataset_id=? ORDER BY line_id", c,
                      params=(dataset_id,)).rename(columns=_LINE_COLS)
     return _records(df)
 
@@ -394,7 +394,7 @@ def validation_table(c, eid: int, current_only: bool = True) -> pd.DataFrame:
          "AND f.item_key=r.item_key WHERE r.engagement_id=?"
          + (" AND d.is_current=1" if current_only else "") +
          " ORDER BY e.entity_name, d.tb_kind, r.check_id, r.result_id")
-    return pd.read_sql(q, c, params=(eid,))
+    return db.read_sql(q, c, params=(eid,))
 
 
 def save_followup(c, eid: int, item_key: str, mgmt: str | None, auditor: str | None,
@@ -416,12 +416,12 @@ def cross_document_checks(c, eid: int) -> list[dict]:
     runs X-01/X-03..X-06, module 9 runs X-02 when a journal is confirmed), or
     which document is missing / that the check has not been run.
     """
-    have = set(pd.read_sql("SELECT DISTINCT doc_type FROM source_files WHERE "
+    have = set(db.read_sql("SELECT DISTINCT doc_type FROM source_files WHERE "
                            "engagement_id=?", c, params=(eid,))["doc_type"])
     ents = entities(c, eid)
     if ents:
         have.add("集团架构及子公司清单")
-    stored = pd.read_sql(
+    stored = db.read_sql(
         "SELECT r.check_id, r.status, r.cause FROM cross_check_results r WHERE "
         "r.engagement_id=? AND (r.scope='cross' OR (r.scope='journal' AND r.ref_id IN "
         "(SELECT jds_id FROM journal_datasets WHERE is_current=1 AND engagement_id=?)))",
@@ -567,12 +567,12 @@ def entities_from_sheet(sheet: reader.Sheet) -> tuple[list[dict], dict]:
 
 
 def entities(c, eid: int) -> list[dict]:
-    return _records(pd.read_sql("SELECT * FROM legal_entities WHERE engagement_id=? "
+    return _records(db.read_sql("SELECT * FROM legal_entities WHERE engagement_id=? "
                                 "ORDER BY is_parent DESC, entity_id", c, params=(eid,)))
 
 
 def entity(c, entity_id: int) -> dict | None:
-    df = pd.read_sql("SELECT * FROM legal_entities WHERE entity_id=?", c, params=(entity_id,))
+    df = db.read_sql("SELECT * FROM legal_entities WHERE entity_id=?", c, params=(entity_id,))
     return _records(df)[0] if len(df) else None
 
 
@@ -641,7 +641,7 @@ def save_entities(c, eid: int, rows: list[dict], by: str, source: str = "手工�
 
 # ----------------------------------------------------------------- components
 def components(c, eid: int) -> list[dict]:
-    comps = _records(pd.read_sql("SELECT * FROM audit_components WHERE engagement_id=? "
+    comps = _records(db.read_sql("SELECT * FROM audit_components WHERE engagement_id=? "
                                  "ORDER BY component_id", c, params=(eid,)))
     links = c.execute("SELECT ce.component_id, e.entity_name FROM component_entities ce "
                       "JOIN legal_entities e ON e.entity_id=ce.entity_id").fetchall()
@@ -706,7 +706,7 @@ def suggest_components(c, eid: int, by: str) -> int:
 
 # ----------------------------------------------------------------- mapping
 def _mapping_rows(c, eid: int, entity_id: int) -> dict[str, dict]:
-    df = pd.read_sql("SELECT * FROM account_mappings WHERE engagement_id=? AND entity_id=?",
+    df = db.read_sql("SELECT * FROM account_mappings WHERE engagement_id=? AND entity_id=?",
                      c, params=(eid, entity_id))
     return {r["client_code"]: r for r in _records(df)}
 
@@ -801,7 +801,7 @@ def mapping_table(c, eid: int, entity_id: int) -> pd.DataFrame:
                      "score": r.get("score"), "status": r["status"],
                      "reason": r.get("reason"), "version": r.get("mapping_version"),
                      "decided_by": r.get("decided_by")})
-    df = pd.DataFrame(rows)
+    df = db.empty_as_none(pd.DataFrame(rows))
     if len(df):
         df = df.sort_values("client_code").reset_index(drop=True)
     return df
@@ -888,7 +888,7 @@ CNY = ("CNY", "RMB", "人民币")
 
 
 def fx_rate(c, eid: int, entity_id: int) -> dict | None:
-    df = pd.read_sql("SELECT * FROM fx_rates WHERE engagement_id=? AND entity_id=?", c,
+    df = db.read_sql("SELECT * FROM fx_rates WHERE engagement_id=? AND entity_id=?", c,
                      params=(eid, entity_id))
     return _records(df)[0] if len(df) else None
 

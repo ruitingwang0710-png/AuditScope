@@ -33,7 +33,7 @@ from engines import risk_ops as R
 from engines import tokens as T
 from engines import user_days as U
 from engines.safe_export import csv_bytes, text_only
-from pages_cn import L, distinct, status_label
+from pages_cn import L, Once, distinct, status_label
 from pages_p1 import SEV, SEV_ICON
 
 STATUS_REVIEW = {"Open": ("待处理", "Open"), "Under review": ("复核中", "Under review"),
@@ -68,22 +68,25 @@ def reveal_widget(c, ctx: dict, options: list[tuple[str, str]], key: str) -> Non
         st.caption(L("没有可查看的号码。", "Nothing to reveal."))
         return
     labels = distinct(dict(options))
-    with st.form(f"reveal_{key}", clear_on_submit=True):
+    once = Once(f"reveal_{key}")
+    with st.form(once.key):
         tok = st.selectbox(L("号码", "Number"), list(labels), format_func=labels.get)
         reason = st.text_input(L("理由（将记录在操作日志中）", "Reason (written to the access log)"),
                                placeholder=L("例如：编制银行询证函", "e.g. preparing a bank "
                                                                   "confirmation"))
         go = st.form_submit_button(L("查看完整号码", "Reveal"))
-    if go:
+    if once(go):
         try:
             full = protect.reveal(c, tok, by=ctx["username"], reason=reason,
                                   audit=lambda by, t, r: ctx["audit"]("reveal", r, obj=t))
+            once.done(f"{labels[tok]}：已记录查看理由。完整号码只显示这一次：",
+                      f"{labels[tok]}: reason recorded. The full number is shown this once:",
+                      more=full)
         except (ValueError, protect.KeyMismatchError) as e:
             st.error(str(e))
-            return
-        st.success(L(f"{labels[tok]}：已记录查看理由。完整号码只显示这一次：",
-                     f"{labels[tok]}: reason recorded. The full number is shown this once:"))
-        st.code(full, language=None)
+    once.said()
+    if once.more:
+        st.code(once.more, language=None)
 
 
 def bank_reveal_options(c, eid: int) -> list[tuple[str, str]]:
@@ -111,7 +114,7 @@ def page_security(ctx: dict) -> None:
         return
     tabs = st.tabs([L("概览", "Overview"), L("敏感数据清单", "Sensitive data"),
                     L("加密与密钥", "Encryption & key"), L("操作日志", "Access log"),
-                    L("行为风险提示", "Behaviour prompts")])
+                    L("行为风险提示", "Behaviour prompts")], key="sec_tabs")
     c = ctx["con"]()
     try:
         with tabs[0]:
@@ -235,19 +238,21 @@ def _inventory(c, ctx: dict) -> None:
     if len(todo):
         with st.expander(L("记录保留或整改决定（个人信息）", "Record a decision (personal data)"),
                          expanded=bool((todo["status"] == "Warning").any())):
-            with st.form("inv_decide", clear_on_submit=True):
+            once = Once("inv_decide")
+            with st.form(once.key):
                 item = st.selectbox(L("列", "Column"), list(todo["item"]))
                 dec = st.radio(L("决定", "Decision"), list(security.DECISIONS),
                                format_func=lambda d: _t(security.DECISIONS[d]), horizontal=True)
                 reason = st.text_input(L("理由", "Reason"), placeholder=L(
                     "例如：JE-07 需要比对制单人与审核人", "e.g. JE-07 compares preparer and "
                                                     "reviewer"))
-                if st.form_submit_button(L("保存", "Save")):
+                if once(st.form_submit_button(L("保存", "Save"))):
                     try:
                         security.decide(c, item, dec, reason, ctx["me"])
-                        st.rerun()
+                        once.done(f"已记录 {item} 的决定。", f"Decision on {item} recorded.")
                     except ValueError as e:
                         st.error(str(e))
+        once.said(corner=True)                   # not in the box: it shuts after the last one
     st.caption(L("L4（敏感个人信息）只能通过令牌化或加密满足要求，不能以“保留理由”代替。",
                  "L4 (sensitive personal information) is met only by tokens or encryption, "
                  "not by a reason to keep it."))
@@ -412,11 +417,10 @@ def _behaviour(ctx: dict) -> None:
                      f"{res['period'][1]:%Y-%m-%d} ({st_['timezone']} time)"))
     cases, _day = security.case_views(reg, res["flags"], src, st_)
     judged, day = security.case_views(reg, res["flags"], src, st_, simulated)
-    if msg := st.session_state.pop("ds_done", None):
-        st.toast(msg, icon="✅")
+    Once("ds").said()
     t = st.tabs([L("提示与案件", "Prompts & cases"), L("规则效果", "Rule results"),
                  L("阈值回测", "Try parameters"), L("模型发现", "Found by the model"),
-                 L("运营报告", "Report")])
+                 L("运营报告", "Report")], key="ds_tabs")
     with t[0]:
         _coverage(res)
         _cases(ctx, cases, st_)
@@ -494,14 +498,14 @@ def _cases(ctx: dict, cases: list[dict], st_: dict) -> None:
         _case(ctx, labels[pick], st_)
 
 
-def _do(message: str, fn, *args, **kw) -> None:
+def _do(once: Once, zh: str, en: str, fn, *args) -> None:
     try:
-        fn(*args, **kw)
+        fn(*args)
     except ValueError as e:
         st.error(str(e))
         return
-    st.session_state["ds_done"] = message
-    st.rerun()
+    once.say(f"✅ {zh}", f"✅ {en}", "toast")
+    once.done()
 
 
 def _case(ctx: dict, x: dict, st_: dict) -> None:
@@ -549,6 +553,7 @@ def _steps(ctx: dict, x: dict, st_: dict) -> None:
     people = [u["username"] for u in reg.list_users()
               if u["active"] and u["role"] in ("Reviewer", "Admin") and u["username"] != x["user"]]
     day = SC.today(st_["timezone"])
+    once = Once("ds")
     if x["status"] in R.ACTIVE:
         if not people:
             st.warning(L("没有其他在用的复核人或管理员可以处理这条提示。",
@@ -561,8 +566,8 @@ def _steps(ctx: dict, x: dict, st_: dict) -> None:
                                  if x["owner"] in people else 0)
             due = st.date_input(L("处理期限", "Due"), x["due"] or R.add_working_days(
                 day, st_["case_sla_days"][x["severity"]]))
-            if st.form_submit_button(L("分派", "Assign")):
-                _do(L("已分派。", "Assigned."), SC.assign, reg, x, owner, due, me, st_)
+            if once(st.form_submit_button(L("分派", "Assign"), key=once.key + "_assign")):
+                _do(once, "已分派。", "Assigned.", SC.assign, reg, x, owner, due, me, st_)
         with b:
             st.markdown(L("**处置**", "**Decide**"))
             o = st.radio(L("结论", "Outcome"), list(R.OUTCOMES), key=f"ds_out_{k}",
@@ -582,8 +587,9 @@ def _steps(ctx: dict, x: dict, st_: dict) -> None:
                     who = st.selectbox(L("整改负责人", "Action owner"), people)
                     by_when = st.date_input(L("整改期限", "Action due"),
                                             R.add_working_days(day, 10))
-                if st.form_submit_button(L("保存处置", "Save the decision"), type="primary"):
-                    _do(L("已处置。", "Decided."), SC.decide, reg, x, o, why, me, st_, act, who,
+                if once(st.form_submit_button(L("保存处置", "Save the decision"), type="primary",
+                                              key=once.key + "_decide")):
+                    _do(once, "已处置。", "Decided.", SC.decide, reg, x, o, why, me, st_, act, who,
                         by_when)
         return
     if x["status"] == "Escalated" and x["action"]:
@@ -592,23 +598,26 @@ def _steps(ctx: dict, x: dict, st_: dict) -> None:
             note = st.text_input(L("验证情况", "What was checked") if done else
                                  L("整改完成情况", "What was done"))
             if not done:
-                if st.form_submit_button(L("登记整改完成", "Mark the action done"), type="primary"):
-                    _do(L("已登记，等待他人验证。", "Recorded; someone else has to check it."),
+                if once(st.form_submit_button(L("登记整改完成", "Mark the action done"),
+                                              type="primary", key=once.key + "_action")):
+                    _do(once, "已登记，等待他人验证。", "Recorded; someone else has to check it.",
                         SC.complete_action, reg, x, note, me, st_)
             else:
                 st.caption(L("须由完成人以外的人验证。", "Someone other than who did it checks."))
                 a, b = st.columns(2)
-                if a.form_submit_button(L("验证通过，关闭案件", "Accept and close"), type="primary"):
-                    _do(L("案件已关闭。", "Case closed."), SC.verify_action, reg, x, True, note, me,
-                        st_)
-                if b.form_submit_button(L("不通过，退回整改", "Reject")):
-                    _do(L("已退回整改。", "Sent back."), SC.verify_action, reg, x, False, note, me,
-                        st_)
+                if once(a.form_submit_button(L("验证通过，关闭案件", "Accept and close"),
+                                             type="primary", key=once.key + "_close")):
+                    _do(once, "案件已关闭。", "Case closed.", SC.verify_action, reg, x, True, note,
+                        me, st_)
+                if once(b.form_submit_button(L("不通过，退回整改", "Reject"),
+                                             key=once.key + "_back")):
+                    _do(once, "已退回整改。", "Sent back.", SC.verify_action, reg, x, False, note,
+                        me, st_)
     with st.form(f"ds_reopen_{k}"):
         why = st.text_input(L("重新打开的理由", "Reason to reopen"))
-        if st.form_submit_button(L("重新打开", "Reopen")):
-            _do(L("已重新打开，期限重新计算。", "Reopened with a new deadline."), SC.reopen, reg, x,
-                why, me, st_)
+        if once(st.form_submit_button(L("重新打开", "Reopen"), key=once.key + "_reopen")):
+            _do(once, "已重新打开，期限重新计算。", "Reopened with a new deadline.", SC.reopen, reg,
+                x, why, me, st_)
 
 
 # ----------------------------------------------------------------- rule results
@@ -749,9 +758,10 @@ def _model(ctx: dict, events: list[dict], src: str, st_: dict, flags: list[dict]
     if todo:
         a, b = st.columns([3, 1], vertical_alignment="bottom")
         pick = a.selectbox(L("建案", "File as a case"), list(todo), key="ds_model_pick")
-        if b.button(L("建案", "File"), key="ds_model_file") and pick in todo:
-            _do(L("已建案，见“提示与案件”。", "Filed: see Prompts & cases."), SC.file, ctx["reg"],
-                U.as_flag(todo[pick], src), ctx["username"], st_)
+        once = Once("ds")
+        if once(b.button(L("建案", "File"), key=once.key + "_file")) and pick in todo:
+            _do(once, "已建案，见“提示与案件”。", "Filed: see Prompts & cases.", SC.file,
+                ctx["reg"], U.as_flag(todo[pick], src), ctx["username"], st_)
 
 
 # ----------------------------------------------------------------- the report
@@ -855,7 +865,10 @@ def _params(ctx: dict, st_: dict) -> dict | None:
             int(st_["case_sla_days"][s]))) for i, s in enumerate(("High", "Medium", "Low"))}
         go, keep = st.columns(2)
         trial = go.form_submit_button(L("回测这些参数", "Try these values"), type="primary")
-        if keep.form_submit_button(L("保存参数", "Save"), disabled=not ctx["can_admin"]):
+        once = Once("ds")
+        if once(keep.form_submit_button(L("保存参数", "Save"), disabled=not ctx["can_admin"],
+                                        key=once.key + "_params")):
+            st.session_state.pop("ds_candidate", None)
             me = ctx["username"]
             if sla != st_["case_sla_days"]:
                 ctx["reg"].set_security_setting("case_sla_days", sla, me)
@@ -866,7 +879,6 @@ def _params(ctx: dict, st_: dict) -> dict | None:
             changed = {k: v for k, v in new.items() if v != B.DEFAULTS.get(k)}
             if changed != (st_.get("rule_params") or {}):
                 ctx["reg"].set_security_setting("rule_params", changed, me)
-            st.session_state.pop("ds_candidate", None)
-            st.session_state["ds_done"] = L("参数已保存。", "Parameters saved.")
-            st.rerun()
+            once.say("✅ 参数已保存。", "✅ Parameters saved.", "toast")
+            once.done()
     return new if trial else None

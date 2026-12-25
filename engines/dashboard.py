@@ -550,8 +550,8 @@ def activity_feed(facts: dict, limit: int = 12) -> list[dict[str, Any]]:
         obj = r.get("object_key")
         if r.get("object_type") == "alert" and obj in alerts:
             obj = f"{alerts[obj]['alert_type']} ({obj})"
-        what = (f"{str(r.get('object_type') or '').capitalize()} {obj}: "
-                f"{r.get('from_status')} -> {r.get('to_status')}")
+        was = "" if _blank(r.get("from_status")) else f"{r['from_status']} -> "
+        what = f"{str(r.get('object_type') or '').capitalize()} {obj}: {was}{r.get('to_status')}"
         if not _blank(r.get("note")):
             what += f" - {r['note']}"
         ev.append({"at": r.get("changed_at"), "who": r.get("changed_by"), "what": what})

@@ -1186,7 +1186,7 @@ AuditScope/
 │   ├── agent_score.py        #   V5.1: the answer key and the marking
 │   ├── rating.py             #   V5.2: how strong a finding may sound, from the records it cites
 │   └── reading.py            #   V5.3: is a figure called what the record calls it?
-├── tests/                    # 773 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
+├── tests/                    # 828 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
 ├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
@@ -1202,7 +1202,7 @@ AuditScope/
 │   ├── TIMELINE.md           # 6-week delivery plan
 │   ├── INTERVIEW_NOTES.md    # resume bullets + talking points
 │   └── screenshots/
-└── .streamlit/config.toml    # theme
+└── .streamlit/config.toml    # theme, this computer only, one click at a time
 ```
 
 ## Input files
@@ -1255,7 +1255,8 @@ model), **V5.1** (what the agents left out, test papers), **V5.2** (fewer false 
 **V5.3** (misread records; V5.3.1: right findings no longer refused), **V5.4** (a second
 group to test the agents on), **V5.5** (what that group showed, repaired) and **V5.6** (a
 third group as the unseen test, two repairs; V5.6.1: what is on screen is what is
-saved, after a switch of language or engagement too) are delivered.
+saved, after a switch of language or engagement too; V5.6.2: a click does its work
+once and says so) are delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,

@@ -21,7 +21,7 @@ import llm
 import pages_evals
 import planning
 from engines import risk
-from pages_cn import L
+from pages_cn import L, Once
 
 VERDICT = {"支持": (":material/check_circle: 支持", ":material/check_circle: Supported"),
            "证据不足": (":material/help: 证据不足", ":material/help: Not enough evidence"),
@@ -142,8 +142,14 @@ def _progress(path: str, eid: int, run_id: int) -> None:
 
 
 # ----------------------------------------------------------------- findings
+def _refused(e: ValueError) -> None:
+    """In the corner, too: low in the window the box is cut off right below its button."""
+    st.error(str(e))
+    st.toast(str(e), icon=":material/error:")
+
+
 def _decide(c, eid: int, f: dict, ctx: dict) -> None:
-    fid = f["finding_id"]
+    fid, once = f["finding_id"], Once("ag")
     cc = st.columns([1, 1, 3])
     with cc[0].popover(L("采纳", "Adopt"), icon=":material/check:", width="stretch"):
         to = st.radio(L("采纳方式", "How"), list(TARGETS), format_func=lambda k: L(*TARGETS[k]),
@@ -164,30 +170,32 @@ def _decide(c, eid: int, f: dict, ctx: dict) -> None:
             kw["item"] = st.text_input(L("资料名称", "Document"), key=f"ag_item_{fid}",
                                        placeholder=L("例如：代付协议", "e.g. payment agreement"))
         note = st.text_input(L("备注（可选）", "Note (optional)"), key=f"ag_note_{fid}")
-        if st.button(L("确认采纳", "Adopt"), key=f"ag_ok_{fid}", type="primary"):
+        if once(st.button(L("确认采纳", "Adopt"), key=f"{once.key}_ok_{fid}", type="primary")):
             try:
                 link = agents.adopt(c, eid, fid, ctx["me"], note, **kw)
             except ValueError as e:
-                st.error(str(e))
+                _refused(e)
             else:
-                st.session_state["ag_flash"] = L("已采纳", "Adopted") + (f"：{link}" if link
-                                                                        else "")
-                st.rerun()
+                once.say("✅ 已采纳" + (f"：{link}" if link else ""),
+                         "✅ Adopted" + (f": {link}" if link else ""), "toast")
+                once.done()
     with cc[1].popover(L("驳回", "Reject"), icon=":material/close:", width="stretch"):
         why = st.text_input(L("驳回理由", "Reason"), key=f"ag_why_{fid}")
-        if st.button(L("确认驳回", "Reject"), key=f"ag_no_{fid}"):
+        if once(st.button(L("确认驳回", "Reject"), key=f"{once.key}_no_{fid}")):
             try:
                 agents.reject(c, eid, fid, why, ctx["me"])
             except ValueError as e:
-                st.error(str(e))
+                _refused(e)
             else:
-                st.session_state["ag_flash"] = L("已驳回", "Rejected")
-                st.rerun()
+                once.say("✅ 已驳回", "✅ Rejected", "toast")
+                once.done()
 
 
 def _card(c, eid: int, f: dict, ctx: dict) -> None:
     color, sev_en = SEV[f["severity"]]
-    with st.container(border=True):
+    # With a key: the browser knows a box without one by its place in the list. After a decision
+    # the "Adopt" box stayed open there for the next finding, its button under the mouse.
+    with st.container(border=True, key=f"ag_card_{f['finding_id']}"):
         st.markdown(f":{color}-badge[{L(f['severity'], sev_en)}] **{f['title']}**")
         st.caption(" · ".join(x for x in (
             f"#{f['finding_id']}", _name(f["agent"]), f["entity"],
@@ -347,8 +355,7 @@ def page_agents(ctx: dict) -> None:
     if view == "eval":
         pages_evals.page_evals(ctx)
         return
-    if msg := st.session_state.pop("ag_flash", None):
-        st.toast(msg, icon=":material/check:")
+    Once("ag").said()
     c = ctx["con"]()
     try:
         eid = intake.engagement_id(c)
@@ -382,7 +389,7 @@ def page_agents(ctx: dict) -> None:
         run = by_id[rid]
         if run["error"]:
             st.warning(run["error"])
-        t = st.tabs([L("结论", "Findings"), L("过程记录", "Record")])
+        t = st.tabs([L("结论", "Findings"), L("过程记录", "Record")], key="ag_tabs")
         with t[0]:
             _findings_tab(c, eid, run, ctx)
         with t[1]:

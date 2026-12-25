@@ -314,6 +314,34 @@ Deliverables:
       reviewer that rejected everything, and look-ups that missed the recorded
       misstatements
 
+### V5.6.2 - a click does its work once, and says so (done)
+- [x] Messages that flashed by: the page is drawn again right after a save, and the message
+      went with the old page. It now waits for the next page and stands at the button. Buttons
+      that never said anything do so too
+- [x] A second click while the page still worked on the first one did the work again, or did it
+      to the next record of the list: 35 of 90 buttons. In a real browser two clicks 80 to 500
+      ms apart made two engagements every time, and archiving one archived another one as well.
+      Each button now does its work once per click, and one window works on one click at a time
+- [x] V5.6.1 had promised "a second Save adds no copy". That held only once the page had been
+      drawn again
+- [x] Found on the way: the second of two notes in a row was not saved (modules 1, 2, 3 and 9);
+      the password set for one user was given to the next one whose role was changed; a text
+      nobody had written came back as "nan", and was saved as such
+- [x] Out of sight: the message of a box that folds after the save, or up to two screens above
+      the button; tabs back at the first one and the page at its top when a warning came or
+      went
+- [x] Archiving the engagement that is open said nothing. In a team folder its last changes
+      stayed on this computer and it stayed checked out; it is now saved there and checked in
+      first
+- [x] Module 8 opens a third faster: it read the list of entities once for each suggestion
+- [x] Module 16: after a decision the open "Adopt" box stayed there for the next finding, its
+      button under the mouse. It now shuts, and a refusal low in the window is no longer cut off
+- [x] 55 new tests (828 in total). They send the second click between the write and the note.
+      A sweep pressed every button twice, 118 cases; the main ones were also pressed twice in
+      a real browser
+- [ ] Two different buttons of one group within 0.7 s: the second click is not taken. During a
+      long calculation a click is answered after the current step
+
 ### V5.6.1 - what is on screen is what is saved (done)
 - [x] The browser remembers a choice by its text on screen. After a language switch the next
       click sent a text of the old language, and every choice fell back to its first option: the
