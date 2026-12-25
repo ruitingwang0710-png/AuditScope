@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 from datetime import date
 
@@ -23,6 +24,7 @@ import pandas as pd
 
 import db
 import intake
+import protect
 from engines import analytics, cross_checks, fs_mapping, group_scoping, group_structure
 from engines import journal_checks, pbc, risk, tb_checks
 from engines.safe_export import text_only
@@ -233,6 +235,16 @@ def _ins(check_id: str, name: str, cause: str) -> dict:
             "method": "", "cause": cause}
 
 
+def _workbook(c, f: dict) -> tuple["reader.Workbook | None", str]:
+    """A received file, or why it cannot be read: clients also send statements as PDF."""
+    if os.path.splitext(f["original_name"])[1].lower() not in reader.SUPPORTED:
+        return None, f"{f['original_name']}：不是 Excel 或 CSV 文件，不能自动勾稽"
+    try:
+        return reader.read_workbook(intake.file_content(c, f["file_id"]), f["original_name"]), ""
+    except ValueError as e:
+        return None, f"{f['original_name']}：{e}"
+
+
 def run_cross_checks(c, eid: int, by: str | None = None) -> list[dict]:
     """
     Run X-01, X-03 to X-12 on what has been received and save the results
@@ -240,6 +252,7 @@ def run_cross_checks(c, eid: int, by: str | None = None) -> list[dict]:
     consol.py, X-11 in einvoice.py, X-12 and B-01..B-04 in bank.py). Each
     check that cannot run says which document is missing.
     """
+    protect.check_key(c)                   # before the old results go: it reads original files
     c.execute("DELETE FROM cross_check_results WHERE engagement_id=? AND scope='cross'", (eid,))
     files = _records(db.read_sql("SELECT file_id, original_name, doc_type, doc_stage, "
                                  "entity_id, parsing_config FROM source_files WHERE "
@@ -254,7 +267,11 @@ def run_cross_checks(c, eid: int, by: str | None = None) -> list[dict]:
         _save_results(c, eid, "cross", None, None, "", [_ins(
             "X-01", cross_checks.CHECKS["X-01"], "缺少资料：财务报表")], by, "")
     for f in fs_files:
-        wb = reader.read_workbook(intake.file_content(c, f["file_id"]), f["original_name"])
+        wb, why = _workbook(c, f)
+        if wb is None:
+            _save_results(c, eid, "cross", f["file_id"], None, "", [_ins(
+                "X-01", cross_checks.CHECKS["X-01"], why)], by, f["original_name"])
+            continue
         cfg = json.loads(f.get("parsing_config") or "{}")
         for sh in wb.sheets:
             got = read_statement(sh)
@@ -289,7 +306,11 @@ def run_cross_checks(c, eid: int, by: str | None = None) -> list[dict]:
         _save_results(c, eid, "cross", None, None, "", [_ins(
             "X-03", cross_checks.CHECKS["X-03"], "缺少资料：科目组成及明细")], by, "")
     for f in sch_files:
-        wb = reader.read_workbook(intake.file_content(c, f["file_id"]), f["original_name"])
+        wb, why = _workbook(c, f)
+        if wb is None:
+            _save_results(c, eid, "cross", f["file_id"], None, "", [_ins(
+                "X-03", cross_checks.CHECKS["X-03"], why)], by, f["original_name"])
+            continue
         for sh in wb.sheets:
             got = read_schedule(sh)
             ref = f"{f['original_name']} / {sh.name}"

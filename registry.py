@@ -74,8 +74,9 @@ CREATE TABLE IF NOT EXISTS security_reviews (
 );
 """
 # V4.5: what each row is about, and the chain (at is UTC, as SQLite's datetime('now'))
+# V5.6.3: key_id, the fingerprint of the key that signed the row
 LOG_COLUMNS = [("eng_key", "INTEGER"), ("object", "TEXT"), ("rows", "INTEGER"),
-               ("cap", "INTEGER"), ("prev_hash", "TEXT"), ("hash", "TEXT")]
+               ("cap", "INTEGER"), ("prev_hash", "TEXT"), ("hash", "TEXT"), ("key_id", "TEXT")]
 LOG_FIELDS = ["at", "username", "event", "detail", "eng_key", "object", "rows", "cap"]
 # V4.6: a review becomes a case (the snapshot of the prompt, owner, deadline, outcome, remediation)
 CASE_COLUMNS = [
@@ -115,8 +116,9 @@ def append_log(c, username: str | None, event: str, detail: str = "", *,
            "eng_key": eng_key, "object": obj, "rows": rows, "cap": cap}
     h = _chain_hash(prev[0] if prev else "", row)
     c.execute("INSERT INTO access_log (at, username, event, detail, eng_key, object, rows, cap, "
-              "prev_hash, hash) VALUES (?,?,?,?,?,?,?,?,?,?)",
-              (*[row[f] for f in LOG_FIELDS], prev[0] if prev else "", h))
+              "prev_hash, hash, key_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+              (*[row[f] for f in LOG_FIELDS], prev[0] if prev else "", h,
+               protect.keys().fingerprint))
 
 
 def _utc_now() -> str:
@@ -222,13 +224,18 @@ class Registry:
         as unchained; after the first chained row every row must link to the
         one before and match its HMAC. Deleting the newest rows cannot be seen
         from the chain alone (keep a copy of the latest hash elsewhere).
+        A row signed with another key cannot be checked and counts as neither
+        intact nor altered ("unchecked", its number). A row names its key since
+        V5.6.3; if none of the older ones fits, that is another key, not an edit
+        of them all.
         """
         with self._con() as c:
-            rows = c.execute(f"SELECT log_id, {', '.join(LOG_FIELDS)}, prev_hash, hash FROM "
-                             "access_log ORDER BY log_id").fetchall()
-        legacy, checked, prev, problems = 0, 0, None, []
+            rows = c.execute(f"SELECT log_id, {', '.join(LOG_FIELDS)}, prev_hash, hash, key_id "
+                             "FROM access_log ORDER BY log_id").fetchall()
+        legacy, checked, unchecked, prev, problems = 0, 0, [], None, []
+        ours, misfits, old_fits = protect.keys().fingerprint, [], False
         for r in rows:
-            row = dict(zip(["log_id", *LOG_FIELDS, "prev_hash", "hash"], r))
+            row = dict(zip(["log_id", *LOG_FIELDS, "prev_hash", "hash", "key_id"], r))
             if row["hash"] is None:
                 if prev is None:
                     legacy += 1
@@ -241,11 +248,21 @@ class Registry:
             elif prev is None and row["prev_hash"] not in ("", None):
                 problems.append({"log_id": row["log_id"], "problem": "链的第一条记录之前有记录被删除"})
             if not hmac.compare_digest(row["hash"], _chain_hash(row["prev_hash"], row)):
-                problems.append({"log_id": row["log_id"], "problem": "记录内容被改动"})
+                misfits.append(row)
+            elif not row["key_id"]:
+                old_fits = True
             prev = row["hash"]
             checked += 1
-        return {"rows": len(rows), "legacy": legacy, "checked": checked,
-                "ok": not problems, "problems": problems, "head": prev}
+        for row in misfits:
+            foreign = row["key_id"] != ours if row["key_id"] else not old_fits
+            if foreign:
+                unchecked.append(row["log_id"])
+            else:
+                problems.append({"log_id": row["log_id"], "problem": "记录内容被改动" if row["key_id"]
+                                 else "记录内容被改动，或由另一把密钥签名"})
+        return {"rows": len(rows), "legacy": legacy, "checked": checked - len(unchecked),
+                "unchecked": unchecked, "ok": not problems and not unchecked, "head": prev,
+                "problems": sorted(problems, key=lambda p: p["log_id"])}
 
     # ------------------------------------------------------------- security settings
     def security_settings(self) -> dict:

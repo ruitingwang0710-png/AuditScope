@@ -152,6 +152,7 @@ def store_file(c, eid: int, content: bytes, name: str, doc_type: str, by: str,
     if ext not in ("xlsx", "xlsm", "xls", "csv", "txt", "pdf", "docx", "doc", "png", "jpg",
                    "jpeg", "zip", "xml"):
         raise ValueError(f"不支持的文件类型 .{ext}")
+    sealed = protect.seal_blob(c, content)     # V4.5: encrypted at rest; refuses another key
     h = reader.file_hash(content)
     dup = c.execute("SELECT original_name FROM source_files WHERE engagement_id=? AND "
                     "file_hash=? ORDER BY file_id LIMIT 1", (eid, h)).fetchone()
@@ -161,16 +162,17 @@ def store_file(c, eid: int, content: bytes, name: str, doc_type: str, by: str,
                     (eid, name, h, ext, doc_type, doc_stage, entity_id, by, "已接收", note,
                      len(content)))
     fid = cur.lastrowid
-    c.execute("INSERT INTO source_blobs (file_id, content) VALUES (?,?)",
-              (fid, protect.seal_blob(c, content)))     # V4.5: encrypted at rest
+    c.execute("INSERT INTO source_blobs (file_id, content) VALUES (?,?)", (fid, sealed))
     c.commit()
     return fid, (dup[0] if dup else None)
 
 
 def file_content(c, file_id: int) -> bytes:
+    """The original file. A ValueError with the reason when it cannot be opened."""
     row = c.execute("SELECT content FROM source_blobs WHERE file_id=?", (file_id,)).fetchone()
     if not row:
         raise ValueError("原始文件不存在")
+    protect.check_key(c)
     return protect.open_blob(row[0])
 
 

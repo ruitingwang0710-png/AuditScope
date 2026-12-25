@@ -314,6 +314,28 @@ Deliverables:
       reviewer that rejected everything, and look-ups that missed the recorded
       misstatements
 
+### V5.6.3 - a key that does not fit is explained (done)
+- [x] With another key in the workspace module 1 stopped at an error without a text, and module
+      3 said that it could not read the file, without a reason. The modules that open, receive
+      or sign something now say at the top what does not work, what still does, and how to put
+      the right key back. If it is still in the folder under another name, as after a OneDrive
+      conflict, the notice names the file. Once it is back, the next click works
+- [x] The access log and the agents' records were reported as altered. What was signed with
+      another key is now reported as "cannot be checked", with the numbers of the rows; a real
+      edit is still found
+- [x] A damaged key file or a mistyped AUDITSCOPE_MASTER_KEY stopped every page with a raw
+      error, the sign-in as well. A page in both languages now says which of the two it is and
+      what to do; the file is not overwritten
+- [x] The key is checked before anything is written or deleted. The agents do not start with
+      another key: their record would have failed its check for good once the right one was back
+- [x] Found on the way: one statement or schedule received as PDF stopped all cross-document
+      checks. It is now listed as a file that cannot be checked, and the others are checked
+- [x] 32 new tests (860 in total). A sweep opened the pages with nine kinds of wrong keys, and
+      pressed every button once with another key and once with the right one: what needs no
+      key does the same in both
+- [ ] When the key file is missing, a new one is still made on opening. That is the usual way to
+      a key that does not fit
+
 ### V5.6.2 - a click does its work once, and says so (done)
 - [x] Messages that flashed by: the page is drawn again right after a save, and the message
       went with the old page. It now waits for the next page and stands at the button. Buttons

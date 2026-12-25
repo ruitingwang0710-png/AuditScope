@@ -97,7 +97,11 @@ def _import(c, eid: int, ctx: dict) -> None:
     else:
         opts = {int(r.file_id): r.original_name for r in rf.itertuples()}
         fid = pick_record(st, L("已接收的银行流水", "Received statement"), opts, "bk_fid")
-        name, content = opts[fid], intake.file_content(c, fid)
+        try:
+            name, content = opts[fid], intake.file_content(c, fid)
+        except ValueError as err:
+            st.error(str(err))
+            return
     sheet, mapping, meta = None, None, {}
     try:
         if name.lower().endswith(".xml"):

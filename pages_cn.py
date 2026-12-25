@@ -17,6 +17,7 @@ import pandas as pd
 import streamlit as st
 
 import intake
+import protect
 import standards
 from engines import coa_mapping, tb_checks, tb_versions
 from ingest import header as hdr
@@ -416,6 +417,9 @@ def _files_tab(c, eid, ctx) -> None:
                                              entity_id=ids.get(ent), note=note or None)
                 once.say(f"已接收 {f.name}" + (f"（与已接收的“{dup}”内容相同）" if dup else ""),
                          f"Received {f.name}" + (f" (same content as {dup})" if dup else ""))
+            except protect.KeyMismatchError as err:      # the same for every file
+                once.say(str(err), str(err), "error")
+                break
             except ValueError as err:
                 once.say(f"{f.name}：{err}", f"{f.name}: {err}", "error")
         once.done()
@@ -609,13 +613,16 @@ def _tb_import_tab(c, eid, ctx) -> None:
                           type=["xlsx", "xlsm", "xls", "csv", "txt"], key="cn_tb_up")
     once = Once("cn_tb_receive")
     if up is not None and once(st.button(L("接收该文件", "Receive this file"), key=once.key)):
-        fid, dup = intake.store_file(c, eid, up.getvalue(), up.name, "科目余额表", ctx["me"])
-        once.say(f"已接收 {up.name}，请在下方核对后确认导入。",
-                 f"Received {up.name}. Check it below, then confirm the import.")
-        if dup:
-            once.say(f"该文件与已接收的“{dup}”内容相同（将在校验 TB-08 中提示）",
-                     f"Same content as {dup} (flagged by TB-08)", "warning")
-        once.done(choose=("cn_tb_file", fid))
+        try:
+            fid, dup = intake.store_file(c, eid, up.getvalue(), up.name, "科目余额表", ctx["me"])
+            once.say(f"已接收 {up.name}，请在下方核对后确认导入。",
+                     f"Received {up.name}. Check it below, then confirm the import.")
+            if dup:
+                once.say(f"该文件与已接收的“{dup}”内容相同（将在校验 TB-08 中提示）",
+                         f"Same content as {dup} (flagged by TB-08)", "warning")
+            once.done(choose=("cn_tb_file", fid))
+        except ValueError as err:
+            st.error(str(err))
     once.said()
     if not len(tb_files):
         st.info(L("尚未接收科目余额表。", "No trial balance received yet."))
@@ -623,10 +630,9 @@ def _tb_import_tab(c, eid, ctx) -> None:
     opts = {int(r.file_id): f"{r.original_name}（#{r.file_id}，{r.status}）"
             for r in tb_files.itertuples()}
     fid = pick_record(st, L("要导入的文件", "File to import"), opts, "cn_tb_file")
-    content = intake.file_content(c, fid)
     name = files.set_index("file_id").loc[fid, "original_name"]
     try:
-        wb = reader.read_workbook(content, name)
+        wb = reader.read_workbook(intake.file_content(c, fid), name)
     except ValueError as err:
         st.error(str(err))
         return

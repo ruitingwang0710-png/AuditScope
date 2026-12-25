@@ -146,8 +146,11 @@ def cross_checks_section(c, eid: int, ctx: dict) -> None:
     once = Once("x_run")
     if once(st.button(L("运行跨资料勾稽", "Run cross-document checks"), type="primary",
                       key=once.key)):
-        planning.run_cross_checks(c, eid, ctx["me"])
-        once.done("已运行跨资料勾稽。", "Cross-document checks run.")
+        try:
+            planning.run_cross_checks(c, eid, ctx["me"])
+            once.done("已运行跨资料勾稽。", "Cross-document checks run.")
+        except ValueError as err:
+            st.error(str(err))
     once.said()
     det = planning.cross_results(c, eid)
     if len(det):
@@ -1087,7 +1090,11 @@ def _journal_import(c, eid, ctx) -> None:
     else:
         opts = {int(r.file_id): r.original_name for r in jf.itertuples()}
         fid = pick_record(st, L("已接收的序时账", "Received journal"), opts, "jn_fid")
-        content, name = intake.file_content(c, fid), opts[fid]
+        try:
+            content, name = intake.file_content(c, fid), opts[fid]
+        except ValueError as err:
+            st.error(str(err))
+            return
     if not content:
         return
     try:

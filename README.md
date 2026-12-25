@@ -581,7 +581,9 @@ client's original files are encrypted the same way. The master key comes from
 `AUDITSCOPE_MASTER_KEY` or a key file created beside the registry with
 owner-only permissions; three keys are derived from it with HKDF (tokens,
 encryption, the log). Its fingerprint is stored in each database, so a
-database is never mixed with tokens from another key. A database written
+database is never mixed with tokens from another key; with another key in place
+an engagement still opens and says what has to wait until the right one is back
+(V5.6.3). A database written
 before V4.5 is converted when it is first opened: numbers tokenised, review
 keys rewritten, files encrypted, then `VACUUM` with `secure_delete` on so the
 plaintext does not linger in free pages (a test reads the raw file to check).
@@ -1186,7 +1188,7 @@ AuditScope/
 │   ├── agent_score.py        #   V5.1: the answer key and the marking
 │   ├── rating.py             #   V5.2: how strong a finding may sound, from the records it cites
 │   └── reading.py            #   V5.3: is a figure called what the record calls it?
-├── tests/                    # 828 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
+├── tests/                    # 860 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
 ├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
@@ -1256,7 +1258,7 @@ model), **V5.1** (what the agents left out, test papers), **V5.2** (fewer false 
 group to test the agents on), **V5.5** (what that group showed, repaired) and **V5.6** (a
 third group as the unseen test, two repairs; V5.6.1: what is on screen is what is
 saved, after a switch of language or engagement too; V5.6.2: a click does its work
-once and says so) are delivered.
+once and says so; V5.6.3: a key that does not fit is explained) are delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,

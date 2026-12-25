@@ -771,6 +771,7 @@ reveals, settings changes and prompt reviews, with:
 | object | TEXT | the page id, the exported file, the token revealed, the prompt reviewed |
 | rows / cap | INTEGER | rows exported and the per-export limit in force |
 | prev_hash / hash | TEXT | HMAC-SHA256 (key derived from the master key) of the previous row's hash and this row's at, username, event, detail, eng_key, object, rows, cap; rows from before V4.5 have none |
+| key_id | TEXT | V5.6.3: fingerprint of the key that signed the row, not the key itself and not part of the signature; rows from before have none |
 
 ### security_reviews (V4.5; cases from V4.6)
 

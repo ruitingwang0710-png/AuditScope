@@ -17,6 +17,7 @@ import streamlit as st
 import einvoice
 import intake
 import planning
+import protect
 from engines import einvoice_match as M
 from engines import tb_checks
 from pages_cn import L, Once, distinct, status_label
@@ -70,7 +71,11 @@ def _import(c, eid: int, ctx: dict) -> None:
         opts = {int(r.file_id): r.original_name for r in rf.itertuples()}
         pick = st.multiselect(L("已接收的数电票文件", "Received e-invoice files"), list(opts),
                               format_func=distinct(opts).get, key="ev_fids")
-        items = [(opts[f], intake.file_content(c, f), f) for f in pick]
+        try:
+            items = [(opts[f], intake.file_content(c, f), f) for f in pick]
+        except ValueError as err:
+            st.error(str(err))
+            return
     if not items:
         return
     bundles = []
@@ -128,6 +133,9 @@ def _import(c, eid: int, ctx: dict) -> None:
                     fid, _ = intake.store_file(c, eid, content, name, einvoice.DOC_TYPE,
                                                ctx["me"], entity_id=ent)
                 r = einvoice.import_invoices(c, eid, ent, fid, b, ctx["me"])
+            except protect.KeyMismatchError as err:          # the same for every file
+                st.error(str(err))
+                return
             except ValueError as err:
                 once.say(f"{name}：{err}", f"{name}: {err}", "error")
                 continue

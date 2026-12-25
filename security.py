@@ -486,7 +486,9 @@ def ops_report(reg, res: dict, cases: list[dict], source: str, settings: dict, s
                       "file": "导入的日志文件"}[source]),
             ("处理记录", "模拟（虚构团队的处理）" if simulated else "本工作区登记")]
     head += [(zh, fig[k]) for k, zh, _ in FIGURES]
-    head += [("操作日志校验", "完整" if chain["ok"] else f"{len(chain['problems'])} 处问题"),
+    state = [f"{len(chain['problems'])} 处问题"] * bool(chain["problems"]) + [
+        f"{len(chain['unchecked'])} 条由另一把密钥签名，无法校验"] * bool(chain["unchecked"])
+    head += [("操作日志校验", "；".join(state) or "完整"),
              ("最新一条日志的签名", chain["head"] or "")]
     head += [("说明", "概览为期末时点的数字；案件清单、规则效果和整改跟踪为导出时的状态。提示不是结论。误报率只在已处置满 "
               f"{R.MIN_DECIDED} 件时计算；期限按周一至周五计，未考虑法定节假日。")]
@@ -624,9 +626,13 @@ def open_items(c, reg, settings: dict | None = None, me: str | None = None) -> l
         item("High", f"{n} 个敏感值或原始文件未加密保护（{'、'.join(plain)}）",
              f"Sensitive values or files not protected: {n} ({', '.join(plain)})")
     v = reg.verify_log()
-    if not v["ok"]:
+    if v["problems"]:
         item("High", f"操作日志校验未通过：{len(v['problems'])} 处被改动或删除",
              f"Access log check failed: {len(v['problems'])} problem(s)")
+    if v["unchecked"]:
+        n = len(v["unchecked"])
+        item("Medium", f"操作日志有 {n} 条由另一把密钥签名，无法校验",
+             f"Access log rows signed with another key, cannot be checked: {n}")
     st_ = settings or reg.security_settings()
     res = run_rules(live_events(reg.access_log(limit=None), st_["timezone"]), "live", st_,
                     {u["username"] for u in reg.list_users()})

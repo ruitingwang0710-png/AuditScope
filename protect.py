@@ -8,11 +8,14 @@ database on its own (an e-mailed .db, a stray backup) does not disclose them.
 Keys
   One 32-byte master key per workspace, from the environment variable
   AUDITSCOPE_MASTER_KEY (base64) or else the file auditscope.key in the
-  workspace folder, created on first use with owner-only permissions. Two
+  workspace folder, created on first use with owner-only permissions. Three
   keys are derived from it with HKDF-SHA256: one for tokens (HMAC-SHA256),
-  one for encryption (AES-256-GCM), one that chains the access log. The key never goes into a database; its
-  fingerprint does, so a database is never mixed with tokens from another key.
+  one for encryption (AES-256-GCM), one that chains the access log. The key
+  never goes into a database; its fingerprint does, so a database is never
+  mixed with tokens from another key.
   Losing the key loses the full numbers and the original files: back it up.
+  With another key in use an engagement still opens; what needs its own key is
+  refused with a reason (check_key), and the pages say so at the top (V5.6.3).
 
 Tokens (engines/tokens.py)
   Account and certificate numbers in the bank tables are replaced by a token
@@ -43,6 +46,7 @@ import re
 import secrets
 import threading
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -76,8 +80,9 @@ _home: str | None = None
 _cache: dict[tuple, "Keys"] = {}
 
 
-class KeyMismatchError(RuntimeError):
-    """The database was protected with a different master key."""
+class KeyMismatchError(ValueError):
+    """The database was protected with a different master key. A ValueError, like every refusal
+    that the pages show to the user."""
 
 
 class Keys:
@@ -192,14 +197,50 @@ def as_token(value, kind: str = "account"):
     return token(value, kind) if value not in (None, "") else value
 
 
-def _check_key(c, k: Keys) -> None:
+def _own_key(c) -> str | None:
     row = c.execute("SELECT v FROM protect_meta WHERE k='fingerprint'").fetchone()
-    if row and row[0] != k.fingerprint:
+    return row[0] if row else None
+
+
+def other_key(c) -> str | None:
+    """The fingerprint of the key this database belongs to, unless it is the one in use."""
+    own = _own_key(c)
+    return own if own and own != keys().fingerprint else None
+
+
+def check_key(c, k: Keys | None = None, bind: bool = False) -> None:
+    """Refuses a database of another key. bind: what is protected or signed first ties the
+    database to the key in use."""
+    k, own = k or keys(), _own_key(c)
+    if own and own != k.fingerprint:
         raise KeyMismatchError(
-            "该项目的数据由另一把密钥保护（密钥指纹 " + row[0] + "，当前 " + k.fingerprint
-            + "）：请使用原来的 auditscope.key 或 AUDITSCOPE_MASTER_KEY")
-    if not row:
+            f"该项目由另一把密钥保护（密钥指纹：项目 {own[:8]}，当前 {k.fingerprint[:8]}），"
+            "请先放回原来的 auditscope.key 或 AUDITSCOPE_MASTER_KEY")
+    if bind and not own:
         c.execute("INSERT INTO protect_meta (k, v) VALUES ('fingerprint', ?)", (k.fingerprint,))
+
+
+def key_file_for(fingerprint: str, home: str | None = None) -> str | None:
+    """The file in the workspace folder that holds this key, whatever its name: after a conflict
+    OneDrive keeps both files and renames one."""
+    folder = os.path.dirname(key_path(home))
+    for name in sorted(os.listdir(folder)):
+        path = os.path.join(folder, name)
+        try:                                     # a Keynote file ends in .key as well
+            if ".key" in name and os.path.getsize(path) < 1000 and Keys(
+                    _read_key_file(path), "file", path).fingerprint == fingerprint:
+                return path
+        except (ValueError, OSError):
+            continue
+    return None
+
+
+def _decrypt(k: Keys, blob: bytes, aad: bytes, what: str) -> bytes:
+    """After check_key: the key fits, so a failure means this is not what was written."""
+    try:
+        return k.aead.decrypt(blob[:12], blob[12:], aad)
+    except InvalidTag:
+        raise ValueError(f"{what}已损坏或被改动，无法解密") from None
 
 
 def _vault_put(c, tok: str, value: str, k: Keys) -> None:
@@ -216,7 +257,7 @@ def protect_value(c, value, kind: str, k: Keys | None = None):
     if value is None or str(value).strip() == "" or T.is_token(str(value)):
         return value
     k = k or keys()
-    _check_key(c, k)
+    check_key(c, k, bind=True)
     tok = token(value, kind, k)
     _vault_put(c, tok, _norm(value), k)
     return tok
@@ -244,16 +285,15 @@ def reveal(c, tok: str, *, by: str, reason: str, audit) -> str:
     if not row:
         raise ValueError("保管库中没有这个号码")
     k = keys()
-    _check_key(c, k)
+    check_key(c, k)
     audit(by, tok, reason)
-    blob = row[0]
-    return k.aead.decrypt(blob[:12], blob[12:], tok.encode()).decode("utf-8")
+    return _decrypt(k, row[0], tok.encode(), "保管库中的号码").decode("utf-8")
 
 
 # ----------------------------------------------------------------- files
 def seal_blob(c, content: bytes, k: Keys | None = None) -> bytes:
     k = k or keys()
-    _check_key(c, k)
+    check_key(c, k, bind=True)
     nonce = secrets.token_bytes(12)
     return MAGIC + nonce + k.aead.encrypt(nonce, content, BLOB_AAD)
 
@@ -261,9 +301,7 @@ def seal_blob(c, content: bytes, k: Keys | None = None) -> bytes:
 def open_blob(content: bytes, k: Keys | None = None) -> bytes:
     if not is_sealed(content):
         return content                               # stored before V4.5
-    k = k or keys()
-    body = content[len(MAGIC):]
-    return k.aead.decrypt(body[:12], body[12:], BLOB_AAD)
+    return _decrypt(k or keys(), content[len(MAGIC):], BLOB_AAD, "原始文件")
 
 
 def is_sealed(content) -> bool:
@@ -318,7 +356,7 @@ def protect_db(c, by: str = "system", force: bool = False) -> dict | None:
         c.commit()
         return None
     k = keys()
-    _check_key(c, k)
+    check_key(c, k, bind=True)
     mapping: dict[str, str] = {}
     n_values = 0
     for table, cols in PROTECTED.items():

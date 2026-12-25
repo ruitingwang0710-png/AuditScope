@@ -772,8 +772,8 @@ No table changes and no new package.
 
 ## 5n. Architecture (V5.6 - a third group, two repairs)
 
-No table changes and no new package. V5.6.2 needs Streamlit 1.56 or later: from there on
-tabs with a key stay open.
+No new package. V5.6.2 needs Streamlit 1.56 or later: from there on tabs with a key stay
+open. V5.6.3 adds one column to the access log: which key signed the row.
 
 | Choice | Reason |
 |---|---|
@@ -798,6 +798,12 @@ tabs with a key stay open.
 | Tabs have a key, and what comes and goes above them or above a form is drawn into a container that is always there (V5.6.2) | the browser knows a block by its place in the page. One warning more or less, and the tabs below went back to the first one and the page to its top |
 | No form is emptied by the browser (`clear_on_submit`) (V5.6.2) | it does so at the first click; the second sends an empty form, takes the place of the first, and the file was not received |
 | Every query goes through `db.read_sql` (V5.6.2) | pandas 3 returns NaN for a missing text as soon as another row has one. NaN counts as true: it was shown as "nan" and saved as such |
+| A key that does not fit is an ordinary refusal, a ValueError (V5.6.3) | the pages already show each of those where it happens. An error of another kind passed them all and stopped the page |
+| The key is checked before anything is written or deleted (V5.6.3) | after a refusal the page goes on and may save something else; what was half done would be saved with it |
+| An engagement with another key still opens, with a notice on the modules that open, receive or sign something (V5.6.3) | balances, mapping, scoping and working papers need no key. Locking the engagement would stop work that is not affected |
+| The notice names the file with the right key if it is still in the folder, but does not use it by itself (V5.6.3) | after a OneDrive conflict both files are there. Which one the workspace keeps is for a person to decide: other engagements may need the present one |
+| A signed row names its key. One of another key "cannot be checked": it is neither intact nor altered, and its number is shown (V5.6.3) | "altered" was a false alarm, and "intact" would let an edit hide behind the name of another key. A time with another key leaves one block of rows, such an edit a single one |
+| Rows from before V5.6.3 name no key. If none of them fits, it is another key; if some do, the others are reported as altered or of another key (V5.6.3) | another key fits none of the older rows, an edit spoils only the rows it touched |
 
 ## 6. V1 MVP implementation boundary
 

@@ -54,7 +54,40 @@ def _t(pair) -> str:
     return L(*pair)
 
 
-# ----------------------------------------------------------------- shared widget
+# ----------------------------------------------------------------- shared widgets
+def key_notice(c, home: str) -> None:
+    """V5.6.3, at the top of the modules that open, receive or sign something: the engagement
+    needs another key. What to do, and which file it is if it is still in the folder."""
+    own = protect.other_key(c)
+    if not own:
+        return
+    now, there = protect.keys(), protect.key_file_for(own, home)
+    if now.path:
+        how = L(f"请把现在的 `{now.path}` 改名保留（其他项目可能要用），把原来的密钥文件放回这个位置，再刷新页面。",
+                f"Rename the present `{now.path}` and keep it (other engagements may need it), "
+                f"put the original key file in its place and reload the page. ")
+    elif there == protect.key_path(home):        # without the variable this file is used
+        how = L("现在用的是环境变量 AUDITSCOPE_MASTER_KEY 中的密钥：请去掉这个变量，再重新启动 AuditScope。",
+                "The key in use comes from the environment variable AUDITSCOPE_MASTER_KEY: remove "
+                "the variable and restart AuditScope. ")
+    else:
+        how = L("现在用的是环境变量 AUDITSCOPE_MASTER_KEY 中的密钥：请改回原来的密钥，再重新启动 AuditScope。",
+                "The key in use comes from the environment variable AUDITSCOPE_MASTER_KEY: set "
+                "it to the original key again and restart AuditScope. ")
+    st.error(
+        L("**该项目由另一把密钥保护。** 原来的密钥放回之前，不能打开或接收客户文件，不能查看完整账号，也不能运行"
+          "跨资料勾稽和智能体。其他功能照常使用，已有数据不受影响。",
+          "**This engagement is protected with another key.** Until the original key is back, "
+          "client files cannot be opened or received, full account numbers cannot be shown, and "
+          "the cross-document checks and the agents cannot run. Everything else works as usual, "
+          "and the data already entered is not affected.")
+        + "\n\n" + how
+        + (L(f"原来的密钥就是工作区中的 `{there}`。", f"The original key is `{there}`.") if there else "")
+        + "\n\n" + L(f"密钥指纹：项目 `{own[:8]}`，当前 `{now.fingerprint[:8]}`。",
+                     f"Key fingerprints: engagement `{own[:8]}`, in use `{now.fingerprint[:8]}`."),
+        icon=":material/key_off:")
+
+
 def reveal_widget(c, ctx: dict, options: list[tuple[str, str]], key: str) -> None:
     """
     Choose a token, give a reason, see the full number once. The request is
@@ -82,7 +115,7 @@ def reveal_widget(c, ctx: dict, options: list[tuple[str, str]], key: str) -> Non
             once.done(f"{labels[tok]}：已记录查看理由。完整号码只显示这一次：",
                       f"{labels[tok]}: reason recorded. The full number is shown this once:",
                       more=full)
-        except (ValueError, protect.KeyMismatchError) as e:
+        except ValueError as e:
             st.error(str(e))
     once.said()
     if once.more:
@@ -152,11 +185,15 @@ def _overview(c, ctx: dict) -> None:
                 help=L(f"完整指纹 {fp}；同一工作区的所有电脑应显示相同指纹",
                        f"Full fingerprint {fp}; every computer of a workspace should show "
                        f"the same"))
+    odd = len(chain["unchecked"])
     m[2].metric(L("操作日志", "Access log"),
-                L("✅ 完整", "✅ Intact") if chain["ok"] else L("❌ 被改动", "❌ Altered"),
+                L("✅ 完整", "✅ Intact") if chain["ok"] else L("❌ 被改动", "❌ Altered")
+                if chain["problems"] else L("⚠️ 无法校验", "⚠️ Unchecked"),
                 help=L(f"已校验 {chain['checked']} 条，V4.5 之前的 {chain['legacy']} 条未签名",
                        f"{chain['checked']} rows checked, {chain['legacy']} from before V4.5 "
-                       f"unsigned"))
+                       f"unsigned")
+                + (L(f"；{odd} 条由另一把密钥签名，无法校验",
+                     f"; {odd} signed with another key, cannot be checked") if odd else ""))
     m[3].metric(L("风险案件待办", "Cases to work on"), len(todo),
                 delta=L(f"超期 {late} 件", f"{late} overdue") if late else None,
                 delta_color="inverse")
@@ -309,10 +346,15 @@ def _protection(c, ctx: dict) -> None:
                  + "、".join(f"{k}（{v}）" for k, v in plain.items()))
         if ctx["can_admin"]:
             if st.button(L("立即保护", "Protect now"), type="primary"):
-                r = protect.protect_db(c, ctx["me"], force=True)
-                if r:
-                    ctx["audit"]("data protected", f"{r['values']} values, {r['files']} files")
-                st.rerun()
+                try:
+                    r = protect.protect_db(c, ctx["me"], force=True)
+                except ValueError as e:                      # another key
+                    st.error(str(e))
+                else:
+                    if r:
+                        ctx["audit"]("data protected", f"{r['values']} values, "
+                                     f"{r['files']} files")
+                    st.rerun()
         else:
             st.caption(L("请管理员执行“立即保护”。", "An Admin can run 'Protect now'."))
     else:
@@ -331,6 +373,18 @@ def _protection(c, ctx: dict) -> None:
 
 
 # ----------------------------------------------------------------- access log
+def _ranges(ids: list[int], most: int = 8) -> str:
+    """[1, 2, 3, 7] -> '1–3, 7'"""
+    out = []
+    for i in ids:
+        if out and i == out[-1][1] + 1:
+            out[-1][1] = i
+        else:
+            out.append([i, i])
+    return ", ".join(f"{a}–{b}" if b > a else str(a) for a, b in out[:most]) \
+        + ("…" if len(out) > most else "")
+
+
 def _access_log(ctx: dict) -> None:
     reg = ctx["reg"]
     rows = reg.access_log(limit=None)
@@ -346,9 +400,18 @@ def _access_log(ctx: dict) -> None:
                          "Signature of the latest row (keep it elsewhere to detect the newest "
                          "rows being deleted):"))
             st.code(v["head"] or "", language=None)
-        else:
+        elif v["problems"]:
             st.error(L(f"发现 {len(v['problems'])} 处问题：", f"{len(v['problems'])} problems:"))
             st.dataframe(pd.DataFrame(v["problems"]), hide_index=True, width="stretch")
+        if v["unchecked"]:
+            n, where = len(v["unchecked"]), _ranges(v["unchecked"])
+            st.warning(L(f"{n} 条由另一把密钥签名（编号 {where}），用现在的密钥无法校验，不能确认是否被改动；"
+                         f"另外 {v['checked']} 条已校验。换过密钥的那段时间会有连续的一段；如果只有零星几条，"
+                         f"请逐条查看。",
+                         f"{n} rows are signed with another key (no. {where}). The key in use "
+                         f"cannot tell whether they were altered; the other {v['checked']} rows "
+                         f"were checked. A time with another key leaves one block of rows; look "
+                         f"at single ones."))
     df = pd.DataFrame(rows)
     if df.empty:
         st.info(L("还没有操作记录。", "No activity yet."))

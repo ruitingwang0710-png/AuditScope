@@ -440,6 +440,11 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | V5.6.2：归档当前打开的项目有提示；在团队文件夹中先写回最后的修改并签入 | `app.py`、`pages_cn.Once.other_engagement` | `test_the_open_project_is_archived_once`、`test_an_archived_project_is_checked_in` |
 | V5.6.2：采纳或驳回一条结论后弹出框关闭，不会停在下一条结论上；没有通过的原因同时显示在右上角 | `pages_agents._card`、`_refused` | `test_a_decision_is_for_one_finding` |
 | V5.6.2：没有选择文件就点“接收”会提示 | `pages_cn._files_tab`、`pages_p2._import` | `test_receiving_nothing_says_so` |
+| V5.6.3：工作区的密钥与项目不符时，相关模块顶部说明哪些功能不能用、怎样放回原来的密钥；原来的密钥还在文件夹里时指出是哪个文件，放回后立即恢复 | `pages_security.key_notice`、`protect.other_key`、`key_file_for` | `test_v563_key.py`：`test_a_page_opens_and_says_why`、`test_the_notice_in_english`、`test_the_right_key_put_back_works_at_once` |
+| V5.6.3：接收文件、跨资料勾稽、立即保护和运行智能体先核对密钥，不符时说明原因，不写入也不删除 | `protect.check_key`、`intake.store_file`、`planning.run_cross_checks`、`pages_agents._start_box` | `test_no_file_is_received_with_another_key`、`test_the_old_results_stay_when_the_checks_cannot_run`、`test_plaintext_is_not_protected_with_another_key`、`test_no_run_is_signed_with_another_key` |
+| V5.6.3：由另一把密钥签名的日志和智能体记录显示为“无法校验”，并列出日志编号，不再误报“被改动”；真正的改动仍能发现 | `registry.verify_log`、`pages_security._access_log`、`pages_agents._trace_tab` | `test_the_log_of_another_key_is_not_called_altered`、`test_rows_from_before_v563_do_not_name_their_key`、`test_the_agents_record_is_not_called_altered` |
+| V5.6.3：密钥文件损坏或环境变量填错时，登录前用中英文说明原因和处理办法，不覆盖原文件 | `app.py` | `test_a_damaged_key_file_is_explained_before_the_sign_in`、`test_a_mistyped_variable_is_explained_and_not_shown` |
+| V5.6.3：某个原始文件损坏时说明是文件损坏；财务报表或科目明细为 PDF 时，其他资料照常勾稽 | `protect.open_blob`、`planning._workbook` | `test_a_damaged_file_is_called_damaged`、`test_a_statement_as_pdf_does_not_stop_the_checks` |
 
 ### 未完成
 

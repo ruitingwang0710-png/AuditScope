@@ -61,7 +61,7 @@ TPL = os.path.join(HERE, "data", "templates")
 
 st.set_page_config(page_title="AuditScope", page_icon=":material/fact_check:",
                    layout="wide")
-APP_VERSION = "5.6.2"
+APP_VERSION = "5.6.3"
 st.session_state["_run_at"] = time.monotonic()         # when this click came: pages_cn.Once
 
 # ============================================================ Language + display labels
@@ -170,6 +170,26 @@ def col_labels(columns, **cfg) -> dict:
 # ============================================================ Workspace + sign-in
 WS = workspace.load(HERE)
 protect.use_home(WS.home)                  # V4.5: this workspace's key
+try:
+    protect.key_info(WS.home)
+except (ValueError, OSError):    # V5.6.3: a damaged key file, a mistyped variable. In both
+    st.title("AuditScope")       # languages: the switch only comes with the sign-in page
+    for _text in ((
+            "**环境变量 AUDITSCOPE_MASTER_KEY 的内容不是有效的密钥**（应为 32 字节的 base64 文本）。\n\n"
+            "请改正或去掉这个变量，然后重新启动 AuditScope。",
+            "**The environment variable AUDITSCOPE_MASTER_KEY does not hold a valid key** (32 "
+            "bytes as base64 text).\n\nCorrect or remove it and restart AuditScope.")
+            if os.environ.get(protect.KEY_ENV) else (
+            f"**密钥文件读不出来：** `{protect.key_path(WS.home)}` 的内容不完整或被改动过，或者没有读取权限。"
+            "\n\n请从备份放回原来的文件，然后刷新页面。如果没有备份，请把它改名保留，不要删除；系统会新建一把"
+            "密钥，但以前接收的客户文件和完整账号将打不开，其他内容不受影响。",
+            f"**The key file cannot be read:** `{protect.key_path(WS.home)}` is incomplete or "
+            "altered, or you may not open it.\n\nPut the original file back from your backup and "
+            "reload the page. Without a backup, rename the file and do not delete it. A new key "
+            "is then created, but the client files and full account numbers received so far "
+            "cannot be opened; everything else stays as it is.")):
+        st.error(_text, icon=":material/key_off:")
+    st.stop()
 REG = Registry(WS.home, team=WS.team)
 if not WS.team:
     REG.migrate_legacy(os.path.join(REG.home, "auditscope.db"))   # pre-V3.7 database
@@ -770,6 +790,12 @@ if WS.team and TEAM["mode"] == "readonly":
             + (L("如需编辑，请在侧边栏签出。", "check it out in the sidebar to edit.")
                if not lk else
                L("请对方签入后再重新打开。", "ask them to check it in, then reopen it.")))
+
+
+if page in ("0", "1", "2", "3", "9", "15", "16"):     # V5.6.3: what opens, receives or signs
+    c = con()
+    pages_security.key_notice(c, WS.home)
+    c.close()
 
 
 # ============================================================ Page 0: Dashboard

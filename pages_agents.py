@@ -20,6 +20,7 @@ import intake
 import llm
 import pages_evals
 import planning
+import protect
 from engines import risk
 from pages_cn import L, Once
 
@@ -65,7 +66,7 @@ def _setup() -> None:
 
 
 # ----------------------------------------------------------------- start
-def _start_box(ctx: dict, eid: int) -> None:
+def _start_box(c, ctx: dict, eid: int) -> None:
     try:
         have = llm.LocalModel().models()
     except llm.LLMError as e:
@@ -105,6 +106,8 @@ def _start_box(ctx: dict, eid: int) -> None:
     if go:
         reg, user, key = ctx["reg"], ctx["username"], ctx["eng_key"]
         try:
+            protect.check_key(c, bind=True)              # it signs every step: see _trace_tab
+            c.commit()
             agents.start(ctx["db_path"], eid, ctx["me"], llm.LocalModel(model),
                          log=lambda ev, d, obj: reg.log(user, ev, d, eng_key=key, obj=obj),
                          only=tuple(only))
@@ -300,7 +303,11 @@ def _findings_tab(c, eid: int, run: dict, ctx: dict) -> None:
 def _trace_tab(c, run: dict) -> None:
     ss = agents.steps(c, run["run_id"])
     if run["status"] != agents.RUNNING:
-        if agents.verify_steps(c, run["run_id"]):
+        if protect.other_key(c):
+            st.warning(L("现在无法校验记录链：记录由该项目原来的密钥签名，放回后才能校验。",
+                         "The record chain cannot be checked now: it is signed with this "
+                         "engagement's original key, which has to be back first."))
+        elif agents.verify_steps(c, run["run_id"]):
             st.success(L("记录链完整：运行记录没有被改动。", "Record chain intact: no step changed."))
         else:
             st.error(L("记录链校验未通过：运行记录被改动或删除。",
@@ -377,7 +384,7 @@ def page_agents(ctx: dict) -> None:
                 st.caption(L("提示：尚未运行“4 初步分析程序”，风险 agent 看不到变动分析。",
                              "Note: '4 Preliminary Analytical Review' has not been run, so the "
                              "risk agent has no movements to read."))
-            _start_box(ctx, eid)
+            _start_box(c, ctx, eid)
         rs = [r for r in agents.runs(c, eid) if not (job and r["run_id"] == job.run_id)]
         if not rs:
             return
