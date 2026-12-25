@@ -310,10 +310,10 @@ def _trace_tab(c, run: dict) -> None:
     if not ss:
         return
     st.markdown(L("**每一步**", "**Every step**"))
-    who = st.selectbox("Agent", [None, *dict.fromkeys(s["agent"] for s in ss)],
-                       format_func=lambda k: L("全部", "All") if k is None else _name(k),
+    who = st.selectbox("Agent", ["", *dict.fromkeys(s["agent"] for s in ss)],
+                       format_func=lambda k: L("全部", "All") if k == "" else _name(k),
                        key=f"ag_who_{run['run_id']}")
-    show = [s for s in ss if who in (None, s["agent"])]
+    show = [s for s in ss if who in ("", s["agent"])]
     ev = st.dataframe(pd.DataFrame([{
         "#": s["seq"], L("时间", "Time"): s["at"][11:], "Agent": _name(s["agent"]),
         L("动作", "Action"): L(*STEP[s["kind"]]), L("名称", "Name"): s["name"],

@@ -1186,7 +1186,7 @@ AuditScope/
 │   ├── agent_score.py        #   V5.1: the answer key and the marking
 │   ├── rating.py             #   V5.2: how strong a finding may sound, from the records it cites
 │   └── reading.py            #   V5.3: is a figure called what the record calls it?
-├── tests/                    # 755 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
+├── tests/                    # 773 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
 ├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
@@ -1254,7 +1254,8 @@ parameters, user-day model, report), **V5.0** (agent team on a local
 model), **V5.1** (what the agents left out, test papers), **V5.2** (fewer false alarms),
 **V5.3** (misread records; V5.3.1: right findings no longer refused), **V5.4** (a second
 group to test the agents on), **V5.5** (what that group showed, repaired) and **V5.6** (a
-third group as the unseen test, two repairs) are delivered.
+third group as the unseen test, two repairs; V5.6.1: what is on screen is what is
+saved, after a switch of language or engagement too) are delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,

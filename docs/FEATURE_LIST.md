@@ -290,6 +290,8 @@ Agents over the results of modules 1-12, on a model that runs on this computer.
 | 1 | A third simulated group, in software, with 35 planted mistakes, 11 of kinds neither other group has; the agents were finished before any result on it was known | 16 | done |
 | 2 | Findings no longer break off at a straight quotation mark | 16 | done |
 | 3 | The reviewer asks for no record for the reason of an advice, nor for a guess that leaves the cause open | 16 | done |
+| 4 | V5.6.1: what is on screen is what is saved: after a switch of language or engagement, after saving, and with two records of the same name | all | done |
+| 5 | V5.6.1: the first-digit test shows its chart | 10.2 | done |
 
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at

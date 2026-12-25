@@ -783,6 +783,11 @@ No table changes and no new package.
 | The answer's form does not allow a straight quotation mark in the text, and wants a mark at the end | inside a JSON string that mark ends the string: the model meant to close a quotation and closed its answer. Asking it in words not to is not reliable; the form is enforced by the model service while the text is written |
 | A text that still breaks off goes back once, like a wrong figure | another model service may not enforce the form |
 | "Or else ..." after an advice belongs to the advice; "it may be A or B" needs no record | no record can hold either. One cause alone ("it may be booked twice") is a claim and is still looked up |
+| On a language switch every choice with a key is set again to its own value (V5.6.1) | the browser keeps a choice as its text on screen and would send the old text, which falls back to the first option. With only the menu repaired, the other choices on the page fell back unseen and were saved that way |
+| An option is a key and its text comes from `format_func`; "all" is an empty text, not None (V5.6.1) | a value that is itself a text of one language, or nothing at all, cannot be handed over |
+| Records are chosen through one function, `pick_record` (V5.6.1) | a record's text changes when the record is edited, renamed or filtered; the choice is then set again, as on a language switch. A record just saved becomes the choice, so that a second Save changes it |
+| Records with the same text show a number (V5.6.1) | the browser sends a text, and of two equal ones the last is always taken. Files and engagements show their own number, which modules 1 and 14 list; other records their place among the equal ones |
+| After a switch of engagement one run is made without the module (V5.6.1) | the browser forgets a field only after a whole run without it. The other way is the engagement's number in the key of every control: one forgotten would write one client's text into another client's file |
 
 ## 6. V1 MVP implementation boundary
 

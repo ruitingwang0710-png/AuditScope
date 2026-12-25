@@ -33,7 +33,7 @@ from engines import risk_ops as R
 from engines import tokens as T
 from engines import user_days as U
 from engines.safe_export import csv_bytes, text_only
-from pages_cn import L, status_label
+from pages_cn import L, distinct, status_label
 from pages_p1 import SEV, SEV_ICON
 
 STATUS_REVIEW = {"Open": ("待处理", "Open"), "Under review": ("复核中", "Under review"),
@@ -46,6 +46,7 @@ PROTECTION = {"tokenised": ("已令牌化", "Tokenised"), "encrypted": ("已加�
 SOURCES = {"live": ("本工作区操作日志", "This workspace's access log"),
            "demo": ("演示日志（模拟 60 天、8 个用户）", "Demo log (60 days, 8 users, simulated)"),
            "file": ("导入其他系统的日志文件", "Another system's log file")}
+VIEWS = {"todo": ("待办", "To do"), "mine": ("分派给我", "Mine"), "all": ("全部", "All")}
 TIMEZONES = ["Asia/Shanghai", "Asia/Hong_Kong", "Asia/Singapore", "Europe/London", "UTC"]
 
 
@@ -66,7 +67,7 @@ def reveal_widget(c, ctx: dict, options: list[tuple[str, str]], key: str) -> Non
     if not options:
         st.caption(L("没有可查看的号码。", "Nothing to reveal."))
         return
-    labels = dict(options)
+    labels = distinct(dict(options))
     with st.form(f"reveal_{key}", clear_on_submit=True):
         tok = st.selectbox(L("号码", "Number"), list(labels), format_func=labels.get)
         reason = st.text_input(L("理由（将记录在操作日志中）", "Reason (written to the access log)"),
@@ -469,11 +470,11 @@ def _cases(ctx: dict, cases: list[dict], st_: dict) -> None:
     late = sum(x["overdue"] or x["action_overdue"] for x in cases)
     st.subheader(L(f"提示 {len(cases)} 条（待办 {len(todo)} 条，超期 {late} 条）",
                    f"{len(cases)} prompts ({len(todo)} to work on, {late} overdue)"))
-    show = st.radio(L("显示", "Show"), [L("待办", "To do"), L("分派给我", "Mine"), L("全部", "All")],
+    show = st.radio(L("显示", "Show"), list(VIEWS), format_func=lambda k: _t(VIEWS[k]),
                     index=0 if todo else 2, horizontal=True, key="ds_show",
                     label_visibility="collapsed")
     me = ctx["username"]
-    rows = {L("待办", "To do"): todo, L("全部", "All"): cases}.get(
+    rows = {"todo": todo, "all": cases}.get(
         show, [x for x in todo if me in (x["owner"], x["action_owner"])])
     if not rows:
         st.info(L("没有符合条件的案件。", "Nothing here."))
@@ -564,13 +565,13 @@ def _steps(ctx: dict, x: dict, st_: dict) -> None:
                 _do(L("已分派。", "Assigned."), SC.assign, reg, x, owner, due, me, st_)
         with b:
             st.markdown(L("**处置**", "**Decide**"))
-            names = {_t(v): o for o, v in R.OUTCOMES.items()}
-            o = names[st.radio(L("结论", "Outcome"), list(names), key=f"ds_out_{k}", help=L(
+            o = st.radio(L("结论", "Outcome"), list(R.OUTCOMES), key=f"ds_out_{k}",
+                         format_func=_outcome, help=L(
                 "误报：正常工作，规则不该提示；异常但已解释：确实异常，但经过批准或有合理原因；"
                 "确认问题：需要整改。规则效果按这三类统计。",
                 "False alarm: ordinary work the rule should not have raised. Explained: unusual "
                 "but authorised or accounted for. Confirmed: needs remediation. The rule results "
-                "count these three."))]
+                "count these three."))
             with st.form(f"ds_decide_{k}_{o}"):
                 why = st.text_input(L("理由", "Reason"), placeholder=L(
                     "例如：已与本人及项目经理核实，为编制询证函加班导出",
@@ -693,8 +694,8 @@ def _tuning(ctx: dict, events: list[dict], src: str, st_: dict, cases: list[dict
         else:
             st.info(L("在这份日志上，提示没有变化。", "No change on this log."))
     st.markdown(L("**单个参数的敏感性**", "**One parameter at a time**"))
-    names = {_t(v): p for p, v in PARAM_NAMES.items()}
-    par = names[st.selectbox(L("参数", "Parameter"), list(names), key="ds_sweep")]
+    par = st.selectbox(L("参数", "Parameter"), list(PARAM_NAMES), key="ds_sweep",
+                       format_func=lambda p: _t(PARAM_NAMES[p]))
     cur = security.rule_params(st_)[par]
     st.dataframe(pd.DataFrame([{
         L("取值", "Value"): f"{x['value']:g}" + (L("（当前）", " (now)") if x["value"] == cur else ""),

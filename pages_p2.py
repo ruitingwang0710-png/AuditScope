@@ -28,7 +28,7 @@ from engines import consolidation as cons
 from engines import tb_checks
 from ingest import consolidation as rd
 from ingest.amounts import UNIT_FACTORS
-from pages_cn import STATEMENT, L, _num, status_label
+from pages_cn import STATEMENT, L, _num, pick_record, status_label
 
 NONE = "—"
 LAYERS = [("raw", "① 单体原始数", "① Companies as received"),
@@ -153,8 +153,7 @@ def _import(c, eid: int, ctx: dict) -> None:
     opts = {int(f["file_id"]): f"{f['original_name']}（{f['uploaded_at']}）" for f in files}
     if st.session_state.get(f"cs_file_{kind}") not in opts:
         st.session_state[f"cs_file_{kind}"] = next(iter(opts))
-    fid = st.selectbox(L("已收到的文件", "Received file"), list(opts), format_func=opts.get,
-                       key=f"cs_file_{kind}")
+    fid = pick_record(st, L("已收到的文件", "Received file"), opts, f"cs_file_{kind}")
     try:
         parsed = consol.parse_file(c, eid, fid, kind)
     except Exception as err:                       # unreadable file: say so, keep the page

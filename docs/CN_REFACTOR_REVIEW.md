@@ -426,6 +426,12 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | 建议的理由（“否则……”）不当作事实 | `reading._MORE` | `test_the_reason_of_an_advice_is_part_of_it` |
 | 没有断定原因的并列猜测不要求原文 | `reading.judges` | `test_a_guess_that_leaves_the_cause_open_needs_no_record`、`test_no_misread_practice_statement_is_let_through` |
 | 评测页分别列出三家的成绩，并注明新错法是与哪几家相比 | `pages_evals._numbers` | `test_the_page_names_the_groups_a_new_kind_is_compared_with` |
+| V5.6.1：切换语言后停留在当前模块，屏幕上显示的选择与保存的一致 | `app._relabel` | `test_v561_choices.py`：`test_the_menu_keeps_the_module`、`test_a_choice_made_before_the_switch_is_the_one_saved` |
+| V5.6.1：以某一种语言的文字或空值作选项的五处改用固定值 | `app._detail_export`、`pages_agents._trace_tab`、`pages_security.VIEWS` | `test_all_companies_is_shown_in_the_new_language`、`test_a_case_keeps_its_outcome` |
+| V5.6.1：保存错报或风险后停留在该记录，再次保存不会多出一条；项目改名后仍停留在该项目 | `pages_cn.pick_record` | `test_a_saved_misstatement_stays_open`、`test_a_new_misstatement_is_added_once`、`test_a_risk_is_added_once_and_stays_open`、`test_a_renamed_engagement_stays_open` |
+| V5.6.1：切换审计项目后，表单中不再留有上一个项目的内容 | `app._open_module` | `test_another_engagement_has_its_own_values_in_the_form`、`test_compared_versions_follow_the_active_one` |
+| V5.6.1：同名项目、同名文件和文字相同的提示带编号，选哪一条就是哪一条 | `pages_cn.distinct` | `test_two_engagements_with_the_same_name_can_both_be_opened`、`test_a_corrected_file_under_the_old_name_is_the_one_read`、`test_equal_lines_of_a_voucher_are_two_flags` |
+| V5.6.1：10.2 的首位数字检验显示图表，不再报错 | `pages_p1._benford_chart` | `test_the_first_digit_test_opens` |
 
 ### 未完成
 

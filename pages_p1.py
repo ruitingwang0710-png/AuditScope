@@ -25,7 +25,7 @@ from engines import sampling, tb_checks
 from ingest import journal as jn
 from ingest import reader
 from ingest.amounts import UNIT_FACTORS
-from pages_cn import L, _num, status_label
+from pages_cn import L, _num, distinct, pick_record, status_label
 
 NONE = "—"
 SEV = {"High": ("高", "High"), "Medium": ("中", "Medium"), "Low": ("低", "Low")}
@@ -83,6 +83,7 @@ def _followup_form(c, eid, df: pd.DataFrame, key: str, ctx: dict) -> None:
             items[r.item_key] = " ".join(x for x in (
                 r.check_id, _who(r.check_id, r.entity_name), item,
                 field if field not in item else "") if x)
+        items = distinct(items)
         k = st.selectbox(L("记录跟进", "Record follow-up"), list(items), format_func=items.get)
         row = df[df["item_key"] == k].iloc[0]
         mg = st.text_area(L("管理层解释", "Management explanation"),
@@ -410,8 +411,7 @@ def _analytics_followups(c, eid, ctx, last) -> None:
     rk = planning.risks(c, eid)
     risk_opts = {None: NONE} | {int(r.risk_id): f"{r.risk_no} {r.title}" for r in rk.itertuples()}
     keys = {r["item_key"]: f"{r['scope']} · {r['kind']} · {r['item']}" for r in rows}
-    k = st.selectbox(L("记录跟进", "Record follow-up"), list(keys), format_func=keys.get,
-                     key="an_fu_key")
+    k = pick_record(st, L("记录跟进", "Record follow-up"), keys, "an_fu_key")
     row = next(r for r in rows if r["item_key"] == k)
     with st.form("an_fu"):
         mg = st.text_area(L("管理层解释", "Management explanation"), row["mgmt"] or "")
@@ -512,8 +512,7 @@ def _risk_register(c, eid, ctx, prefill: dict | None = None) -> None:
                      "by scoping and sampling."))
     opts = {0: L("新增风险", "New risk")} | {int(r.risk_id): f"{r.risk_no} {r.title}"
                                          for r in rk.itertuples()}
-    sel = st.selectbox(L("新增或修改", "Add or edit"), list(opts), format_func=opts.get,
-                       key="rk_sel")
+    sel = pick_record(st, L("新增或修改", "Add or edit"), opts, "rk_sel")
     cur = (planning._records(rk[rk["risk_id"] == sel])[0] if sel else (prefill or {}))
     ents = {None: L("集团层面", "Group level")} | _ent_names(c, eid)
     comps = {None: NONE} | {int(x["component_id"]): x["component_name"]
@@ -592,7 +591,8 @@ def _risk_register(c, eid, ctx, prefill: dict | None = None) -> None:
                     "prompt_key": cur.get("prompt_key"), "response": resp, "procedures": proc,
                     "test_results": tests, "findings": finds, "status": status}
             try:
-                planning.save_risk(c, eid, data, ctx["me"], risk_id=sel or None)
+                st.session_state["rk_sel_saved"] = planning.save_risk(
+                    c, eid, data, ctx["me"], risk_id=sel or None)
                 st.session_state.pop("rk_prefill", None)
                 st.rerun()
             except ValueError as err:
@@ -652,8 +652,7 @@ def _understanding(c, eid, ctx) -> None:
         vals = {}
         for t in risk.UNDERSTANDING_TOPICS:
             r = have.get(t, {})
-            vals[t] = (st.text_area(t, r.get("content") or "", height=80, key=f"und_{ent}_{t}"),
-                       r.get("source"))
+            vals[t] = (st.text_area(t, r.get("content") or "", height=80), r.get("source"))
         src = st.text_input(L("信息来源（访谈、文件、观察等）", "Sources"),
                             next((r.get("source") for r in have.values() if r.get("source")),
                                  ""))
@@ -906,7 +905,8 @@ def _pbc_list(c, eid, ctx, df) -> None:
                        key="pbc_upd")
     row = df.set_index("request_id").loc[rid]
     files = intake.list_files(c, eid)
-    fopts = {int(f.file_id): f"{f.original_name}（{f.doc_type}）" for f in files.itertuples()}
+    fopts = distinct({int(f.file_id): f"{f.original_name}（{f.doc_type}）"
+                      for f in files.itertuples()})
     cur_f = [int(x) for x in json.loads(row["file_ids"] or "[]") if int(x) in fopts]
     with st.form(f"pbc_{rid}"):
         cc = st.columns(3)
@@ -1044,8 +1044,7 @@ def _journal_import(c, eid, ctx) -> None:
             content, name = up.getvalue(), up.name
     else:
         opts = {int(r.file_id): r.original_name for r in jf.itertuples()}
-        fid = st.selectbox(L("已接收的序时账", "Received journal"), list(opts),
-                           format_func=opts.get, key="jn_fid")
+        fid = pick_record(st, L("已接收的序时账", "Received journal"), opts, "jn_fid")
         content, name = intake.file_content(c, fid), opts[fid]
     if not content:
         return
@@ -1448,8 +1447,7 @@ def _je_rules(c, eid, ctx, names) -> None:
             for r in v.itertuples()}
     if not keys:
         return
-    k = st.selectbox(L("处理提示", "Review a flag"), list(keys), format_func=keys.get,
-                     key="je_key")
+    k = pick_record(st, L("处理提示", "Review a flag"), keys, "je_key")
     row = fl[fl["flag_key"] == k].iloc[0]
     with st.form(f"je_rev_{k}"):
         stt = st.selectbox(L("处理结果", "Outcome"), fieldwork.REVIEW_STATUSES,
@@ -1485,8 +1483,8 @@ def _benford_chart(res: dict) -> None:
     order = list(df["d"])
     x = alt.X("d:O", sort=order, title=L("前两位数字", "first two digits") if two else
               L("首位数字", "first digit"),
-              axis=alt.Axis(labelAngle=0, values=[str(v) for v in range(10, 100, 10)]
-                            if two else None),
+              axis=alt.Axis(labelAngle=0, **({"values": [str(v) for v in range(10, 100, 10)]}
+                                             if two else {})),
               scale=alt.Scale(paddingInner=0.25 if two else 0.35))
     cscale = alt.Scale(domain=[act, hi, exp], range=[BF_BLUE, BF_SPIKE, BF_INK])
     color = alt.Color("kind:N", title=None, legend=alt.Legend(orient="top"), scale=cscale)
@@ -1721,8 +1719,7 @@ def _mis_form(c, eid, ctx, items) -> None:
     opts = {0: L("新增错报", "New")} | {m["mis_id"]: f"{m['mis_no']} {m['description'][:30]}"
                                        for m in items}
     pre = st.session_state.pop("mis_prefill", None)
-    sel = st.selectbox(L("新增或修改", "Add or edit"), list(opts), format_func=opts.get,
-                       key="mis_sel")
+    sel = pick_record(st, L("新增或修改", "Add or edit"), opts, "mis_sel")
     cur = next((m for m in items if m["mis_id"] == sel), None) or pre or {}
     names = _ent_names(c, eid)
     cc = st.columns(4)
@@ -1806,7 +1803,7 @@ def _mis_form(c, eid, ctx, items) -> None:
                        in risks_ else 0, key=f"mis_rk_{sel}")
     if st.button(L("保存错报", "Save"), type="primary", key=f"mis_save_{sel}"):
         try:
-            fieldwork.save_misstatement(c, eid, {
+            st.session_state["mis_sel_saved"] = fieldwork.save_misstatement(c, eid, {
                 "entity_id": ent, "type": typ, "kind": kind, "description": desc,
                 "amount": amount, "tax_effect": tax or None, "disclosure_effect": dis or None,
                 "found_by": found or None, "evidence_ref": evid or None,
@@ -1814,10 +1811,12 @@ def _mis_form(c, eid, ctx, items) -> None:
                 "qualitative_reason": qr or None, "prior_year": py,
                 "auditor_evaluation": ev or None, "risk_id": rid,
                 "source_key": cur.get("source_key")}, lines, ctx["me"], mis_id=sel or None)
-            st.success(L("已保存，等待复核。", "Saved - awaiting review."))
+            st.session_state["mis_flash"] = L("已保存，等待复核。", "Saved - awaiting review.")
             st.rerun()
         except ValueError as err:
             st.error(str(err))
+    if msg := st.session_state.pop("mis_flash", None):
+        st.success(msg)
 
 
 def _mis_summary(s: dict) -> None:

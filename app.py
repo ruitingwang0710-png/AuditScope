@@ -38,7 +38,7 @@ import pipeline
 import pages_security
 import protect
 import security
-from pages_cn import L
+from pages_cn import L, distinct, pick_record
 from engines import (compute_materiality, add_hashes, ASSERTIONS,
                      required_assertions, reuse_summary, transaction_risk_scores,
                      alert_summary, DEFAULT_RULES, REVIEW_STATUSES, merge_reviews,
@@ -60,7 +60,7 @@ TPL = os.path.join(HERE, "data", "templates")
 
 st.set_page_config(page_title="AuditScope", page_icon=":material/fact_check:",
                    layout="wide")
-APP_VERSION = "5.6"
+APP_VERSION = "5.6.1"
 
 # ============================================================ Language + display labels
 LANGS = {"zh": "中文", "en": "English"}
@@ -291,9 +291,21 @@ def _auth_shell() -> None:
     st.markdown(AUTH_CSS + _brand_html(), unsafe_allow_html=True)
 
 
+def _relabel() -> None:
+    """The language has changed. The browser remembers a choice by its text on screen, so each
+    one is handed over again in the new language. Otherwise the next click sends a text that no
+    longer exists, and the choice falls back to the first option (the menu: to module 0)."""
+    for k in list(st.session_state):
+        v = st.session_state[k]
+        items = v if isinstance(v, list) else [v]
+        if items and all(type(x) in (str, int) for x in items):    # no button, file or table
+            st.session_state[k] = v
+
+
 def _sync_lang() -> None:
     if st.session_state.get("lang_auth") in LANGS:
         st.session_state["lang"] = st.session_state["lang_auth"]
+    _relabel()
 
 
 def _auth_lang() -> None:
@@ -482,7 +494,7 @@ st.sidebar.markdown(
     .replace('stroke="#ffffff"\n stroke-opacity=".25"', 'stroke="none"')
     + "<span style='font-size:1.45rem;font-weight:700;color:#0a2140'>AuditScope</span>"
     "</div>", unsafe_allow_html=True)
-st.sidebar.segmented_control("语言 / Language", list(LANGS), key="lang",
+st.sidebar.segmented_control("语言 / Language", list(LANGS), key="lang", on_change=_relabel,
                              format_func=LANGS.get, label_visibility="collapsed")
 st.sidebar.caption(L("集团审计辅助系统（中国注册会计师审计准则）",
                      "Group audit support under the PRC auditing standards"))
@@ -546,18 +558,19 @@ if not ENGS:
     REG.create_engagement("New engagement", USER["username"])
     ENGS = REG.list_engagements()
 _keys = [e["eng_key"] for e in ENGS]
-_names = {e["eng_key"]: e["name"] for e in ENGS}
+_names = distinct({e["eng_key"]: e["name"] for e in ENGS})
 if st.session_state.get("eng_key") not in _keys:
     st.session_state["eng_key"] = _keys[0]
-ENG_KEY = st.sidebar.selectbox(L("审计项目", "Engagement"), _keys, format_func=_names.get,
-                               key="eng_key")
+ENG_KEY = pick_record(st.sidebar, L("审计项目", "Engagement"), _names, "eng_key")
 if st.session_state.get("_last_eng") != ENG_KEY:
-    for k in ("rescope", "flash", "flash_link", "flash_scope", "flash_mat",
-              "cmp_a", "cmp_b"):
+    for k in ("rescope", "flash", "flash_link", "flash_scope", "flash_mat", "cs_flash",
+              "ag_flash", "cn_bench", "cn_tb_file"):
         st.session_state.pop(k, None)          # results belong to one engagement
     prev = st.session_state.get("_last_eng")
     if WS.team and prev is not None and prev in _keys:
         _check_in(prev, quiet=True)            # leaving it: save and release
+    if prev is not None:
+        st.session_state["_turn"] = "new"      # and so do its fields: see _open_module
     st.session_state["_last_eng"] = ENG_KEY
 SHARED_DB = REG.engagement_path(ENG_KEY)
 TEAM = None
@@ -671,6 +684,18 @@ _views = st.session_state.setdefault("_views", set())
 if (ENG_KEY, page) not in _views:                     # V4.5: once per module and session
     _views.add((ENG_KEY, page))
     audit("view", PAGE_NAMES[page][0], obj=page)
+if st.session_state.get("_turn") == "new":
+    page = None
+
+
+@st.fragment(run_every=0.3)
+def _open_module() -> None:
+    """Another engagement was chosen. A field keeps what it holds as long as it is on the page,
+    in the browser too: the last client's text would stand in this client's form and could be
+    saved there. Both forget it only after a complete run without the field. This is that run;
+    the module opens in the next one, which starts by itself."""
+    if st.session_state.get("_turn") == "done":
+        st.rerun()
 
 
 def go_to(pid: str) -> None:
@@ -691,9 +716,9 @@ def _detail_export(c, eid: int) -> None:
     f = st.columns([2, 2, 1.3, 1.3])
     ds = f[0].selectbox(L("数据", "Data"), list(security.DETAIL_SETS),
                         format_func=lambda k: L(*security.DETAIL_SETS[k]), key="dx_set")
-    ent = f[1].selectbox(L("公司", "Company"), [None, *ents],
-                         format_func=lambda k: L("全部公司", "All companies") if k is None
-                         else ents[k], key="dx_ent")
+    ent = f[1].selectbox(L("公司", "Company"), ["", *ents],
+                         format_func=lambda k: L("全部公司", "All companies") if k == ""
+                         else ents[k], key="dx_ent") or None
     start = f[2].date_input(L("开始日期", "From"), value=None, key="dx_from")
     end = f[3].date_input(L("结束日期", "To"), value=None, key="dx_to")
     df = security.detail_frame(c, eid, ds, ent, start and start.isoformat(),
@@ -718,7 +743,7 @@ st.sidebar.caption(L("教学原型 · 模拟数据 · 不含客户保密信息�
                      "Educational prototype - simulated data - no client-confidential "
                      "information or proprietary firm methodology"))
 
-if st.session_state.get("flash_team"):
+if page and st.session_state.get("flash_team"):
     kind, msg = st.session_state.pop("flash_team")
     (st.success if kind == "success" else st.error)(msg)
 if WS.team and TEAM["mode"] == "readonly":
@@ -750,7 +775,10 @@ def _open_engagement(key: int) -> None:
     st.session_state["eng_key"] = key
 
 
-if page == "0":
+if page is None:
+    _open_module()
+    st.session_state["_turn"] = "done"
+elif page == "0":
     st.title(page_label("0"))
     tab_eng, tab_all = st.tabs([L("本项目", "This engagement"),
                                 L("全部项目", "All engagements")])
@@ -1127,10 +1155,7 @@ if page == "0":
             if len(active) > 1:
                 oc = st.columns([3, 1], vertical_alignment="bottom")
                 pick = oc[0].selectbox(L("审计项目", "Engagement"), [r["eng_key"] for r in active],
-                                       format_func=lambda k: next(
-                                           r["engagement"] for r in active
-                                           if r["eng_key"] == k),
-                                       key="portfolio_pick")
+                                       format_func=_names.get, key="portfolio_pick")
                 oc[1].button(L("在项目概览中打开", "Open on the dashboard"),
                              on_click=_open_engagement, args=(pick,),
                              disabled=pick == ENG_KEY, width="stretch")
@@ -1470,8 +1495,7 @@ elif page == "5":
                             f"; scoping re-run - {n_chg} decision(s) changed.")
                           if res["rescoped"] else L("。", ".")),
                 "changes": res["changes"], "resample": res["resample_recommended"]}
-            for k in ("cmp_a", "cmp_b", "cn_bench"):  # defaults follow the new active
-                st.session_state.pop(k, None)
+            st.session_state.pop("cn_bench", None)
             st.rerun()
 
     if len(vers):
@@ -1541,12 +1565,13 @@ elif page == "5":
                  + (L("（现行）", " (active)") if r["is_active"] == 1 else "")
                  for r in vers.to_dict("records")}
         act_i = ids.index(act["version_id"]) if act else len(ids) - 1
+        cur = ids[act_i]                       # another active version: other defaults and texts
         cc = st.columns(2)
         va = cc[0].selectbox(L("版本 A", "Version A"), ids,
                              index=max(act_i - 1, 0) if act_i else 1,
-                             format_func=lambda v: label[int(v)], key="cmp_a")
+                             format_func=lambda v: label[int(v)], key=f"cmp_a_{cur}")
         vb = cc[1].selectbox(L("版本 B", "Version B"), ids, index=act_i,
-                             format_func=lambda v: label[int(v)], key="cmp_b")
+                             format_func=lambda v: label[int(v)], key=f"cmp_b_{cur}")
         if va == vb:
             st.info(L("请选择两个不同的版本。", "Pick two different versions."))
         else:
@@ -1588,8 +1613,6 @@ elif page == "5":
                                     f"changed.") if res["rescoped"] else L("。", ".")),
                         "changes": res["changes"],
                         "resample": res["resample_recommended"]}
-                    for k in ("cmp_a", "cmp_b"):
-                        st.session_state.pop(k, None)
                     st.rerun()
     c.close()
 
@@ -2302,9 +2325,9 @@ elif page == "10.2":
                  "Cleared alerts stop forcing transactions into the target sample "
                  "(re-run '10.1 审计抽样'); Escalated ones keep doing so. Clearing or "
                  "escalating needs a rationale and a reviewer; every change is logged."))
-    labels = {a["alert_key"]: f"[{tr(a['review_status'])}] {tr(a['severity'])} "
-                               f"{a['alert_type']} - {a['description'][:90]}"
-              for a in alerts}
+    labels = distinct({a["alert_key"]: f"[{tr(a['review_status'])}] {tr(a['severity'])} "
+                                       f"{a['alert_type']} - {a['description'][:90]}"
+                       for a in alerts})
     with st.form("review"):
         key = st.selectbox(L("异常提示", "Alert"), list(labels), format_func=labels.get)
         rc = st.columns([1, 1, 2])
@@ -2464,9 +2487,9 @@ elif page == "10.3":
                  "reason", "hash_a", "hash_b"]
         st.dataframe(cdf[ccols].assign(status=cdf["status"].map(tr)),
                      width="stretch", hide_index=True, column_config=col_labels(ccols))
-        labels = {i: f"[{tr(x['status'])}] {x['score']:.0f} - {x['doc_a']} "
-                     f"({x['account_a']}) ~ {x['doc_b']} ({x['account_b']})"
-                  for i, x in enumerate(cands)}
+        labels = distinct({i: f"[{tr(x['status'])}] {x['score']:.0f} - {x['doc_a']} "
+                              f"({x['account_a']}) ~ {x['doc_b']} ({x['account_b']})"
+                           for i, x in enumerate(cands, 1)})
         with st.form("link"):
             pick = st.selectbox(L("候选配对", "Candidate"), list(labels), format_func=labels.get)
             lc = st.columns([1, 1, 2])
@@ -2485,7 +2508,7 @@ elif page == "10.3":
                          "Confirming or rejecting a match needs the Reviewer role."))
         if go and CAN_REVIEW:
             try:
-                db.set_transaction_link(c, eid, cands[pick], decision, why, who)
+                db.set_transaction_link(c, eid, cands[pick - 1], decision, why, who)
                 pipeline.run_reuse_assessment(c)
                 st.session_state["flash_link"] = L(
                     f"关联{tr(decision)}；已重新评估审计证据复用。请重新运行“10.1 审计抽样”，"
@@ -2598,7 +2621,7 @@ elif page == "14":
                     st.error(str(e))
         with st.form("ren_eng"):
             ec = st.columns([2, 3])
-            names = {e["eng_key"]: e["name"] for e in allx}
+            names = distinct({e["eng_key"]: e["name"] for e in allx})
             k = ec[0].selectbox(L("审计项目", "Engagement"), list(names), format_func=names.get)
             new_name = ec[1].text_input(L("新名称", "Rename to"))
             if st.form_submit_button(L("重命名", "Rename")):

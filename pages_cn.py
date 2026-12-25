@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import os
 import zipfile
+from collections import Counter
 
 import pandas as pd
 import streamlit as st
@@ -26,6 +27,31 @@ NONE = "—"
 def L(zh: str, en: str) -> str:
     """Text in the selected language (Chinese by default)."""
     return en if st.session_state.get("lang") == "en" else zh
+
+
+def distinct(opts: dict) -> dict:
+    """Records with the same text in a drop-down get their number. The browser knows an option by
+    its text only, and of two equal ones the last is always taken: when a client sent a corrected
+    file under the old name, the new one was shown and the old one read."""
+    n, nth, out = Counter(opts.values()), Counter(), {}
+    for k, t in opts.items():
+        nth[t] += 1
+        out[k] = t if n[t] == 1 else f"{t} #{k if isinstance(k, int) else nth[t]}"
+    return out
+
+
+def pick_record(box, label: str, opts: dict, key: str):
+    """A drop-down of records. The browser remembers the choice by its text on screen. When that
+    text has changed (the record was edited or renamed), the choice is handed over again, or the
+    next click would send the old text and fall back to the first record. A record just saved
+    (key + "_saved") becomes the choice: a second Save then changes it and adds no copy."""
+    opts = distinct(opts)
+    now, old = st.session_state.get(key), st.session_state.get(key + "_texts", {})
+    v = st.session_state.pop(key + "_saved", now)
+    if v in opts and (v != now or old.get(v, opts[v]) != opts[v]):
+        st.session_state[key] = v
+    st.session_state[key + "_texts"] = opts
+    return box.selectbox(label, list(opts), format_func=opts.get, key=key)
 
 
 STATUS_ZH = {"Passed": "通过", "Failed": "未通过", "Warning": "警告",
@@ -285,6 +311,7 @@ def _files_tab(c, eid, ctx) -> None:
     if len(df):
         df = df.assign(file_hash=df["file_hash"].str[:12] + "…")
         st.dataframe(df.rename(columns={
+            "file_id": L("编号", "No."),
             "original_name": L("文件名", "file"), "doc_type": L("资料类型", "type"),
             "doc_stage": L("阶段", "stage"), "entity_name": L("公司", "company"),
             "status": L("状态", "status"), "data_version": L("数据版本", "version"),
@@ -725,9 +752,9 @@ def _checks_tab(c, eid, ctx) -> None:
                                           L("差异", "Difference"))})
     if len(det):
         with st.form("cn_followup"):
-            items = {r.item_key: f"{r.key} · {r.check_id} {r.account_code or ''} "
-                                 f"{r.field or ''}".strip()
-                     for r in det.itertuples()}
+            items = distinct({r.item_key: f"{r.key} · {r.check_id} {r.account_code or ''} "
+                                          f"{r.field or ''}".strip()
+                              for r in det.itertuples()})
             k = st.selectbox(L("记录跟进", "Record follow-up"), list(items),
                              format_func=items.get)
             row = det[det["item_key"] == k].iloc[0]

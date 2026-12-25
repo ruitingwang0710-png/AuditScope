@@ -25,7 +25,7 @@ from engines import bank_checks as K
 from engines import tb_checks, tokens
 from ingest import bank as rd
 from ingest import reader
-from pages_cn import L, status_label
+from pages_cn import L, pick_record, status_label
 from pages_p1 import SEV, SEV_ICON, _ent_names, _followup_form, _money
 
 NONE = "—"
@@ -95,8 +95,7 @@ def _import(c, eid: int, ctx: dict) -> None:
         name, content, fid = up.name, up.getvalue(), None
     else:
         opts = {int(r.file_id): r.original_name for r in rf.itertuples()}
-        fid = st.selectbox(L("已接收的银行流水", "Received statement"), list(opts),
-                           format_func=opts.get, key="bk_fid")
+        fid = pick_record(st, L("已接收的银行流水", "Received statement"), opts, "bk_fid")
         name, content = opts[fid], intake.file_content(c, fid)
     sheet, mapping, meta = None, None, {}
     try:
@@ -253,8 +252,7 @@ def _accounts(c, eid: int, ctx: dict, ent: int) -> None:
         opts = {a["account_number"]: f"{a['bank_name'] or ''} {bank.mask_account(a['account_number'])}"
                 for a in accts}
         cc = st.columns([2, 2, 1])
-        acct = cc[0].selectbox(L("银行账户", "Bank account"), list(opts), format_func=opts.get,
-                               key="bk_map_acct")
+        acct = pick_record(cc[0], L("银行账户", "Bank account"), opts, "bk_map_acct")
         codes = [x["code"] for x in led]
         names = {x["code"]: f"{x['code']} {x['name']}（{x['closing']:,.2f}）" for x in led}
         cur = next((a["ledger_code"] for a in accts if a["account_number"] == acct), None)
@@ -469,8 +467,7 @@ def _flags(c, eid: int, ctx: dict, ent: int) -> None:
                  column_config=_money(out, [L("金额", "Amount")]))
     keys = {x.flag_key: f"{x.rule} {x.txn_date} {x.counterparty or ''} {x.amount:,.0f}"
             for x in fl.itertuples()}
-    k = st.selectbox(L("处理提示", "Review a prompt"), list(keys), format_func=keys.get,
-                     key="bk_flag_key")
+    k = pick_record(st, L("处理提示", "Review a prompt"), keys, "bk_flag_key")
     row = fl[fl["flag_key"] == k].iloc[0]
     with st.form(f"bk_rev_{k}"):
         stt = st.selectbox(L("处理结果", "Outcome"), fieldwork.REVIEW_STATUSES,

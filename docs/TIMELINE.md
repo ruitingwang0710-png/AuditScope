@@ -314,6 +314,29 @@ Deliverables:
       reviewer that rejected everything, and look-ups that missed the recorded
       misstatements
 
+### V5.6.1 - what is on screen is what is saved (done)
+- [x] The browser remembers a choice by its text on screen. After a language switch the next
+      click sent a text of the old language, and every choice fell back to its first option: the
+      menu to module 0. Each choice with a key is now handed over again in the new language
+- [x] Not the menu alone: with only the menu repaired, a misstatement changed to 判断错报 just
+      before the switch was saved as 事实错报
+- [x] Five choices could not be handed over: "all" had no value (modules 13 and 16), or the
+      values were themselves texts of one language (three in module 15)
+- [x] The same when a record gets another text: after a misstatement or a risk was saved with a
+      new description, the next click went to "New"; after the engagement was renamed, to the
+      first one. A record just saved now stays open, and a second Save adds no copy
+- [x] Two records with the same text: the browser always got the last of them. Of two engagements
+      with one name only the later one could be opened; of a journal and its corrected version
+      under the same file name, the old one was read. They now show their number
+- [x] A field keeps what it holds as long as it is on the page. After a switch of engagement the
+      form of module 12 still held the other client's record, and Save wrote it into this one.
+      The module now closes for a moment and opens with the values of the new engagement
+- [x] The first-digit test of module 10.2 shows its chart; it had shown an error
+- [x] 18 new tests (773 in total) with a stand-in for the browser: the official test tool sends
+      the new text and hides these faults. Every page swept in both directions
+- [ ] As before: what is not saved yet in a control without a key (import settings, filters,
+      half-filled forms) goes back to its saved or default value, and is shown that way
+
 ### V5.6 - a third group, two repairs (done)
 - [x] `demo_third.py`: 屿川信息技术集团, software, 35 planted mistakes, 11 of kinds neither
       other group has; key written before the first run; one import for the second and third

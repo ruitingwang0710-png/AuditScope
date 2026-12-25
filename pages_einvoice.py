@@ -19,7 +19,7 @@ import intake
 import planning
 from engines import einvoice_match as M
 from engines import tb_checks
-from pages_cn import L, status_label
+from pages_cn import L, distinct, status_label
 from pages_p1 import _ent_names, _followup_form, _money
 
 
@@ -68,7 +68,7 @@ def _import(c, eid: int, ctx: dict) -> None:
     else:
         opts = {int(r.file_id): r.original_name for r in rf.itertuples()}
         pick = st.multiselect(L("已接收的数电票文件", "Received e-invoice files"), list(opts),
-                              format_func=opts.get, key="ev_fids")
+                              format_func=distinct(opts).get, key="ev_fids")
         items = [(opts[f], intake.file_content(c, f), f) for f in pick]
     if not items:
         return
