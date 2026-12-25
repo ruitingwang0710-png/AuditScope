@@ -314,6 +314,39 @@ Deliverables:
       reviewer that rejected everything, and look-ups that missed the recorded
       misstatements
 
+### V5.7 - who may open which engagement (done)
+- [x] Every account could open every engagement of its workspace. Now only its members can. The
+      role of the account says what a person may do at most, the role in the engagement what
+      they may do there; the lower of the two counts. Access can have a last day
+- [x] An administrator or a reviewer of the engagement gives, changes and ends access, each time
+      with a reason. Nobody decides on their own access, but anybody can give it back
+- [x] Emergency access: an administrator who is no member gets a read-only copy for 1 to 24
+      hours, with a reason. Each one becomes a prompt for somebody else (DS-08) that says what
+      was opened and exported meanwhile
+- [x] Access review in module 15: keep or remove. It lists first what nobody else has confirmed
+      for 90 days, and points out what was not opened for 60 days, deactivated accounts and
+      access that ends soon. The list can be exported. Both numbers are examples
+- [x] When access ends, the engagement closes at the next click or within half a minute. In a
+      team folder the changes made so far are saved and the check-out is handed back. Whoever is
+      deactivated while signed in is signed out
+- [x] The members are compared with the signed log, so access written straight into the database
+      shows up. DS-05 prompts work in an engagement by somebody who is no member of it
+- [x] A workspace from before V5.7 stays as it was for everybody: each active account becomes a
+      member of the engagements there are, marked "from before V5.7" and due for a review
+- [x] The key file: a workspace that has used a key gets no new one by itself any more. A page
+      before the sign-in says that the file is missing and what to do; an administrator can make
+      a new one there
+- [x] Found on the way: DS-05 took a page opened just before the account was deactivated, within
+      the same second, for one opened after it; a read-only copy said "saved" though it saves
+      nothing
+- [x] 63 new tests (923 in total). Six kinds of people opened every module in both
+      languages. Giving, ending and reviewing access, an emergency access and the page for a
+      missing key were tried in a real browser
+- [ ] The program checks this, the files do not: whoever has the folder can open them with other
+      tools. Engagements that must be kept apart need workspaces of their own, each with its key.
+      In a team folder the end of an access reaches a computer only when it syncs, and a version
+      before V5.7 does not check at all (DS-05 shows it afterwards)
+
 ### V5.6.3 - a key that does not fit is explained (done)
 - [x] With another key in the workspace module 1 stopped at an error without a text, and module
       3 said that it could not read the file, without a reason. The modules that open, receive
@@ -333,8 +366,8 @@ Deliverables:
 - [x] 32 new tests (860 in total). A sweep opened the pages with nine kinds of wrong keys, and
       pressed every button once with another key and once with the right one: what needs no
       key does the same in both
-- [ ] When the key file is missing, a new one is still made on opening. That is the usual way to
-      a key that does not fit
+- [x] When the key file is missing, a new one was still made on opening. That is the usual way to
+      a key that does not fit (changed in V5.7)
 
 ### V5.6.2 - a click does its work once, and says so (done)
 - [x] Messages that flashed by: the page is drawn again right after a save, and the message

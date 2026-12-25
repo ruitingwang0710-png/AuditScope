@@ -102,12 +102,15 @@ class Once:
 
     What the save makes come or go above the button (a warning, the first line of a list) is drawn
     into a container that is always there. Else the form or the tabs below move by one place, the
-    browser tears them down and builds them anew, and jumps to the top of the page meanwhile."""
+    browser tears them down and builds them anew, and jumps to the top of the page meanwhile.
+
+    On a read-only copy nothing is saved, whatever the button says (V5.7: app.py sets _readonly)."""
 
     def __init__(self, name: str, now: float | None = None):
         # Fetched before the work: a second click can cut in at every look into session_state,
         # also between the write and the note that it is done. A plain dict has no such gap.
         self.all, self.choose, self.name, self.out = _kept("_once"), _kept("_choose"), name, []
+        self.copy = st.session_state.get("_readonly", False)
         self.group = name.split(".")[0]
         self.n, at, text, more, place = self.all.get(self.group,
                                                      (0, float("-inf"), [], None, ""))
@@ -130,6 +133,9 @@ class Once:
         """Right after the write. The texts are plain: L() would be one of the gaps."""
         if zh:
             self.say(zh, en)
+        if self.copy and any(kind == "success" for kind, *_ in self.out):
+            self.out = [("warning", "这是只读副本，刚才的更改没有保存。",
+                         "This is a read-only copy: the change was not saved.")]
         self.all[self.group] = self.n + 1, time.monotonic(), self.out, more, self.name
         if choose:
             self.choose[choose[0]] = choose[1], time.monotonic(), False

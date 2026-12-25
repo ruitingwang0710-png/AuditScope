@@ -805,6 +805,51 @@ open. V5.6.3 adds one column to the access log: which key signed the row.
 | A signed row names its key. One of another key "cannot be checked": it is neither intact nor altered, and its number is shown (V5.6.3) | "altered" was a false alarm, and "intact" would let an edit hide behind the name of another key. A time with another key leaves one block of rows, such an edit a single one |
 | Rows from before V5.6.3 name no key. If none of them fits, it is another key; if some do, the others are reported as altered or of another key (V5.6.3) | another key fits none of the older rows, an edit spoils only the rows it touched |
 
+## 5o. Architecture (V5.7 - who may open which engagement)
+
+```
+UI          pages_access.py   status and watch in the sidebar; page without an
+                              engagement; members (module 14); review (module 15)
+            app.py            offers only the engagements in access.mine; the role
+                              there, not the account's, decides what may be done
+Service     access.py         giving, changing, ending, emergency access, review,
+                              the table replayed from the log, who sees which rows
+            registry.py       engagement_members; the first members of a workspace
+                              from before V5.7
+            protect.py        a missing key file is reported, not replaced
+Engines     behaviour         DS-08 (emergency access, access given to oneself);
+                              DS-05 also for somebody who is no member
+```
+
+What the rule asks and what is a choice: 《会计师事务所数据安全管理暂行办法》
+(财会〔2024〕6号), in force since 1 October 2024, asks for rights by least privilege, a
+periodic review and access records (art. 7), and rules out accounts without limits or
+monitoring (art. 23). It names neither rights per engagement nor an interval. Those are
+choices of this prototype, and whether the measures apply to an audit depends on the
+client (art. 2).
+
+| Choice | Reason |
+|---|---|
+| Two roles, and the lower counts | the account says what a person is qualified for, the engagement what they are there for. A reviewer who only prepares in one engagement clears nothing there, and a wrong entry in one of the two gives nobody more |
+| A reviewer of the engagement decides on its members, not only an administrator | the people who run the engagement know who works on it; administrators do not have to become members to manage it |
+| Nobody decides on their own access, except an administrator when there is nobody else who could | separation of duties. A workspace with one person would be locked for good otherwise; the exception is prompted as DS-08 |
+| Emergency access instead of "an Admin sees everything" | an account that opens everything unseen is what art. 23 rules out. Refusing it altogether would leave a team without help when its data does not open |
+| It is read-only, on a copy, for hours, and always prompted | looking is what the emergency needs. The prompt is not a suspicion: somebody else checks every one of them |
+| Rows end and are not deleted | "who could open this on 12 November" has an answer, and DS-05 can tell a member's work from a stranger's |
+| The table is replayed from the signed log | SQLite has no users: whoever has the file can write a row into it. Without the key they cannot sign one |
+| Everybody keeps their access on the first opening, marked for review | closing the engagements would stop every team on the day of the update. Nobody has confirmed these rights, so they are due at once |
+| The table is made together with its first rows, in one transaction | another window could otherwise find it empty, and every engagement closed to everybody |
+| Every page asks again who may open what; an open window looks every half minute | sign-in is no longer the moment that counts: a right ends while somebody works |
+| In a team folder the work is saved and handed back before the engagement closes | what was typed with the right to do so is not lost, and the engagement is not left locked by somebody who cannot open it |
+| The log on screen: administrators see all rows, reviewers those of their engagements and those of none, preparers their own | the log names the engagements and who worked on them |
+| A missing key file stops the program before the sign-in | in a team folder the file may still be on its way. A new key in its place makes everything encrypted before unreadable, and nobody had asked for it |
+
+Limits: this is a control of the program. Whoever has the folder can open the databases
+with other tools; client files and full account numbers are encrypted, balances and
+journals are not. Teams that must not see each other's engagements need separate folders,
+each with its own key. A right taken away in a team folder reaches a computer when it
+syncs. Versions before V5.7 do not ask; DS-05 reports what was done with them.
+
 ## 6. V1 MVP implementation boundary
 
 **In:** Modules 1-7 + Module 9 lite dashboard; exact-match hash; SQLite

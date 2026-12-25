@@ -297,6 +297,18 @@ Agents over the results of modules 1-12, on a model that runs on this computer.
 | 8 | V5.6.3: a key that does not fit is explained: what does not work, what still does, how to put the right one back; what another key signed is reported as "cannot be checked", not as altered | 0, 1, 2, 3, 9, 15, 16 | done |
 | 9 | V5.6.3: a statement or schedule received as PDF no longer stops the cross-document checks | 2 | done |
 
+### V5.7 - who may open which engagement (done)
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | An engagement opens for its members only; the role there and the role of the account, the lower counts; an optional last day | all | done |
+| 2 | Members added, changed and removed by an administrator or a reviewer of the engagement, with a reason, never by the person themself | 14 | done |
+| 3 | Emergency access for an administrator: read-only, 1 to 24 hours, with a reason, prompted as DS-08 | 14, 15 | done |
+| 4 | Periodic review: due after 90 days, unused for 60, deactivated accounts, access that ends soon; keep or remove; list to export | 15 | done |
+| 5 | An engagement closes by itself when the access ends; work in a team folder is saved and handed back first | all | done |
+| 6 | Members compared with the signed log; DS-05 for work by somebody who is no member | 0, 15 | done |
+| 7 | A missing key file is reported before the sign-in and not replaced unasked | - | done |
+
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at
 acquisition and goodwill, dividends and investment income, opening retained
@@ -310,8 +322,8 @@ confirmations and the list of accounts opened; related individuals' accounts;
 group instruction letters; Chinese text for the
 messages the V3 engines generate (red-flag descriptions, scope reasons, activity
 feed); one record for the module 7 adjustments and module 12 misstatements; full
-working-paper set; preparer / reviewer workflow; finer permissions; the 2026
-CAS 30 statement formats once the Ministry of Finance issues them.
+working-paper set; preparer / reviewer workflow; permissions per module or
+company; the 2026 CAS 30 statement formats once the Ministry of Finance issues them.
 
 ---
 

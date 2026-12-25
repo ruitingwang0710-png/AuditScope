@@ -12,8 +12,11 @@ engagement databases:
                chained to the one before by an HMAC (verify_log finds edits)
   security_reviews  the cases behind the behaviour prompts (V4.5; from V4.6 with
                owner, deadline, outcome and remediation - security_cases.py)
+  engagement_members  who may open which engagement, in which role and until
+               when (V5.7 - access.py)
 
-Roles (cumulative):
+Roles (cumulative). They say what a person may do at most; in an engagement
+the lower of this role and the one given there counts:
   Preparer  import data, run materiality / scoping / red flags / sampling,
             record tests and adjustments, move alerts to "Under review"
   Reviewer  + clear / escalate alerts, confirm / reject fuzzy matches,
@@ -36,7 +39,7 @@ import secrets
 import shutil
 import sqlite3
 import uuid
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 
 import db
 import protect
@@ -73,6 +76,16 @@ CREATE TABLE IF NOT EXISTS security_reviews (
     reviewed_by TEXT, reviewed_at TEXT
 );
 """
+# V5.7. Not in SCHEMA: the table comes together with its first rows (_give_members), or the
+# engagements of an earlier version would be closed to everybody for a moment.
+MEMBERS = """
+CREATE TABLE IF NOT EXISTS engagement_members (
+    member_id INTEGER PRIMARY KEY AUTOINCREMENT, eng_key INTEGER, username TEXT, role TEXT,
+    kind TEXT, reason TEXT, granted_by TEXT, granted_at TEXT, until TEXT,
+    confirmed_by TEXT, confirmed_at TEXT, ended_by TEXT, ended_at TEXT, end_reason TEXT)"""
+ONE_IN_FORCE = """
+CREATE UNIQUE INDEX IF NOT EXISTS engagement_members_in_force
+    ON engagement_members (eng_key, username) WHERE ended_at IS NULL"""
 # V4.5: what each row is about, and the chain (at is UTC, as SQLite's datetime('now'))
 # V5.6.3: key_id, the fingerprint of the key that signed the row
 LOG_COLUMNS = [("eng_key", "INTEGER"), ("object", "TEXT"), ("rows", "INTEGER"),
@@ -87,7 +100,8 @@ CASE_COLUMNS = [
     ("action_note", "TEXT"), ("action_done_by", "TEXT"), ("action_done_at", "TEXT"),
     ("verified_by", "TEXT"), ("verified_at", "TEXT"), ("verify_note", "TEXT")]
 SECURITY_DEFAULTS = {"export_cap": 10_000, "timezone": "Asia/Shanghai", "rule_params": {},
-                     "case_sla_days": {"High": 1, "Medium": 3, "Low": 5}}
+                     "case_sla_days": {"High": 1, "Medium": 3, "Low": 5},
+                     "access_review_days": 90, "unused_access_days": 60}
 
 
 def _missing(c) -> list[tuple[str, str, str]]:
@@ -97,6 +111,62 @@ def _missing(c) -> list[tuple[str, str, str]]:
         have = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
         out += [(table, n, t) for n, t in cols if n not in have]
     return out
+
+
+def _set_up(c) -> None:
+    """The tables and columns of this version, and somebody who may open each engagement."""
+    c.executescript(SCHEMA)
+    for table, name, ctype in _missing(c):
+        c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ctype}")
+    if _without_members(c):
+        c.execute("BEGIN IMMEDIATE")
+        _give_members(c)
+
+
+def _has_members(c) -> bool:
+    return bool(c.execute("SELECT 1 FROM sqlite_master WHERE name='engagement_members'").fetchone())
+
+
+NOBODYS = ("engagements e WHERE NOT EXISTS (SELECT 1 FROM engagement_members m "
+           "WHERE m.eng_key=e.eng_key)")
+
+
+def _without_members(c) -> bool:
+    """Is there work for _give_members? Before the first account there is nobody to give it to."""
+    return not _has_members(c) or bool(c.execute(
+        f"SELECT 1 FROM {NOBODYS} AND EXISTS (SELECT 1 FROM users WHERE active=1 AND "
+        "role='Admin')").fetchone())
+
+
+def _give_members(c) -> None:
+    """A workspace from before V5.7: everybody with an account keeps what they could open, until
+    it is reviewed (access.py). Later on, an engagement that an older version has made in a shared
+    folder: whoever made it, or else the administrators."""
+    first = not _has_members(c)
+    c.execute(MEMBERS)
+    c.execute(ONE_IN_FORCE)
+    users = dict(c.execute("SELECT username, role FROM users WHERE active=1 ORDER BY username"))
+    for key, by in c.execute(f"SELECT e.eng_key, e.created_by FROM {NOBODYS}").fetchall():
+        for u, role in users.items():
+            if first or (u == by if by in users else role == "Admin"):
+                add_member(c, key, u, project_role(role), "system", kind="carried")
+                append_log(c, "system", "access carried over", project_role(role) + ": "
+                           + ("from before V5.7" if first else "made by an older version"),
+                           eng_key=key, obj=u)
+
+
+def project_role(role: str) -> str:
+    """The highest role in an engagement for somebody with this account. An Admin has no more
+    rights there than a Reviewer."""
+    return "Preparer" if role == "Preparer" else "Reviewer"
+
+
+def add_member(c, eng_key: int, username: str, role: str, by: str, *, kind: str = "member",
+               reason: str = "", until: str | None = None) -> None:
+    """The row alone: who may do this is checked and logged by the caller."""
+    c.execute("INSERT INTO engagement_members (eng_key, username, role, kind, reason, granted_by, "
+              "granted_at, until) VALUES (?,?,?,?,?,?,?,?)",
+              (eng_key, username, role, kind, reason, by, _utc_now(), until))
 
 
 def _chain_hash(prev: str, row: dict) -> str:
@@ -121,6 +191,21 @@ def append_log(c, username: str | None, event: str, detail: str = "", *,
                protect.keys().fingerprint))
 
 
+def _password_ok(password: str, stored: str, salt: str) -> bool:
+    return hmac.compare_digest(stored, hashlib.pbkdf2_hmac(
+        "sha256", (password or "").encode("utf-8"), bytes.fromhex(salt),
+        PBKDF2_ITERATIONS).hex())
+
+
+def is_admin(home: str, username: str, password: str) -> bool:
+    """For the page that replaces a lost key: without a key nothing can be signed, so there is no
+    Registry to ask yet."""
+    with closing(sqlite3.connect(os.path.join(home, protect.REGISTRY))) as c:
+        row = c.execute("SELECT password_hash, salt FROM users WHERE username=? AND active=1 AND "
+                        "role='Admin'", ((username or "").strip().lower(),)).fetchone()
+    return bool(row) and _password_ok(password, *row)
+
+
 def _utc_now() -> str:
     import datetime as dt
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
@@ -135,19 +220,12 @@ class Registry:
     def __init__(self, home: str | None = None, team: bool = False):
         self.home = home or os.environ.get("AUDITSCOPE_HOME") or HERE
         self.team = team
-        self.path = os.path.join(self.home, "auditscope_registry.db")
+        self.path = os.path.join(self.home, protect.REGISTRY)
         self.eng_dir = os.path.join(self.home, "engagements")
         os.makedirs(self.eng_dir, exist_ok=True)
-        if not self.team:
-            with self._con() as c:
-                c.executescript(SCHEMA)
-                for table, name, ctype in _missing(c):
-                    c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ctype}")
-        elif not self._has_schema():           # don't rewrite a shared file needlessly
+        if not self.team or not self._has_schema():    # don't rewrite a shared file needlessly
             with self._con(write=True) as c:
-                c.executescript(SCHEMA)
-                for table, name, ctype in _missing(c):
-                    c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ctype}")
+                _set_up(c)
 
     def _has_schema(self) -> bool:
         if not os.path.exists(self.path):
@@ -155,11 +233,8 @@ class Registry:
         with self._con() as c:
             have = {r[0] for r in c.execute("SELECT name FROM sqlite_master "
                                             "WHERE type='table'")}
-        if not {"users", "engagements", "access_log", "security_reviews",
-                "security_settings"} <= have:
-            return False
-        with self._con() as c:
-            return not _missing(c)
+            return {"users", "engagements", "access_log", "security_reviews",
+                    "security_settings"} <= have and not _missing(c) and not _without_members(c)
 
     @contextmanager
     def _con(self, write: bool = False):
@@ -283,6 +358,9 @@ class Registry:
                 "High", "Medium", "Low"} and all(isinstance(v, int) and 1 <= v <= 60
                                                  for v in value.values())):
             raise ValueError("处理期限须为 1 – 60 个工作日")
+        if key in ("access_review_days", "unused_access_days") and not (
+                isinstance(value, int) and 7 <= value <= 366):
+            raise ValueError("天数须为 7 – 366 天")
         old = self.security_settings().get(key)
         with self._con(write=True) as c:
             if not self.team:
@@ -334,12 +412,17 @@ class Registry:
         with self._con() as c:
             row = c.execute("SELECT username, display_name, role, password_hash, salt, "
                             "active FROM users WHERE username=?", (username,)).fetchone()
-        ok = bool(row) and bool(row[5]) and hmac.compare_digest(
-            row[3], self._hash(password or "", bytes.fromhex(row[4])))
+        ok = bool(row) and bool(row[5]) and _password_ok(password, row[3], row[4])
         self.log(username, "sign-in" if ok else "failed sign-in")
         if not ok:
             return None
         return {"username": row[0], "display_name": row[1], "role": row[2]}
+
+    def user(self, username: str) -> dict | None:
+        """The account as it is now, None if it is deactivated: whoever is signed in keeps no
+        right that has been taken away meanwhile."""
+        return next(({k: u[k] for k in ("username", "display_name", "role")}
+                     for u in self.list_users() if u["username"] == username and u["active"]), None)
 
     def list_users(self) -> list[dict]:
         with self._con() as c:
@@ -399,27 +482,35 @@ class Registry:
         name = (name or "").strip()
         if not name:
             raise ValueError("Engagement name is required")
-        with self._con(write=True) as c:
+        with self.write() as c:
             cur = c.execute("INSERT INTO engagements (name, db_file, created_by) "
                             "VALUES (?, '', ?)", (name, by))
             key = cur.lastrowid
             rel = os.path.join("engagements", f"eng_{key:04d}.db")
             c.execute("UPDATE engagements SET db_file=? WHERE eng_key=?", (rel, key))
+            append_log(c, by, "engagement created", f"{key}: {name}", eng_key=key)
+            own = c.execute("SELECT role FROM users WHERE username=? AND active=1",
+                            (by,)).fetchone()
+            if own:                                      # V5.7: nobody else can open it yet
+                role = project_role(own[0])
+                add_member(c, key, by, role, by, kind="creator")
+                append_log(c, by, "member added", f"{role}: creator", eng_key=key, obj=by)
         path = os.path.join(self.home, rel)
         tmp = f"{path}.{uuid.uuid4().hex[:8]}.tmp"      # appears complete or not at all
         db.init_db(tmp)
         os.replace(tmp, path)
-        self.log(by, "engagement created", f"{key}: {name}")
         return key
 
     def register_existing(self, path: str, name: str, by: str = "system") -> int:
         """Register an existing database file (e.g. a pre-V3.7 auditscope.db)."""
         rel = os.path.relpath(path, self.home)
-        with self._con(write=True) as c:
-            cur = c.execute("INSERT INTO engagements (name, db_file, created_by) "
-                            "VALUES (?,?,?)", (name, rel, by))
-        self.log(by, "engagement registered", f"{cur.lastrowid}: {name} ({rel})")
-        return cur.lastrowid
+        with self.write() as c:
+            key = c.execute("INSERT INTO engagements (name, db_file, created_by) "
+                            "VALUES (?,?,?)", (name, rel, by)).lastrowid
+            append_log(c, by, "engagement registered", f"{key}: {name} ({rel})", eng_key=key)
+            if _without_members(c):
+                _give_members(c)
+        return key
 
     def migrate_legacy(self, legacy_path: str) -> int | None:
         """If no engagements exist yet, adopt a legacy single-file database."""
@@ -444,11 +535,11 @@ class Registry:
             raise ValueError("Engagement name is required")
         with self._con(write=True) as c:
             c.execute("UPDATE engagements SET name=? WHERE eng_key=?", (name.strip(), eng_key))
-        self.log(by, "engagement renamed", f"{eng_key}: {name}")
+        self.log(by, "engagement renamed", f"{eng_key}: {name}", eng_key=eng_key)
 
     def set_engagement_status(self, eng_key: int, status: str, by: str) -> None:
         if status not in ("Active", "Archived"):
             raise ValueError("Status must be Active or Archived")
         with self._con(write=True) as c:
             c.execute("UPDATE engagements SET status=? WHERE eng_key=?", (status, eng_key))
-        self.log(by, f"engagement {status.lower()}", str(eng_key))
+        self.log(by, f"engagement {status.lower()}", str(eng_key), eng_key=eng_key)

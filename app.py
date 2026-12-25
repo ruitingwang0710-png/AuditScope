@@ -24,12 +24,14 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+import access
 import db
 import agents
 import bank
 import einvoice
 import fieldwork
 import intake
+import pages_access
 import pages_agents
 import pages_cn
 import pages_p1
@@ -61,7 +63,7 @@ TPL = os.path.join(HERE, "data", "templates")
 
 st.set_page_config(page_title="AuditScope", page_icon=":material/fact_check:",
                    layout="wide")
-APP_VERSION = "5.6.3"
+APP_VERSION = "5.7.0"
 st.session_state["_run_at"] = time.monotonic()         # when this click came: pages_cn.Once
 
 # ============================================================ Language + display labels
@@ -170,26 +172,7 @@ def col_labels(columns, **cfg) -> dict:
 # ============================================================ Workspace + sign-in
 WS = workspace.load(HERE)
 protect.use_home(WS.home)                  # V4.5: this workspace's key
-try:
-    protect.key_info(WS.home)
-except (ValueError, OSError):    # V5.6.3: a damaged key file, a mistyped variable. In both
-    st.title("AuditScope")       # languages: the switch only comes with the sign-in page
-    for _text in ((
-            "**环境变量 AUDITSCOPE_MASTER_KEY 的内容不是有效的密钥**（应为 32 字节的 base64 文本）。\n\n"
-            "请改正或去掉这个变量，然后重新启动 AuditScope。",
-            "**The environment variable AUDITSCOPE_MASTER_KEY does not hold a valid key** (32 "
-            "bytes as base64 text).\n\nCorrect or remove it and restart AuditScope.")
-            if os.environ.get(protect.KEY_ENV) else (
-            f"**密钥文件读不出来：** `{protect.key_path(WS.home)}` 的内容不完整或被改动过，或者没有读取权限。"
-            "\n\n请从备份放回原来的文件，然后刷新页面。如果没有备份，请把它改名保留，不要删除；系统会新建一把"
-            "密钥，但以前接收的客户文件和完整账号将打不开，其他内容不受影响。",
-            f"**The key file cannot be read:** `{protect.key_path(WS.home)}` is incomplete or "
-            "altered, or you may not open it.\n\nPut the original file back from your backup and "
-            "reload the page. Without a backup, rename the file and do not delete it. A new key "
-            "is then created, but the client files and full account numbers received so far "
-            "cannot be opened; everything else stays as it is.")):
-        st.error(_text, icon=":material/key_off:")
-    st.stop()
+pages_security.key_gate(WS, HERE)          # V5.6.3: no page without a key that can be read
 REG = Registry(WS.home, team=WS.team)
 if not WS.team:
     REG.migrate_legacy(os.path.join(REG.home, "auditscope.db"))   # pre-V3.7 database
@@ -448,6 +431,7 @@ if not REG.has_users():
             else:
                 try:
                     os.makedirs(home, exist_ok=True)
+                    protect.use_home(home)         # its own key signs its first rows, too
                     reg = (REG if (home, team) == (WS.home, WS.team)
                            else Registry(home, team=team))
                     reg.create_user(u, dn, "Admin", p1)
@@ -467,6 +451,10 @@ if not st.session_state.get("user"):
         _heading("AuditScope", L("登录", "Sign in"),
                  L("欢迎回来。请使用你的 AuditScope 账户登录。",
                    "Welcome back. Sign in with your AuditScope account."))
+        if st.session_state.pop("_closed", False):
+            st.warning(L("你的账户已停用，系统已让你退出。请联系管理员。",
+                         "Your account was deactivated and you were signed out. Ask an "
+                         "administrator."))
         with st.form("login", border=False):
             u = st.text_input(L("用户名", "Username"), placeholder=L("例如 r.wang", "e.g. r.wang"))
             pw = st.text_input(L("密码", "Password"), type="password",
@@ -489,7 +477,7 @@ if not st.session_state.get("user"):
                                  "No AuditScope workspace in this folder yet: you will "
                                  "create its administrator next. To move this computer's "
                                  "engagements there, sign in here and use "
-                                 "'14 系统管理' instead."))
+                                 "'14 Administration' instead."))
                 if st.button(L("使用此工作区", "Use this workspace"), disabled=not home or (
                         os.path.realpath(home) == os.path.realpath(WS.home)
                         and team == WS.team)):
@@ -499,36 +487,24 @@ if not st.session_state.get("user"):
         st.markdown("<div class='as-help'>"
                     + L("忘记密码？请联系管理员在“14 系统管理”中重置。",
                         "Forgot your password? Ask an administrator to reset it on "
-                        "'14 系统管理 Administration'.")
+                        "'14 Administration'.")
                     + "</div>", unsafe_allow_html=True)
     _footer()
     st.stop()
 
-USER = st.session_state["user"]
+# V5.7: the account as it is now, at every click: a right taken away is gone with the next one.
+_account = REG.user(st.session_state["user"]["username"])
+USER = _account or st.session_state["user"]
 # V4.6: every table has a built-in "Download as CSV" that would pass the row limit and the
 # access log; Streamlit has no setting for it, so it is hidden (exports go through module 13)
 st.html('<style>[data-testid="stElementToolbar"] button[aria-label="Download as CSV"]'
         '{display:none}</style>')
 ME = USER["display_name"]
-CAN_REVIEW = can(USER["role"], "review")
 CAN_ADMIN = can(USER["role"], "admin")
 
 
 def con():
     return db.connect(DB_PATH)
-
-
-# ============================================================ Sidebar
-st.sidebar.markdown(
-    "<div style='display:flex;align-items:center;gap:10px;margin:0 0 4px'>"
-    + LOGO_SVG.replace('fill="#ffffff" fill-opacity=".12"', 'fill="#1f4e79"')
-    .replace('stroke="#ffffff"\n stroke-opacity=".25"', 'stroke="none"')
-    + "<span style='font-size:1.45rem;font-weight:700;color:#0a2140'>AuditScope</span>"
-    "</div>", unsafe_allow_html=True)
-st.sidebar.segmented_control("语言 / Language", list(LANGS), key="lang", on_change=_relabel,
-                             format_func=LANGS.get, label_visibility="collapsed")
-st.sidebar.caption(L("集团审计辅助系统（中国注册会计师审计准则）",
-                     "Group audit support under the PRC auditing standards"))
 
 
 def _check_in(key: int, release: bool = True, quiet: bool = False) -> None:
@@ -577,26 +553,57 @@ def _check_out(key: int, take_over: bool = False) -> None:
     st.session_state["team_rerun"] = True
 
 
-def _sign_out() -> None:
+def _sign_out(closed: bool = False) -> None:
+    """closed: the account was deactivated meanwhile; the program signs the person out."""
     if WS.team and st.session_state.get("_last_eng") is not None:
         _check_in(st.session_state["_last_eng"], quiet=True)
-    REG.log(USER["username"], "sign-out")
+    if closed:
+        REG.log("system", "signed out", f"{USER['username']}: account deactivated")
+    else:
+        REG.log(USER["username"], "sign-out")
     lang = st.session_state.get("lang")
     for k in list(st.session_state):
         del st.session_state[k]
     st.session_state["lang"] = lang if lang in LANGS else "zh"   # sign-in page keeps it
+    st.session_state["_closed"] = closed
 
 
+if not _account:                               # before the page is drawn: it clears the fields
+    _sign_out(closed=True)
+    st.rerun()
+
+
+# ============================================================ Sidebar
+st.sidebar.markdown(
+    "<div style='display:flex;align-items:center;gap:10px;margin:0 0 4px'>"
+    + LOGO_SVG.replace('fill="#ffffff" fill-opacity=".12"', 'fill="#1f4e79"')
+    .replace('stroke="#ffffff"\n stroke-opacity=".25"', 'stroke="none"')
+    + "<span style='font-size:1.45rem;font-weight:700;color:#0a2140'>AuditScope</span>"
+    "</div>", unsafe_allow_html=True)
+st.sidebar.segmented_control("语言 / Language", list(LANGS), key="lang", on_change=_relabel,
+                             format_func=LANGS.get, label_visibility="collapsed")
+st.sidebar.caption(L("集团审计辅助系统（中国注册会计师审计准则）",
+                     "Group audit support under the PRC auditing standards"))
 sc = st.sidebar.columns([3, 2])
 sc[0].markdown(f"**{ME}**  \n{tr(USER['role'])}")
 sc[1].button(L("退出", "Sign out"), on_click=_sign_out)
 
-ENGS = REG.list_engagements()
-if not ENGS:
+if not REG.list_engagements():
     REG.create_engagement("New engagement", USER["username"])
-    ENGS = REG.list_engagements()
+MINE = access.mine(REG, USER["username"])      # V5.7: an engagement opens for its members only
+ENGS = [e for e in REG.list_engagements() if e["eng_key"] in MINE]
 _names = distinct({e["eng_key"]: e["name"] for e in ENGS})
-ENG_KEY = pick_record(st.sidebar, L("审计项目", "Engagement"), _names, "eng_key")
+ENG_KEY = pick_record(st.sidebar, L("审计项目", "Engagement"), _names, "eng_key") if ENGS else None
+EMERGENCY = ENG_KEY is not None and MINE[ENG_KEY]["kind"] == "emergency"
+CAN_REVIEW = ENG_KEY is not None and can(MINE[ENG_KEY]["rights"], "review")
+if st.session_state.get("_mine") != set(MINE):
+    if WS.team:                                # taken away while no window was open: hand it back
+        for lk in teamfolder.list_locks(WS.home):
+            if teamfolder.is_mine(lk, USER["username"]) and (
+                    MINE.get(lk["eng_key"]) or {"kind": "emergency"})["kind"] == "emergency":
+                _check_in(lk["eng_key"], quiet=True)
+    teamfolder.forget(WS.cache, {k for k in MINE if WS.team or MINE[k]["kind"] == "emergency"})
+    st.session_state["_mine"] = set(MINE)
 if st.session_state.get("_last_eng") != ENG_KEY:
     for k in ("rescope", "cn_bench", "cn_tb_file"):
         st.session_state.pop(k, None)          # results belong to one engagement
@@ -608,11 +615,19 @@ if st.session_state.get("_last_eng") != ENG_KEY:
         _check_in(prev, quiet=True)            # leaving it (or archived): save and release
     if prev is not None:
         st.session_state["_turn"] = "new"      # and so do its fields: see _open_module
+        if prev not in MINE:
+            pages_access.closed(REG, prev)
     st.session_state["_last_eng"] = ENG_KEY
-SHARED_DB = REG.engagement_path(ENG_KEY)
-TEAM = None
-if WS.team:
-    if ENG_KEY in st.session_state.get("team_view", set()):
+SHARED_DB = DB_PATH = TEAM = None
+if ENG_KEY is None:                            # only what belongs to the workspace: see PAGES
+    pass
+elif EMERGENCY and not WS.team:                # a copy, new at every click
+    SHARED_DB = REG.engagement_path(ENG_KEY)
+    TEAM = {"mode": "readonly", "lock": None, "resumed": False, "path": db.snapshot(
+        SHARED_DB, teamfolder.cache_paths(WS.cache, ENG_KEY)[1])}
+elif WS.team:
+    SHARED_DB = REG.engagement_path(ENG_KEY)
+    if EMERGENCY or ENG_KEY in st.session_state.get("team_view", set()):
         lk = teamfolder.read_lock(WS.home, ENG_KEY)
         TEAM = {"mode": "readonly", "lock": lk, "resumed": False,
                 "path": teamfolder.snapshot(WS.cache, ENG_KEY, SHARED_DB)}
@@ -620,15 +635,16 @@ if WS.team:
         TEAM = teamfolder.open_engagement(
             WS.home, WS.cache, ENG_KEY, SHARED_DB, USER["username"], ME,
             take_over=st.session_state.pop("take_over", False))
-    DB_PATH = TEAM["path"]
 else:
-    DB_PATH = SHARED_DB
-try:
-    _protected = db.init_db(DB_PATH, USER["username"])   # V4.5: protects an older database
+    SHARED_DB = REG.engagement_path(ENG_KEY)
+READONLY = bool(TEAM and TEAM["mode"] == "readonly")
+DB_PATH = TEAM["path"] if TEAM else SHARED_DB
+try:                                           # V4.5: protects an older database
+    _protected = DB_PATH and db.init_db(DB_PATH, USER["username"])
 except protect.KeyMismatchError as _e:
     st.error(L("无法打开该审计项目：", "Cannot open this engagement: ") + str(_e))
     st.stop()
-if _protected:
+if _protected and not READONLY:                # a copy is not the engagement
     REG.log(USER["username"], "data protected", f"{_protected['values']} values, "
             f"{_protected['files']} files", eng_key=ENG_KEY)
 
@@ -640,11 +656,11 @@ def audit(event: str, detail: str = "", **kw) -> None:
 
 def base_ctx() -> dict:
     return {"con": con, "me": ME, "can_review": CAN_REVIEW, "can_admin": CAN_ADMIN,
-            "go_to": go_to, "username": USER["username"], "role": USER["role"],
+            "reviewer": can(USER["role"], "review"),             # by the account, not here
+            "go_to": go_to, "username": USER["username"], "role": USER["role"], "mine": MINE,
             "audit": audit, "reg": REG, "home": WS.home, "eng_key": ENG_KEY,
             "local_home": WS.cache if WS.team else WS.home,      # never synced
-            "db_path": DB_PATH, "readonly": bool(WS.team and TEAM["mode"] == "readonly")}
-
+            "db_path": DB_PATH, "readonly": READONLY}
 
 
 @st.fragment(run_every="4s")
@@ -688,8 +704,10 @@ def _team_status() -> None:
     st.caption(f"☁️ {html.escape(WS.label)}")
 
 
-if WS.team:
-    with st.sidebar:
+with st.sidebar:
+    if ENG_KEY is not None:
+        pages_access.status(REG, USER, MINE[ENG_KEY])
+    if TEAM and not EMERGENCY:
         _team_status()
         Once("team").said()
 
@@ -706,7 +724,9 @@ PAGE_NAMES = {   # id: (中文, English)
     "12": ("审计错报管理", "Misstatements"),
     "13": ("审计底稿及导出", "Working Papers & Export"), "14": ("系统管理", "Administration"),
     "15": ("数据安全", "Data Security"), "16": ("智能体协作", "Agent Team")}
-PAGES = list(PAGE_NAMES)
+# Without an engagement: what belongs to the workspace
+PAGES = list(PAGE_NAMES) if ENG_KEY is not None else [
+    "14", *["15"] * can(USER["role"], "review")]
 
 
 def page_label(pid: str) -> str:
@@ -717,9 +737,11 @@ if st.session_state.get("nav") is None:               # first run: honour ?page=
     st.session_state["nav"] = st.query_params.get("page")
 keep_choice({p: page_label(p) for p in PAGES}, "nav")
 page = st.sidebar.radio(L("功能模块", "Modules"), PAGES, key="nav", format_func=page_label)
+st.session_state["_readonly"] = READONLY and page not in ("14", "15")      # these: the workspace
 _views = st.session_state.setdefault("_views", set())
-if (ENG_KEY, page) not in _views:                     # V4.5: once per module and session
-    _views.add((ENG_KEY, page))
+_seen = ENG_KEY is not None and MINE[ENG_KEY]["member_id"], page
+if _seen not in _views:                               # V4.5: once per module and session
+    _views.add(_seen)                                 # (V5.7: and per access given)
     audit("view", PAGE_NAMES[page][0], obj=page)
 if st.session_state.get("_turn") == "new":
     page = None
@@ -780,7 +802,16 @@ st.sidebar.caption(L("教学原型 · 模拟数据 · 不含客户保密信息�
                      "Educational prototype - simulated data - no client-confidential "
                      "information or proprietary firm methodology"))
 
-if WS.team and TEAM["mode"] == "readonly":
+pages_access.messages()
+if ENG_KEY is None:
+    pages_access.nothing_open(base_ctx())
+elif EMERGENCY:
+    st.info(L("👁 临时进入：这里显示项目的只读副本，所做的更改不会保存。打开的模块和导出都会记录，"
+              "由其他人核对。",
+              "👁 Emergency access: a read-only copy of the engagement; changes made here are not "
+              "saved. The modules opened and every export are logged and looked at by somebody "
+              "else."))
+elif READONLY:
     lk = TEAM["lock"]
     st.info(L("📖 团队文件夹的只读副本 - ", "📖 Read-only copy of the team folder - ")
             + ((L(f"{lk['display_name']} 已在 {lk['machine']} 上签出此审计项目。",
@@ -792,7 +823,8 @@ if WS.team and TEAM["mode"] == "readonly":
                L("请对方签入后再重新打开。", "ask them to check it in, then reopen it.")))
 
 
-if page in ("0", "1", "2", "3", "9", "15", "16"):     # V5.6.3: what opens, receives or signs
+if ENG_KEY is not None and page in ("0", "1", "2", "3", "9", "15", "16"):
+    # V5.6.3: what opens, receives or signs
     c = con()
     pages_security.key_notice(c, WS.home)
     c.close()
@@ -821,7 +853,7 @@ if page is None:
 elif page == "0":
     st.title(page_label("0"))
     tab_eng, tab_all = st.tabs([L("本项目", "This engagement"),
-                                L("全部项目", "All engagements")], key="home_tabs")
+                                L("我的项目", "My engagements")], key="home_tabs")
 
     with tab_eng:
         c = con()
@@ -849,10 +881,10 @@ elif page == "0":
                       "enter the engagement, upload client files, or import the 华辰 demo "
                       "in one click under 'Files received'."))
         order = {"High": 0, "Medium": 1, "Low": 2}
-        if CAN_REVIEW:                                   # V4.5: data security
+        if can(USER["role"], "review"):                  # V4.5: data security
             c = con()
             dash["open_items"] = dash["open_items"] + security.open_items(c, REG, me=USER["username"])
-            n_ai = agents.open_findings(c, intake.engagement_id(c))
+            n_ai = CAN_REVIEW and agents.open_findings(c, intake.engagement_id(c))
             if n_ai:                                     # V5.0: agents' drafts
                 dash["open_items"].append({
                     "priority": "Medium", "area": "智能体协作", "area_en": "Agent team",
@@ -1151,19 +1183,21 @@ elif page == "0":
 
     with tab_all:
         show_arch = st.checkbox(L("包括已归档的审计项目", "Include archived engagements"))
-        engs = REG.list_engagements(include_archived=show_arch)
+        engs = [e for e in REG.list_engagements(include_archived=show_arch)
+                if e["eng_key"] in MINE]
         entries = []
         for eng in engs:
             path = REG.engagement_path(eng["eng_key"])
-            if WS.team:                        # read local copies, never the team file
-                path = (DB_PATH if eng["eng_key"] == ENG_KEY else
-                        teamfolder.snapshot(WS.cache, eng["eng_key"], path))
+            if eng["eng_key"] == ENG_KEY:
+                path = DB_PATH
+            elif WS.team:                      # read local copies, never the team file
+                path = teamfolder.snapshot(WS.cache, eng["eng_key"], path)
             mtime = os.path.getmtime(path) if os.path.exists(path) else None
             entries.append((tuple(eng.items()), path, mtime))
         pf = pd.DataFrame(_portfolio(tuple(entries)))
-        st.caption(L(f"共 {len(pf)} 个审计项目。每个审计项目使用独立的数据库，数据变化时自动刷新。",
-                     f"{len(pf)} engagement(s). Each engagement keeps its own database; "
-                     f"figures refresh when it changes."))
+        st.caption(L(f"你参与的 {len(pf)} 个审计项目。每个审计项目使用独立的数据库，数据变化时自动刷新。",
+                     f"The {len(pf)} engagement(s) you are a member of. Each keeps its own "
+                     f"database; figures refresh when it changes."))
         if len(pf):
             pf["progress"] = pf["progress"].fillna(0) * 100
             if "last_activity" in pf:
@@ -2652,9 +2686,17 @@ elif page == "13":
 # ============================================================ Page 14: Administration
 elif page == "14":
     st.title(page_label("14"))
-    tab_eng, tab_users, tab_ws, tab_std, tab_log = st.tabs(
-        [L("审计项目", "Engagements"), L("用户", "Users"), L("工作区", "Workspace"),
-         L("准则库", "Standards registry"), L("访问日志", "Access log")], key="admin_tabs")
+    tab_eng, tab_mem, tab_users, tab_ws, tab_std, tab_log = st.tabs(
+        [L("审计项目", "Engagements"), L("项目成员", "Members"), L("用户", "Users"),
+         L("工作区", "Workspace"), L("准则库", "Standards registry"),
+         L("访问日志", "Access log")], key="admin_tabs")
+    # V5.7: an administrator manages every engagement; others see the names of their own only.
+    allx = [e for e in REG.list_engagements(include_archived=True)
+            if CAN_ADMIN or e["eng_key"] in MINE]
+    names = {e["eng_key"]: e["name"] for e in allx}
+
+    with tab_mem:
+        pages_access.members_tab(base_ctx(), allx)
 
     with tab_std:
         pages_cn.standards_registry()
@@ -2665,10 +2707,10 @@ elif page == "14":
                      "Each engagement keeps its data in its own SQLite file, so "
                      "uploads, samples and reviews never mix between clients. Switch "
                      "engagement in the sidebar."))
-        allx = REG.list_engagements(include_archived=True)
-        edf = pd.DataFrame(allx).drop(columns=["db_file"])
-        st.dataframe(edf.assign(status=edf["status"].map(lambda s: tr(s, ENG_STATUS_ZH))),
-                     width="stretch", hide_index=True, column_config=col_labels(edf.columns))
+        if allx:
+            edf = pd.DataFrame(allx).drop(columns=["db_file"])
+            st.dataframe(edf.assign(status=edf["status"].map(lambda s: tr(s, ENG_STATUS_ZH))),
+                         width="stretch", hide_index=True, column_config=col_labels(edf.columns))
         once = Once("eng.new")
         with st.form(once.key + "_new"):
             nm = st.text_input(L("新审计项目名称", "New engagement name"),
@@ -2686,19 +2728,24 @@ elif page == "14":
         once.said()
         # Chosen outside the form: the new name or status changes the text in the list, and
         # the next click would then have gone to the first engagement.
-        names = {e["eng_key"]: e["name"] for e in allx}
+        may = access.manages(REG, USER["username"])
         once = Once("eng.name")
         with st.container(border=True):
-            k = pick_record(st, L("审计项目", "Engagement"), names, "ren_key")
-            with st.form(once.key + "_name", border=False):
-                new_name = st.text_input(L("新名称", "Rename to"))
-                if once(st.form_submit_button(L("重命名", "Rename"))):
-                    try:
-                        REG.rename_engagement(int(k), new_name, USER["username"])
-                        once.done(f"已将“{names[k]}”重命名为“{new_name.strip()}”。",
-                                  f"{names[k]} renamed to {new_name.strip()}.")
-                    except ValueError as e:
-                        st.error(str(e))
+            if may:
+                k = pick_record(st, L("审计项目", "Engagement"),
+                                {x: n for x, n in names.items() if x in may}, "ren_key")
+                with st.form(once.key + "_name", border=False):
+                    new_name = st.text_input(L("新名称", "Rename to"))
+                    if once(st.form_submit_button(L("重命名", "Rename"))):
+                        try:
+                            REG.rename_engagement(int(k), new_name, USER["username"])
+                            once.done(f"已将“{names[k]}”重命名为“{new_name.strip()}”。",
+                                      f"{names[k]} renamed to {new_name.strip()}.")
+                        except ValueError as e:
+                            st.error(str(e))
+            else:
+                st.caption(L("重命名需要管理员或本项目的复核人。",
+                             "An Admin or a reviewer of the engagement can rename it."))
         once.said()
         if CAN_ADMIN:
             ac = st.columns([2, 1, 1])
@@ -2793,12 +2840,12 @@ elif page == "14":
                          "in one step so OneDrive never syncs a half-written database. "
                          f"A check-out idle for {teamfolder.STALE_HOURS} hours can be "
                          f"taken over."))
-            locks = teamfolder.list_locks(WS.home)
+            locks = [x for x in teamfolder.list_locks(WS.home) if x["eng_key"] in names]
             once = Once("release")
             st.subheader(L(f"已签出（{len(locks)}）", f"Checked out ({len(locks)})"))
             if locks:
                 lk_df = pd.DataFrame(locks)
-                lk_df["engagement"] = [_names.get(k, f"#{k}") for k in lk_df["eng_key"]]
+                lk_df["engagement"] = [names[k] for k in lk_df["eng_key"]]
                 lk_df["idle"] = [L("闲置", "stale") if teamfolder.is_stale(x)
                                  else L("活跃", "active") for x in locks]
                 st.dataframe(lk_df[["engagement", "display_name", "machine",
@@ -2815,7 +2862,7 @@ elif page == "14":
                     with st.form(once.key):
                         rk = st.selectbox(L("释放签出", "Release a check-out"),
                                           [x["eng_key"] for x in locks],
-                                          format_func=lambda k: _names.get(k, f"#{k}"))
+                                          format_func=distinct(names).get)
                         why = st.text_input(L("原因（留痕）", "Reason (logged)"),
                                             placeholder=L("例如：笔记本电脑遗失；上次保存后的工作将被"
                                                           "丢弃",
@@ -2828,7 +2875,7 @@ elif page == "14":
                                 teamfolder.release(WS.home, None, rk, USER["username"],
                                                    force=True)
                                 REG.log(USER["username"], "check-out released",
-                                        f"{rk}: {why.strip()}")
+                                        f"{rk}: {why.strip()}", eng_key=rk)
                                 once.done("已释放签出。", "Check-out released.")
             else:
                 st.caption(L("没有已签出的审计项目。", "Nothing is checked out."))
@@ -2889,7 +2936,11 @@ elif page == "14":
                         st.error(str(e))
 
     with tab_log:
-        lg = pd.DataFrame(REG.access_log())
+        pages_access.log_note(USER["role"])
+        lg = pd.DataFrame(access.visible(REG.access_log(limit=None), USER["username"],
+                                         USER["role"], MINE)[:200])
+        if len(lg):
+            lg["event"] = lg["event"].map(pages_access.event_label)
         st.dataframe(lg, width="stretch", hide_index=True,
                      column_config=col_labels(lg.columns))
 

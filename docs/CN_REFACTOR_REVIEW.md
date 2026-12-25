@@ -446,6 +446,22 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | V5.6.3：密钥文件损坏或环境变量填错时，登录前用中英文说明原因和处理办法，不覆盖原文件 | `app.py` | `test_a_damaged_key_file_is_explained_before_the_sign_in`、`test_a_mistyped_variable_is_explained_and_not_shown` |
 | V5.6.3：某个原始文件损坏时说明是文件损坏；财务报表或科目明细为 PDF 时，其他资料照常勾稽 | `protect.open_blob`、`planning._workbook` | `test_a_damaged_file_is_called_damaged`、`test_a_statement_as_pdf_does_not_stop_the_checks` |
 
+### 已完成（V5.7）：项目权限
+
+| 功能 | 位置 | 测试（`test_v57_access.py`、`test_v57_access_pages.py`、`test_v57_lost_key.py`） |
+|---|---|---|
+| 只有项目成员能打开项目；账号角色与项目角色以较低的为准；权限可设到期日 | `access.mine`、`app.py`、`pages_access.nothing_open` | `test_an_engagement_opens_for_its_members_only`、`test_the_lower_role_counts`、`test_access_runs_out` |
+| 由管理员或本项目的复核人添加、修改、移除成员，须写理由，不能办理自己的权限；本人可以退出 | `access.add`、`change`、`remove`、`pages_access.members_tab` | `test_who_decides`、`test_nobody_changes_their_own_access`、`test_ones_own_access_can_only_be_given_back` |
+| 管理员临时进入：只读副本、1 – 24 小时、须写理由，每次由他人核对（DS-08） | `access.enter`、`db.snapshot`、`behaviour.ds08` | `test_an_emergency_access_reads_and_ends`、`test_somebody_else_looks_at_an_emergency_access` |
+| 定期复核：待复核、长期未打开、账号停用、即将到期；保留或移除；导出权限清单 | `access.listing`、`review`、`report`、`pages_access.review_tab` | `test_a_review`、`test_a_review_shows_what_was_not_used`、`test_the_review_on_the_page` |
+| 权限结束后，打开着的项目在下一次操作时或半分钟内关闭；团队文件夹中先写回修改并签入；停用的账号被退出 | `pages_access._watch`、`app.py`、`teamfolder.forget` | `test_access_that_ends_closes_the_engagement`、`test_the_work_in_a_shared_folder_is_saved_and_released`、`test_a_deactivated_account_is_signed_out` |
+| 成员表与已签名的操作日志逐条比对；非成员的操作由 DS-05 提示 | `access.verify`、`access.mark`、`behaviour` | `test_access_written_into_the_database`、`test_work_by_somebody_who_is_no_member` |
+| 操作日志按权限显示：管理员看全部，复核人看所参与项目的，编制人看自己的；中文界面显示中文事件名 | `access.visible`、`pages_access.event_label` | `test_who_reads_which_rows_of_the_log`、`test_every_event_of_the_log_has_a_name_in_chinese` |
+| 升级后每个在用账号保留原有权限，标为“升级前已有”并列为待复核 | `registry._give_members` | `test_an_upgrade_takes_nothing_away`、`test_a_published_workspace_keeps_its_members` |
+| 用过密钥的工作区找不到密钥文件时，登录前说明原因和处理办法，不再自动新建；管理员可以在同一页面新建 | `protect.lost_key`、`pages_security.key_gate` | `test_a_lost_key_is_not_replaced`、`test_the_page_says_so_before_the_sign_in`、`test_only_an_administrator_makes_a_new_one` |
+| 更正：同一秒内先打开页面、后停用账号，曾被 DS-05 当作停用后的操作 | `security.live_events` | `test_what_came_first_within_one_second` |
+| 更正：只读副本上的保存曾显示“已保存”，现在说明没有保存 | `pages_cn.Once.noted` | `test_an_emergency_access_reads_and_ends` |
+
 ### 未完成
 
 | 内容 | 阶段 | 说明 |

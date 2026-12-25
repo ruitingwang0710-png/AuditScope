@@ -759,16 +759,43 @@ engagement listed here has its own database file with all the tables above.
 | status | TEXT | Active / Archived |
 | created_by / created_at | TEXT | |
 
+### engagement_members (V5.7)
+
+Who may open which engagement, in which role and until when. Rows are never
+deleted: a change ends one row and starts the next, so the table also answers who
+could open what on a given day. At most one row per person and engagement has no
+`ended_at` (a unique index).
+
+| Field | Type | Notes |
+|---|---|---|
+| member_id | INTEGER PK | |
+| eng_key / username | INTEGER / TEXT | |
+| role | TEXT | Preparer / Reviewer; the lower of this and the account's role counts |
+| kind | TEXT | creator / member / carried (could open it before V5.7) / emergency (an administrator, read-only, for hours) |
+| reason, granted_by, granted_at | TEXT | `granted_by` is `system` for carried rows |
+| until | TEXT | the last moment in UTC; none: no end |
+| confirmed_by, confirmed_at | TEXT | the last review; never by the person themself |
+| ended_by, ended_at, end_reason | TEXT | a row past `until` is no access either, even while `ended_at` is still empty |
+
+Each of these steps is also a signed row of the access log. `access.verify` replays
+the log against the table and reports what does not match.
+
+The table is made together with its first rows when V5.7 opens a workspace: each
+active account becomes a member of every engagement there is, as `carried`. An
+engagement that a version before V5.7 adds to a shared folder later on goes to the
+person who made it, or else to the administrators.
+
 ### access_log
 
 Sign-ins, failed sign-ins, sign-outs, user and engagement changes
 (username, event, detail, at - UTC). From V4.5 also module views, exports,
-reveals, settings changes and prompt reviews, with:
+reveals, settings changes and prompt reviews, from V5.7 every access given,
+changed, reviewed or ended, with:
 
 | Field | Type | Notes |
 |---|---|---|
 | eng_key | INTEGER | the engagement the event happened in |
-| object | TEXT | the page id, the exported file, the token revealed, the prompt reviewed |
+| object | TEXT | the page id, the exported file, the token revealed, the prompt reviewed, the person whose access it is |
 | rows / cap | INTEGER | rows exported and the per-export limit in force |
 | prev_hash / hash | TEXT | HMAC-SHA256 (key derived from the master key) of the previous row's hash and this row's at, username, event, detail, eng_key, object, rows, cap; rows from before V4.5 have none |
 | key_id | TEXT | V5.6.3: fingerprint of the key that signed the row, not the key itself and not part of the signature; rows from before have none |
@@ -781,7 +808,7 @@ review keeps its status and has no outcome.
 | Field | Type | Notes |
 |---|---|---|
 | flag_key | TEXT PK | source \| rule \| user \| start (`live`, `demo` or `file`); also the `object` of the case's rows in access_log |
-| subject / rule | TEXT | who the prompt is about; DS-01..DS-07, or DS-ML for a user-day the model found |
+| subject / rule | TEXT | who the prompt is about; DS-01..DS-08, or DS-ML for a user-day the model found |
 | status | TEXT | Open / Under review / Cleared / Escalated (action not yet checked) / Closed |
 | rationale / reviewed_by / reviewed_at | TEXT | the decision; never by the subject |
 | severity, message, message_en, at, until, events | TEXT / INTEGER | snapshot of the prompt (`at`, `until` local time) |
@@ -797,7 +824,9 @@ review keeps its status and has no outcome.
 `export_cap` (rows per export, default 10,000), `timezone` (default
 Asia/Shanghai, for the night window), `rule_params` (changes to the DS
 defaults), `case_sla_days` (V4.6: working days to decide, High 1 / Medium 3 /
-Low 5); changes are logged.
+Low 5), `access_review_days` (V5.7: days after which an access is due for review,
+90) and `unused_access_days` (V5.7: days without opening the engagement that are
+pointed out, 60); changes are logged.
 
 ## Team folder layout (V3.11)
 
@@ -817,7 +846,9 @@ OneDrive - Contoso Audit/AuditScope/      (the shared team folder)
 ~/.auditscope/                            (each computer, not synced)
   config.json                             {"home": <workspace folder>, "team": true}
   cache/<sha1(folder)[:12]>/eng_0001.db           checked-out working copy
-  cache/<sha1(folder)[:12]>/eng_0001.readonly.db  read-only snapshot for others
+  cache/<sha1(folder)[:12]>/eng_0001.readonly.db  read-only snapshot for others and for
+                                          an emergency access (V5.7: also in a local
+                                          workspace); goes when the access ends
 ```
 
 ### locks/eng_NNNN.json

@@ -26,6 +26,9 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
   re-scoping when audit adjustments move the materiality benchmark.
 - Made it multi-user and multi-engagement: salted PBKDF2 sign-in,
   Preparer / Reviewer / Admin roles, one isolated database per engagement.
+- Limited each engagement to its members: least-privilege roles per engagement,
+  access that expires, a periodic access review by somebody else, and
+  time-limited, read-only emergency access for administrators instead of a super user.
 - Added an explainable ML anomaly model (Isolation Forest) that ranks every
   transaction, states why each is unusual, and feeds the same review and
   target-sampling workflow as the rules - surfacing items no rule caught.
@@ -46,7 +49,7 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
 - Added data security controls across the data lifecycle: sensitive-data
   discovery and classification, tokenised account and ID numbers with an
   AES-256-GCM vault, reveal with a recorded reason, an HMAC-chained access
-  log, masked and capped exports, and 7 behaviour rules (e.g. night exports,
+  log, masked and capped exports, and 8 behaviour rules (e.g. night exports,
   unusual volume, exports just under the limit) with independent review.
 - Turned those alerts into a risk operation: cases with owner, deadline and
   verified remediation, false-alarm rates per rule, threshold back-testing that
@@ -57,7 +60,7 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
   evidence, a signed step log and human approval of each finding; it found 30 of 35
   planted mistakes (86%) on a simulated group never used for tuning.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 860 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 923 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -67,9 +70,10 @@ Shorter (2 lines) version:
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
   feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
-  Excel export and OneDrive team sharing (860 tests).
+  Excel export and OneDrive team sharing (923 tests).
 - Added data security controls: sensitive-data classification, tokenisation and AES-256-GCM
-  encryption, a tamper-evident access log and 7 rules for risky user behaviour.
+  encryption, access per engagement with periodic review, a tamper-evident access log and
+  8 rules for risky user behaviour.
 ```
 
 ---
@@ -96,11 +100,13 @@ Shorter (2 lines) version:
 > it scans every column, recognises personal data and gives it a level with
 > the legal basis. Second, protect it: account numbers become tokens on import,
 > the full numbers are encrypted, and seeing one needs a reviewer role and a
-> written reason that is logged before the number appears. Third, watch how it
-> is used: the access log is signed and chained, so an edited or deleted row is
-> found, and seven rules look for patterns such as night exports or exports
-> kept just under the limit. A prompt is a question, not a conclusion, and the
-> person it is about cannot be the one who clears it.
+> written reason that is logged before the number appears. Third, limit who gets
+> in: an engagement opens for its members only, somebody else reviews each right,
+> and an administrator gets read-only access for a few hours, with a reason.
+> Fourth, watch how it is used: the access log is signed and chained, so an edited
+> or deleted row is found, and eight rules look for patterns such as night
+> exports. A prompt is a question, not a conclusion, and the person it is about
+> cannot be the one who clears it.
 
 ---
 
@@ -473,8 +479,40 @@ the auditor rather than force individual items.
   sees it. I have since seen which cases the old version found, so my next repair must not
   start from this group.
 
-### 22. What I'd do next
-FastAPI + PostgreSQL backend with SSO; the key in a key-management service and
+### 22. Who may open which engagement (V5.7)
+- **The gap in my own system:** the log said who opened what, but every account
+  could open every client. Watching is not limiting.
+- **Two roles, and the lower counts:** the account says what somebody is
+  qualified for, the engagement what they are there for. A reviewer who only
+  prepares in one engagement clears nothing there.
+- **Nobody decides on their own access,** administrators included. If there is
+  nobody else who could, it is possible and raises a High prompt, because a
+  one-person workspace must not be locked for good.
+- **An administrator is not a super user:** no standing access to clients. If
+  something breaks, they get a read-only copy for 1 to 24 hours, with a reason,
+  and somebody else checks what was opened and exported each time.
+- **Rights have to be looked at again:** people change teams and nobody tells the
+  system. What nobody else has confirmed for 90 days comes up for review, next to
+  when it was last used. 90 is my example, not a rule.
+- **A right that ends has to end on the screen too:** checking at sign-in is not
+  enough. Every page asks again and an open window asks every half minute. In a
+  shared folder the work is saved and the lock handed back first.
+- **The table can be forged, the log only with the key:** SQLite has no users, so
+  whoever has the file can write themself in. Each grant also has a signed log
+  row, and the two are compared.
+- **The update takes nothing away:** closing every engagement on that day would
+  stop every team. Everybody keeps their access, marked as never reviewed.
+- **Where the rule ends and my design begins:** the PRC measures for accounting
+  firms (财会〔2024〕6号) ask for least privilege, a periodic review and access
+  records, and rule out accounts without limits or monitoring. They name neither
+  rights per engagement nor an interval, so I do not call those "required".
+- **Limits I'd raise myself:** it is a control of the program. Whoever has the
+  folder can open the databases with other tools. Teams that must not see each
+  other's work need separate folders and keys, or a server that hands out the data.
+
+### 23. What I'd do next
+FastAPI + PostgreSQL backend with SSO, so that a server and not a shared file
+decides who gets which data; the key in a key-management service and
 the latest log signature kept outside the workspace; reminders by chat or
 e-mail for overdue cases; thresholds tuned on real logs; a supervised model once
 reviewer decisions (cleared vs escalated) give enough labels.
@@ -490,9 +528,11 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 860 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
+| How did you test it? | 923 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
 | What if someone clicks Save twice? | It is saved once. The page starts again at every click, so a second one used to save again, or change the next record of the list: 35 of 90 buttons. Each button now gets a new key once its work is done, so the late click finds nothing. The tests send it between the write and the note that it is done |
 | Can two people edit the same engagement? | Not at once: the first checks it out, others get a read-only copy; a save that would overwrite someone's work is refused and kept as a conflict copy |
+| Can everybody in the team see every client? | No. An engagement opens for its members only, in a role that can be lower than their own, up to a last day if one is set. Somebody else confirms each right every 90 days or takes it away, and an open window closes within half a minute |
+| Isn't the administrator a super user? | Not for client data. They manage accounts and members but have to be a member themself to work in an engagement. Without that they get a read-only copy for a few hours, with a reason, and somebody else checks each one |
 | Isn't ML a black box for audit? | Each flag lists its top factors in plain words, features are ones an auditor already uses, the model is seeded and reproducible, and a human clears or escalates every flag |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |
 | Why tokenise as well as encrypt? | Daily work needs to match and group accounts, not read them. Tokens allow that; the encrypted number is opened only for a stated reason |

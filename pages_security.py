@@ -1,14 +1,17 @@
 """
 pages_security.py - Module 15 数据安全 Data Security (V4.5)
 ===========================================================
-Five tabs for reviewers and administrators:
+Six tabs for reviewers and administrators (by their account; without an open
+engagement only what belongs to the workspace):
 
   概览        what is protected, the key, the log chain, prompts open
   敏感数据清单  columns holding personal or sensitive data, their level and
               legal basis, protection, and the decision to keep or fix
   加密与密钥    the key, unprotected values, revealing a full number
+  权限复核      who may open which engagement, looked at again (V5.7,
+              pages_access.py)
   操作日志      the access log, its chain check, export
-  行为风险提示   DS-01..DS-07 on this workspace's log, the demo log or another
+  行为风险提示   DS-01..DS-08 on this workspace's log, the demo log or another
               system's log file. From V4.6 run as an operation: cases with
               owner, deadline, outcome and remediation; how each rule does;
               trying parameters before saving them; user-days a model finds;
@@ -20,14 +23,19 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+import os
 
 import pandas as pd
 import streamlit as st
 
+import access
 import demo_security
+import pages_access
 import protect
+import registry
 import security
 import security_cases as SC
+import workspace
 from engines import behaviour as B
 from engines import risk_ops as R
 from engines import tokens as T
@@ -55,6 +63,94 @@ def _t(pair) -> str:
 
 
 # ----------------------------------------------------------------- shared widgets
+def key_gate(ws: workspace.Workspace, here: str) -> None:
+    """Before the sign-in: a damaged key file or a mistyped variable (V5.6.3), a key file that is
+    gone (V5.7). In both languages: the switch only comes with the sign-in page. here: the
+    workspace of this computer, for somebody who has chosen a team folder too early."""
+    home, path = ws.home, protect.key_path(ws.home)
+    try:
+        protect.key_info(home)
+        lost = protect.lost_key(home)
+        if lost is None:
+            return
+    except (ValueError, OSError):
+        lost = None
+    st.title("AuditScope")
+    if os.environ.get(protect.KEY_ENV):
+        texts = (
+            "**环境变量 AUDITSCOPE_MASTER_KEY 的内容不是有效的密钥**（应为 32 字节的 base64 文本）。\n\n"
+            "请改正或去掉这个变量，然后重新启动 AuditScope。",
+            "**The environment variable AUDITSCOPE_MASTER_KEY does not hold a valid key** (32 "
+            "bytes as base64 text).\n\nCorrect or remove it and restart AuditScope.")
+    elif lost is None:
+        texts = (
+            f"**密钥文件读不出来：** `{path}` 的内容不完整或被改动过，或者没有读取权限。\n\n"
+            "请从备份放回原来的文件，然后刷新页面。如果没有备份，请把它改名保留，不要删除，再刷新页面：管理员"
+            "可以新建一把密钥，但以前接收的客户文件和完整账号将打不开，其他内容不受影响。",
+            f"**The key file cannot be read:** `{path}` is incomplete or altered, or you may not "
+            "open it.\n\nPut the original file back from your backup and reload the page. Without "
+            "a backup, rename the file, do not delete it, and reload the page: an administrator "
+            "can then make a new key, but the client files and full account numbers received so "
+            "far cannot be opened; everything else stays as it is.")
+    else:
+        there = protect.key_file_for(lost, home) if lost else None
+        name = f"`{lost[:8]}`" if lost else ""
+        texts = (
+            f"**找不到密钥文件：** `{path}`。这个工作区用过密钥" + (f"（指纹 {name}）" if name else "")
+            + "，客户文件和完整账号都由它加密，所以系统不会自动新建一把。\n\n"
+            + (f"原来的密钥就在同一个文件夹里：`{os.path.basename(there)}`。"
+               f"请把它改名为 `{protect.KEY_FILE}`，再刷新页面。" if there else
+               "- 团队文件夹可能还没有同步完：请等同步结束，再刷新页面。\n"
+               "- 否则请从备份放回原来的文件，再刷新页面。\n"
+               "- 如果密钥原来来自环境变量 AUDITSCOPE_MASTER_KEY，请重新设置，再重新启动 AuditScope。"),
+            f"**The key file is missing:** `{path}`. This workspace has used a key"
+            + (f" (fingerprint {name})" if name else "")
+            + ", and the client files and full account numbers are encrypted with it. A new one is "
+            "therefore not made by itself.\n\n"
+            + (f"The original key is in the same folder: `{os.path.basename(there)}`. Rename it to "
+               f"`{protect.KEY_FILE}` and reload the page." if there else
+               "- A team folder may still be syncing: wait until it has finished and reload the "
+               "page.\n- Otherwise put the original file back from your backup and reload the "
+               "page.\n- If the key came from the environment variable AUDITSCOPE_MASTER_KEY, set "
+               "it again and restart AuditScope."))
+    for text in texts:
+        st.error(text, icon=":material/key_off:")
+    if ws.source == "config" and os.path.realpath(home) != os.path.realpath(here):
+        once = Once("home")
+        if once(st.button("先用本机工作区 / Use this computer's workspace for now", key=once.key)):
+            workspace.save(here, False)
+            once.done()
+        once.said()
+    if lost is not None:
+        _replace_key(home, ws.team)
+    st.stop()
+
+
+def _replace_key(home: str, team: bool) -> None:
+    once = Once("new_key")
+    with st.expander("没有备份？由管理员新建一把密钥 / "
+                     "No backup? An administrator can make a new key"):
+        st.markdown("新建之后，以前接收的客户文件和完整账号打不开，其他内容不受影响。以后找到原来的文件，放回去就能"
+                    "恢复；这时请把新的密钥文件改名保留，期间新建的项目要用它。"
+                    "\n\nThe client files and full account numbers received so far can then not be "
+                    "opened; everything else stays as it is. If the original file turns up, put it "
+                    "back and they work again; then keep the new key file under another name: "
+                    "engagements created in between need it.")
+        with st.form(once.key):
+            who = st.text_input("管理员用户名 / Administrator's username")
+            pw = st.text_input("密码 / Password", type="password")
+            go = once(st.form_submit_button("新建密钥 / Make a new key"))
+        if go and registry.is_admin(home, who, pw):
+            protect.new_key(home)
+            registry.Registry(home, team=team).log(who.strip().lower(), "key created",
+                                                   "the key file was missing")
+            once.done()
+        elif go:
+            st.error("用户名或密码错误，或者不是管理员。 / Wrong username or password, or not an "
+                     "administrator.")
+    once.said()
+
+
 def key_notice(c, home: str) -> None:
     """V5.6.3, at the top of the modules that open, receive or sign something: the engagement
     needs another key. What to do, and which file it is if it is still in the folder."""
@@ -94,8 +190,8 @@ def reveal_widget(c, ctx: dict, options: list[tuple[str, str]], key: str) -> Non
     written to the access log before the number is decrypted.
     """
     if not ctx.get("can_review"):
-        st.caption(L("查看完整号码需要复核人或管理员权限。",
-                     "Revealing a full number needs the Reviewer or Admin role."))
+        st.caption(L("查看完整号码需要本项目的复核人权限。",
+                     "Only a reviewer of this engagement can reveal a full number."))
         return
     if not options:
         st.caption(L("没有可查看的号码。", "Nothing to reveal."))
@@ -140,46 +236,45 @@ def bank_reveal_options(c, eid: int) -> list[tuple[str, str]]:
 
 # ----------------------------------------------------------------- page
 def page_security(ctx: dict) -> None:
-    if not ctx["can_review"]:
+    if not ctx["reviewer"]:
         st.info(L("数据安全模块含其他用户的操作记录，仅复核人及管理员可用。",
                   "The data security module shows other users' activity: Reviewers and "
                   "Admins only."))
         return
-    tabs = st.tabs([L("概览", "Overview"), L("敏感数据清单", "Sensitive data"),
-                    L("加密与密钥", "Encryption & key"), L("操作日志", "Access log"),
-                    L("行为风险提示", "Behaviour prompts")], key="sec_tabs")
-    c = ctx["con"]()
+    c = ctx["con"]() if ctx["eng_key"] is not None else None
+    parts = [(L("概览", "Overview"), lambda: _overview(c, ctx)),
+             (L("敏感数据清单", "Sensitive data"), c and (lambda: _inventory(c, ctx))),
+             (L("加密与密钥", "Encryption & key"), c and (lambda: _protection(c, ctx))),
+             (L("权限复核", "Access review"), lambda: pages_access.review_tab(ctx)),
+             (L("操作日志", "Access log"), lambda: _access_log(ctx)),
+             (L("行为风险提示", "Behaviour prompts"), lambda: _behaviour(ctx))]
+    parts = [p for p in parts if p[1]]
     try:
-        with tabs[0]:
-            _overview(c, ctx)
-        with tabs[1]:
-            _inventory(c, ctx)
-        with tabs[2]:
-            _protection(c, ctx)
-        with tabs[3]:
-            _access_log(ctx)
-        with tabs[4]:
-            _behaviour(ctx)
+        for tab, (_name, show) in zip(st.tabs([p[0] for p in parts], key="sec_tabs"), parts):
+            with tab:
+                show()
     finally:
-        c.close()
+        if c:
+            c.close()
 
 
 # ----------------------------------------------------------------- overview
 def _overview(c, ctx: dict) -> None:
     reg = ctx["reg"]
     info = protect.key_info(ctx["home"])
-    plain = protect.plaintext_counts(c)
+    plain = protect.plaintext_counts(c) if c else None
     chain = reg.verify_log()
     st_ = reg.security_settings()
-    res = security.run_rules(security.live_events(reg.access_log(limit=None), st_["timezone"]),
-                             "live", st_, {u["username"] for u in reg.list_users()})
+    res = security.run_rules(security.workspace_events(reg, st_), "live", st_,
+                             {u["username"] for u in reg.list_users()})
     cases, _ = security.case_views(reg, res["flags"], "live", st_)
     todo = [x for x in cases if x["needs_work"]]
     late = sum(x["overdue"] or x["action_overdue"] for x in todo)
     m = st.columns(4)
-    m[0].metric(L("明文敏感数据", "In plaintext"), sum(plain.values()),
-                help=L("银行账号、证件号及原始文件中仍为明文的数量",
-                       "Account and ID numbers and original files still in plaintext"))
+    m[0].metric(L("明文敏感数据", "In plaintext"), "—" if plain is None else sum(plain.values()),
+                help=L("本项目的银行账号、证件号及原始文件中仍为明文的数量",
+                       "Account and ID numbers and original files of this engagement still in "
+                       "plaintext"))
     fp = info["fingerprint"] or ""
     m[1].metric(L("密钥指纹", "Key fingerprint"), fp[:8] or "—",
                 help=L(f"完整指纹 {fp}；同一工作区的所有电脑应显示相同指纹",
@@ -202,10 +297,11 @@ def _overview(c, ctx: dict) -> None:
         "- **采集**：只接收审计所需资料；原始文件保存 SHA-256，并以 AES-256-GCM 加密存储。\n"
         "- **存储**：银行账号、证件号入库即令牌化（同一号码同一令牌，核对和复核记录照常），"
         "完整号码加密保存在保管库；删除或改写的数据随即清零（secure_delete），迁移后整理数据库（VACUUM）。\n"
-        "- **使用**：页面及底稿只显示后四位；查看完整号码须为复核人或管理员并写明理由，先记录后显示。\n"
+        "- **使用**：项目只对成员开放，权限可以到期并定期复核；管理员临时进入为只读、限时，须写明理由。页面及"
+        "底稿只显示后四位；查看完整号码须为本项目的复核人并写明理由，先记录后显示。\n"
         "- **导出**：明细数据导出时脱敏，并受单次行数上限控制；每次导出记录行数。\n"
         "- **审计**：登录、查看、导出、查看完整号码、权限变更均写入操作日志，每条用密钥签名并与上一条相连，"
-        "任何改动可定位；DS-01 – DS-07 行为规则提示异常，建案后由他人限期处置，确认的问题跟踪到整改验证。",
+        "任何改动可定位；DS-01 – DS-08 行为规则提示异常，建案后由他人限期处置，确认的问题跟踪到整改验证。",
         "**Controls along the data lifecycle:**\n"
         "- **Collect**: only what the audit needs; original files kept with SHA-256 and "
         "encrypted with AES-256-GCM.\n"
@@ -213,19 +309,24 @@ def _overview(c, ctx: dict) -> None:
         "token, so matching and saved reviews keep working); the numbers are encrypted in a "
         "vault; overwritten data is zeroed (secure_delete) and the database VACUUMed after "
         "migration.\n"
-        "- **Use**: screens and working papers show the last four digits; a full number "
-        "needs the Reviewer or Admin role and a reason, recorded before it is shown.\n"
+        "- **Use**: an engagement opens for its members only; access can have a last day and is "
+        "reviewed periodically; an administrator's emergency access is read-only, short and "
+        "needs a reason. Screens and working papers show the last four digits; a full number "
+        "needs a reviewer of the engagement and a reason, recorded before it is shown.\n"
         "- **Export**: detail exports are masked and limited in rows per export; every "
         "export's rows are logged.\n"
         "- **Audit**: sign-ins, views, exports, reveals and role changes go to an access log "
-        "whose rows are signed with the key and chained; DS-01 - DS-07 prompt unusual "
+        "whose rows are signed with the key and chained; DS-01 - DS-08 prompt unusual "
         "behaviour, handled as cases by someone else within a deadline and followed until "
         "the remediation is checked."))
     st.caption(L("原型的保护措施：团队文件夹中密钥文件与数据库放在一起，除非每台电脑设置 AUDITSCOPE_MASTER_KEY；"
-                 "这能防止数据库文件单独外泄，不能防止能访问整个文件夹的人。",
+                 "这能防止数据库文件单独外泄，不能防止能访问整个文件夹的人。项目权限也只在系统内生效："
+                 "需要彻底隔开的项目，请放在各自的团队文件夹（各有密钥）中。",
                  "A prototype's protection: in a team folder the key file sits beside the "
                  "databases unless AUDITSCOPE_MASTER_KEY is set on each computer; it guards a "
-                 "database file leaking on its own, not someone with the whole folder."))
+                 "database file leaking on its own, not someone with the whole folder. Access to "
+                 "an engagement, too, is a control of the program: engagements that must be kept "
+                 "apart for good belong in team folders of their own, each with its own key."))
 
 
 # ----------------------------------------------------------------- inventory
@@ -272,7 +373,7 @@ def _inventory(c, ctx: dict) -> None:
     })
     st.dataframe(view, hide_index=True, width="stretch")
     todo = df[(df["database"] == "engagement") & (df["level"] == "L3")]
-    if len(todo):
+    if len(todo) and ctx["can_review"]:
         with st.expander(L("记录保留或整改决定（个人信息）", "Record a decision (personal data)"),
                          expanded=bool((todo["status"] == "Warning").any())):
             once = Once("inv_decide")
@@ -344,7 +445,7 @@ def _protection(c, ctx: dict) -> None:
     if plain:
         st.error(L("仍为明文：", "Still in plaintext: ")
                  + "、".join(f"{k}（{v}）" for k, v in plain.items()))
-        if ctx["can_admin"]:
+        if ctx["can_admin"] and not ctx["readonly"]:
             if st.button(L("立即保护", "Protect now"), type="primary"):
                 try:
                     r = protect.protect_db(c, ctx["me"], force=True)
@@ -356,14 +457,15 @@ def _protection(c, ctx: dict) -> None:
                                      f"{r['files']} files")
                     st.rerun()
         else:
-            st.caption(L("请管理员执行“立即保护”。", "An Admin can run 'Protect now'."))
+            st.caption(L("请身为本项目成员的管理员执行“立即保护”。",
+                         "An Admin who is a member of the engagement can run 'Protect now'."))
     else:
         st.success(L("没有明文保存的账号、证件号或原始文件。",
                      "No account or ID numbers or original files in plaintext."))
     st.subheader(L("查看完整号码", "Reveal a full number"))
     eid = c.execute("SELECT MIN(engagement_id) FROM engagements").fetchone()[0]
     reveal_widget(c, ctx, bank_reveal_options(c, eid) if eid is not None else [], "p15")
-    rev = [r for r in ctx["reg"].access_log(limit=500) if r["event"] == "reveal"]
+    rev = [r for r in _visible(ctx) if r["event"] == "reveal"]
     if rev:
         st.caption(L("最近的查看记录", "Recent reveals"))
         st.dataframe(pd.DataFrame([{
@@ -385,9 +487,15 @@ def _ranges(ids: list[int], most: int = 8) -> str:
         + ("…" if len(out) > most else "")
 
 
+def _visible(ctx: dict) -> list[dict]:
+    return access.visible(ctx["reg"].access_log(limit=None), ctx["username"], ctx["role"],
+                          ctx["mine"])
+
+
 def _access_log(ctx: dict) -> None:
     reg = ctx["reg"]
-    rows = reg.access_log(limit=None)
+    rows = _visible(ctx)
+    pages_access.log_note(ctx["role"])
     if st.button(L("校验日志完整性", "Check the log"), type="primary"):
         v = reg.verify_log()
         if v["ok"]:
@@ -418,7 +526,8 @@ def _access_log(ctx: dict) -> None:
         return
     f = st.columns(3)
     users = f[0].multiselect(L("用户", "User"), sorted(df["username"].dropna().unique()))
-    events = f[1].multiselect(L("操作", "Event"), sorted(df["event"].dropna().unique()))
+    events = f[1].multiselect(L("操作", "Event"), sorted(df["event"].dropna().unique()),
+                              format_func=pages_access.event_label)
     days = f[2].number_input(L("最近天数", "Last days"), 1, 3650, 30)
     since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=int(days))).strftime(
         "%Y-%m-%d %H:%M:%S")
@@ -428,7 +537,7 @@ def _access_log(ctx: dict) -> None:
     if events:
         v = v[v["event"].isin(events)]
     v = v.assign(object=v["object"].map(lambda o: T.masked(o) if T.is_token(o) else o))
-    st.dataframe(v.rename(columns={
+    st.dataframe(v.assign(event=v["event"].map(pages_access.event_label)).rename(columns={
         "log_id": "#", "at": L("时间（UTC）", "Time (UTC)"), "username": L("用户", "User"),
         "event": L("操作", "Event"), "detail": L("说明", "Detail"),
         "eng_key": L("项目", "Engagement"), "object": L("对象", "Object"),
@@ -449,7 +558,7 @@ def _behaviour(ctx: dict) -> None:
                    horizontal=True, key="ds_source")
     known, simulated = None, False
     if src == "live":
-        events = security.live_events(reg.access_log(limit=None), st_["timezone"])
+        events = security.workspace_events(reg, st_)
         known = {u["username"] for u in reg.list_users()}
     elif src == "demo":
         events, _info = security.demo_events()
@@ -606,7 +715,8 @@ def _case(ctx: dict, x: dict, st_: dict) -> None:
                 st.dataframe(pd.DataFrame([{
                     L("时间", "Time"): _when(SC.to_local(dt.datetime.fromisoformat(h["at"]),
                                                        st_["timezone"])),
-                    L("用户", "User"): h["username"], L("操作", "Step"): h["event"],
+                    L("用户", "User"): h["username"],
+                    L("操作", "Step"): pages_access.event_label(h["event"]),
                     L("说明", "Detail"): h["detail"]} for h in SC.history(reg, x["flag_key"])]),
                     hide_index=True, width="stretch")
 

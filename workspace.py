@@ -185,9 +185,7 @@ def publish(src_home: str, dst_home: str, by: str = "system") -> int:
                     shutil.copyfile(src, part)
                     os.replace(part, dst)
                 c.execute("UPDATE engagements SET db_file=? WHERE eng_key=?", (rel, key))
-            c.executescript(registry.SCHEMA)
-            for table, name, ctype in registry._missing(c):
-                c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ctype}")
+            registry._set_up(c)
             registry.append_log(c, by, "workspace published",
                                 f"{len(rows)} engagement(s) to {describe(dst_home)}")
         c.close()

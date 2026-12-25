@@ -1,7 +1,7 @@
 """
 security_cases.py - From a prompt to a closed case (V4.6)
 =========================================================
-A behaviour prompt (DS-01..DS-07, or a user-day the model found) is a
+A behaviour prompt (DS-01..DS-08, or a user-day the model found) is a
 question; a case is the work of answering it:
 
   Open -> Under review      assigned to an owner with a deadline (working days

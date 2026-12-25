@@ -10,7 +10,7 @@ Reads the databases and logs and feeds the pure engines:
   events      the workspace's own access log, the simulated demo log
               (demo_security.py) or another system's log file (CSV / Excel)
               with its columns and event names mapped, as events for
-              engines/behaviour.py (DS-01..DS-07)
+              engines/behaviour.py (DS-01..DS-08)
   exports     detail data (journal lines, bank transactions) for export,
               masked, refused above the per-export row limit
   operation   (V4.6) prompts with their cases (security_cases.py), what other
@@ -28,6 +28,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+import access
 import db
 import protect
 import security_cases as SC
@@ -211,21 +212,41 @@ LIVE_KIND = {"sign-in": "login", "failed sign-in": "login_failed", "sign-out": "
              "view": "view", "export": "export", "reveal": "reveal",
              "role changed": "role_change", "user deactivated": "deactivate",
              "user activated": "activate", "engagement archived": "archive",
-             "engagement active": "unarchive"}
+             "engagement active": "unarchive", "emergency access": "emergency",
+             # Managing engagements and their members is not work in them (V5.7).
+             **dict.fromkeys(("engagement created", "engagement registered", "engagement renamed",
+                              "access carried over", "member added", "member changed",
+                              "member removed", "emergency access ended", "access reviewed",
+                              "check-out released"), "admin")}
+
+
+def workspace_events(reg, settings: dict) -> list[dict]:
+    """This workspace's own log, each event with whether the person could open the engagement."""
+    return live_events(access.mark(reg, reg.access_log(limit=None)), settings["timezone"])
 
 
 def live_events(log_rows: list[dict], tz: str = "Asia/Shanghai") -> list[dict]:
-    """The registry's access log (UTC) as events in local time."""
+    """The registry's access log (UTC) as events in local time, in the order they were written:
+    the log is read newest first, and within one second a look at a page before the account was
+    deactivated counted as one after it (V5.7)."""
     zone = ZoneInfo(tz)
     out = []
-    for r in log_rows:
+    for r in sorted(log_rows, key=lambda r: r.get("log_id") or 0):
         at = pd.Timestamp(r["at"]).tz_localize("UTC").tz_convert(zone).tz_localize(None)
         kind = LIVE_KIND.get(r["event"], "other")
         e = {"at": at.to_pydatetime(), "user": r["username"], "kind": kind,
              "engagement": r.get("eng_key"), "rows": r.get("rows"), "cap": r.get("cap"),
              "object": r.get("object"), "ref": r.get("log_id"), "detail": r.get("detail"),
-             "target": None, "role": None}
+             "target": None, "role": None, "member": r.get("member")}
         d = r.get("detail") or ""
+        given = access.granted(d) if r["event"] in ("emergency access", "member added",
+                                                    "member changed") else None
+        if given:
+            if kind == "emergency":
+                e["until"] = SC.to_local(dt.datetime.fromisoformat(given[1]), tz)
+            elif r["object"] == r["username"] and d != f"{given[0]}: creator":
+                e["kind"] = "own_access"
+            e["detail"] = d.split(": ", 1)[1]
         if kind == "role_change":
             m = re.match(r"(\S+) -> (\S+)", d)
             if m:
@@ -252,6 +273,7 @@ FIELDS = {   # field: (label, label_en, header pattern, required)
 EVENT_PATTERNS = [   # first match wins: the order matters
     ("login_failed", r"登录失败|认证失败|密码错误|fail|denied|invalid"),
     ("logout", r"退出|登出|注销|logout|log out|sign.?out"),
+    ("emergency", r"临时进入|应急访问|紧急访问|break.?glass|emergency access"),
     ("login", r"登录|login|log in|sign.?in|logon"),
     ("export", r"导出|下载|export|download"),
     ("reveal", r"完整号码|明文|查看敏感|解密|reveal|unmask|decrypt"),
@@ -347,7 +369,7 @@ def demo_events() -> tuple[list[dict], dict]:
 # ----------------------------------------------------------------- rules
 def run_rules(events: list[dict], source: str, settings: dict | None = None,
               known_users: set[str] | None = None) -> dict:
-    """DS-01..DS-07; flag keys carry the source so reviews of the demo never mix with real ones."""
+    """DS-01..DS-08; flag keys carry the source so reviews of the demo never mix with real ones."""
     params = dict((settings or {}).get("rule_params") or {})
     res = B.run(events, params, known_users)
     for f in res["flags"]:
@@ -613,7 +635,8 @@ def workbook_rows(content: bytes) -> int:
 
 # ----------------------------------------------------------------- dashboard
 def open_items(c, reg, settings: dict | None = None, me: str | None = None) -> list[dict]:
-    """For reviewers: unprotected values, a broken log, prompts and actions still to deal with."""
+    """For reviewers: unprotected values, a broken log, prompts and actions still to deal with,
+    access to review."""
     items = []
 
     def item(priority, text, en):
@@ -634,7 +657,7 @@ def open_items(c, reg, settings: dict | None = None, me: str | None = None) -> l
         item("Medium", f"操作日志有 {n} 条由另一把密钥签名，无法校验",
              f"Access log rows signed with another key, cannot be checked: {n}")
     st_ = settings or reg.security_settings()
-    res = run_rules(live_events(reg.access_log(limit=None), st_["timezone"]), "live", st_,
+    res = run_rules(workspace_events(reg, st_), "live", st_,
                     {u["username"] for u in reg.list_users()})
     cases, _ = case_views(reg, res["flags"], "live", st_)
     todo = [x for x in cases if x["status"] in R.ACTIVE or x["grown"]]
@@ -654,4 +677,15 @@ def open_items(c, reg, settings: dict | None = None, me: str | None = None) -> l
         item("High" if late else "Medium",
              f"{len(acts)} 项数据安全整改未关闭（超期 {late} 项，待验证 {check} 项）",
              f"Data security actions not closed: {len(acts)} ({late} overdue, {check} to check)")
+    odd = access.verify(reg)
+    if odd:
+        item("High", f"{len(odd)} 项项目权限与操作日志不一致，可能有人绕过系统修改了数据库",
+             f"Access that differs from the log, perhaps written straight into the database: "
+             f"{len(odd)}")
+    due = [x for x in access.listing(reg, st_, me) if x["state"] == "due"
+           and x["username"] != me] if me else []
+    if due:
+        n = len({x["eng_key"] for x in due})
+        item("Medium", f"{len(due)} 项项目权限待复核（{n} 个项目）",
+             f"Access to engagements to review: {len(due)} (in {n})")
     return items

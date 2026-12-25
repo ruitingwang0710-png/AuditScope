@@ -1,7 +1,7 @@
 """
 user_days.py - Unusual user-days, by a model (V4.6)
 ===================================================
-The rules DS-01..DS-07 look for patterns someone thought of. This asks which
+The rules DS-01..DS-08 look for patterns someone thought of. This asks which
 days look unlike the same person's other days on all counts together, so a
 day that stays under every single threshold can still stand out.
 
@@ -70,7 +70,8 @@ def rows(events: list[dict], params: dict | None = None,
             "exports": sum(e["kind"] == "export" for e in evs),
             "reveals": sum(e["kind"] == "reveal" for e in evs),
             "views": sum(e["kind"] == "view" for e in evs),
-            "objects": len({e.get("object") for e in evs if e.get("object")}),
+            "objects": len({e.get("object") for e in evs
+                            if e.get("object") and e["kind"] != "admin"}),
             "off_hours": sum(B._night(e["at"], p) or d.weekday() >= 5 for e in evs),
             "failed": sum(e["kind"] == "login_failed" for e in evs)})
     return out

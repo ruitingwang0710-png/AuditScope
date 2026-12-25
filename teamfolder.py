@@ -33,7 +33,7 @@ import re
 import shutil
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta
 
 LOCK_DIR = "locks"
@@ -167,6 +167,16 @@ def snapshot(cache: str, eng_key: int, shared_db: str) -> str:
     if os.path.exists(shared_db) and file_hash(snap) != file_hash(shared_db):
         atomic_copy(shared_db, snap)
     return snap
+
+
+def forget(cache: str, keep) -> None:
+    """Read-only copies of engagements this person cannot open (any more) go. A checked-out copy
+    stays: it may hold work that is not saved yet, and it belongs to whoever holds the lock."""
+    for name in os.listdir(cache) if os.path.isdir(cache) else []:
+        m = re.fullmatch(r"eng_(\d{4,})\.readonly\.db", name)
+        if m and int(m[1]) not in keep:
+            with suppress(OSError):                 # another window has it open (Windows)
+                os.remove(os.path.join(cache, name))
 
 
 def open_engagement(home: str, cache: str, eng_key: int, shared_db: str, user: str,

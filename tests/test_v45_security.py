@@ -1,7 +1,7 @@
 """
 V4.5 data security: tokens and the vault, encrypted original files, the
 migration of a database written before V4.5, the signed access log, the
-sensitive-data inventory, the behaviour prompts DS-01..DS-07 on the demo log
+sensitive-data inventory, the behaviour prompts DS-01..DS-08 on the demo log
 (every planted case found, nothing else), log import and controlled export.
 """
 import datetime as dt
@@ -253,7 +253,7 @@ def test_every_planted_case_is_found_and_nothing_else(demo_run):
     assert info["skipped"] == 0 and len(ev) > 2000
     got = sorted((f["rule"], f["user"], f["severity"]) for f in res["flags"])
     assert got == sorted(DS.EXPECTED)
-    assert all(x["ran"] for x in res["coverage"])
+    assert [x["rule"] for x in res["coverage"] if not x["ran"]] == ["DS-08"]   # V5.7: no such event
     msg = {(f["rule"], f["user"]): f["message"] for f in res["flags"]}
     assert "9,600、9,850、9,990、9,720" in msg[("DS-04", "zhaolei")]
     assert "密码可能被猜中" in msg[("DS-01", "chenjing")]

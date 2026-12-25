@@ -6,11 +6,16 @@ Pure functions over a list of events. Each event is a dict:
     at       datetime, local time
     user     who did it (for a failed sign-in: the name typed)
     kind     login | login_failed | logout | view | export | reveal |
-             role_change | deactivate | activate | archive | unarchive | other
+             role_change | deactivate | activate | archive | unarchive |
+             emergency | own_access | admin | other (V5.7: an administrator's
+             temporary access, access given to oneself, managing members)
     target   the user or engagement the event is about (role changes,
              deactivation, archiving)
     role     the new role (role_change)
     engagement  the engagement the event happened in, if any
+    member   could the person open that engagement then? None if not known
+    until    when the access given runs out (emergency)
+    detail   the reason given (emergency, own_access)
     rows     rows exported (export)
     cap      the per-export row limit in force (export), if any
     object   what was exported or revealed (a file name, a token)
@@ -27,10 +32,14 @@ prompt is about reviews it (security_cases.py).
          (comparing with colleagues, peer_fallback, flagged a heavy but
          normal exporter in the demo's first week)
   DS-04  exports repeatedly just under the per-export row limit
-  DS-05  activity by a deactivated user; activity in an archived engagement
+  DS-05  activity by a deactivated user; activity in an archived engagement;
+         activity in an engagement by somebody who could not open it (V5.7)
   DS-06  a role raised (or changed by the person themself), followed soon by
          exports or reveals
   DS-07  many full-number reveals in a day
+  DS-08  each emergency access, High when something was exported, and each
+         access somebody gave themself (V5.7): not an anomaly but a control,
+         somebody else looks at it every time
 
 Thresholds are example parameters (DEFAULTS), not a standard.
 """
@@ -45,10 +54,11 @@ RULES = {
     "DS-02": ("非工作时间导出或查看完整号码", "Export or reveal at night", "Medium"),
     "DS-03": ("导出量异常", "Unusual export volume", "High"),
     "DS-04": ("导出行数贴近上限", "Exports just under the row limit", "Medium"),
-    "DS-05": ("停用账号或已归档项目仍有活动", "Activity by a deactivated user or in an "
-              "archived engagement", "High"),
+    "DS-05": ("停用账号、非成员或已归档项目仍有活动", "Activity by a deactivated user, by "
+              "somebody who is no member, or in an archived engagement", "High"),
     "DS-06": ("权限提升后短时间内导出", "Export soon after a role was raised", "High"),
     "DS-07": ("频繁查看完整号码", "Frequent full-number reveals", "Medium"),
+    "DS-08": ("临时进入项目或给自己授权", "Emergency access or access given to oneself", "Medium"),
 }
 DEFAULTS = {
     "fail_count": 5, "fail_window_min": 15, "success_after_min": 30,
@@ -218,6 +228,7 @@ def ds05(events: list[dict], p: dict) -> list[dict]:
     archived: dict[str, dt.datetime] = {}
     after_off = defaultdict(list)
     in_archived = defaultdict(list)
+    outside = defaultdict(list)
     for e in sorted(events, key=lambda x: x["at"]):
         k = e["kind"]
         if k == "deactivate" and e.get("target"):
@@ -231,6 +242,10 @@ def ds05(events: list[dict], p: dict) -> list[dict]:
         elif k != "login_failed":
             if e["user"] in off:
                 after_off[(e["user"], off[e["user"]])].append(e)
+            elif k in ("admin", "own_access"):      # managing an engagement is not work in it
+                continue
+            elif e.get("member") is False and k in ("view", *SENSITIVE):
+                outside[e["user"]].append(e)
             elif e.get("engagement") is not None and str(e["engagement"]) in archived:
                 in_archived[(e["user"], str(e["engagement"]))].append(e)
     for (user, since), evs in after_off.items():
@@ -240,6 +255,15 @@ def ds05(events: list[dict], p: dict) -> list[dict]:
                          + "、".join(kinds) + f"），首次 {evs[0]['at']:%m-%d %H:%M}",
                          "High", f"Deactivated {since:%m-%d %H:%M}; {len(evs)} later events "
                                  f"({', '.join(kinds)})"))
+    for user, evs in outside.items():
+        where = sorted({str(e["engagement"]) for e in evs})
+        kinds = sorted({e["kind"] for e in evs})
+        out.append(_flag("DS-05", user, evs[0]["at"], evs,
+                         f"不是项目 {'、'.join(where)} 的成员，{evs[0]['at']:%m-%d %H:%M} 起却有 "
+                         f"{len(evs)} 条操作（{'、'.join(kinds)}）：可能使用了不检查项目权限的旧版本",
+                         "High", f"No member of engagement {', '.join(where)}, yet {len(evs)} "
+                                 f"events from {evs[0]['at']:%m-%d %H:%M} ({', '.join(kinds)}): "
+                                 f"perhaps a version that does not check access"))
     for (user, eng), evs in in_archived.items():
         out.append(_flag("DS-05", user, evs[0]["at"], evs,
                          f"项目 {eng} 已于 {archived[eng]:%m-%d} 归档，之后仍被访问 {len(evs)} 次",
@@ -298,6 +322,37 @@ def ds07(events: list[dict], p: dict) -> list[dict]:
     return out
 
 
+def ds08(events: list[dict], p: dict) -> list[dict]:
+    out = []
+    evs = sorted(events, key=lambda x: x["at"])
+    for e in evs:
+        if e["kind"] not in ("emergency", "own_access"):
+            continue
+        who, eng, why = e["user"], e.get("engagement"), e.get("detail") or ""
+        if e["kind"] == "own_access":
+            out.append(_flag("DS-08", who, e["at"], [e],
+                             f"{e['at']:%m-%d %H:%M} 给自己授予项目 {eng} 的权限，理由：{why}", "High",
+                             f"{e['at']:%m-%d %H:%M} gave themself access to engagement {eng}. "
+                             f"Reason: {why}"))
+            continue
+        end = e.get("until")
+        did = [x for x in evs if x["user"] == who and x.get("engagement") == eng
+               and x["kind"] in ("view", *SENSITIVE) and e["at"] <= x["at"]
+               and (end is None or x["at"] <= end)]
+        n = {k: sum(x["kind"] == k for x in did) for k in ("view", *SENSITIVE)}
+        rows = sum(x.get("rows") or 0 for x in did)
+        out.append(_flag(
+            "DS-08", who, e["at"], [e] + did,
+            f"{e['at']:%m-%d %H:%M} 临时进入项目 {eng}" + (f"（至 {end:%m-%d %H:%M}）" if end else "")
+            + f"，理由：{why}。期间打开模块 {n['view']} 次，导出 {n['export']} 次共 {rows:,} 行",
+            "High" if n["export"] or n["reveal"] else "Medium",
+            f"{e['at']:%m-%d %H:%M} emergency access to engagement {eng}"
+            + (f" (until {end:%m-%d %H:%M})" if end else "")
+            + f". Reason: {why}. Meanwhile {n['view']} modules opened, {n['export']} export(s), "
+              f"{rows:,} rows"))
+    return out
+
+
 # ----------------------------------------------------------------- all
 def run(events: list[dict], params: dict | None = None,
         known_users: set[str] | None = None) -> dict:
@@ -336,15 +391,21 @@ def run(events: list[dict], params: dict | None = None,
     note("DS-04", bool(with_cap), f"{with_cap} 次导出记录了单次上限" if with_cap
          else "导出记录没有单次上限，无法判断")
     admin = kinds["deactivate"] + kinds["archive"]
+    asked = sum(e.get("member") is not None for e in evs)
     flags += ds05(evs, p)
-    note("DS-05", bool(admin), f"停用账号 {kinds['deactivate']} 次，归档项目 {kinds['archive']} 次"
-         if admin else "日志中没有停用账号或归档项目的记录")
+    note("DS-05", bool(admin or asked), "，".join(
+        [f"停用账号 {kinds['deactivate']} 次，归档项目 {kinds['archive']} 次"] * bool(admin)
+        + [f"{asked} 条操作与项目成员核对"] * bool(asked)) or "日志中没有停用账号或归档项目的记录")
     flags += ds06(evs, p)
     note("DS-06", bool(kinds["role_change"]), f"角色变更 {kinds['role_change']} 次"
          if kinds["role_change"] else "日志中没有角色变更记录")
     flags += ds07(evs, p)
     note("DS-07", bool(kinds["reveal"]), f"查看完整号码 {kinds['reveal']} 次" if kinds["reveal"]
          else "日志中没有查看完整号码的记录")
+    own = kinds["emergency"] + kinds["own_access"]
+    flags += ds08(evs, p)
+    note("DS-08", bool(own), f"临时进入项目 {kinds['emergency']} 次，给自己授权 {kinds['own_access']} 次"
+         if own else "日志中没有临时进入项目或给自己授权的记录")
     flags.sort(key=lambda f: ({"High": 0, "Medium": 1, "Low": 2}[f["severity"]], f["at"]))
     return {"flags": flags, "coverage": cov, "events": len(evs),
             "period": (evs[0]["at"], evs[-1]["at"]) if evs else None}

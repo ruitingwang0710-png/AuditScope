@@ -4,7 +4,7 @@
 
 `Python` · `Pandas` · `scikit-learn` · `RapidFuzz` · `cryptography` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
-> **中文说明** - AuditScope V5.6 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
+> **中文说明** - AuditScope V5.7 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
 > 金蝶、NC、SAP 等财务软件导出的科目余额表（多行中文表头、万元、借贷方向、多级科目），完成标准化、
 > 14 项勾稽检查、中国会计科目映射、财务报表项目映射、集团架构（法律实体与审计组成部分分离）、
 > 外币报表折算、抵销前汇总和数据版本管理；在此基础上完成跨资料勾稽、初步分析程序、重大错报风险评估、
@@ -29,7 +29,9 @@
 > V5.3 检查结论有没有读错记录：数字代表什么、记录里有没有这样写，由代码和质量复核逐句对照；
 > V5.4 用另一个行业的第二家模拟集团检验 agent 换一家公司是否仍然有效；
 > V5.5 修复由此发现的问题：漏掉的警告也会退回补查，质量复核说“不同意”必须指出原文；
-> V5.6 用没有调整过的第三家模拟集团（软件行业）再检验一次，并修复结论在引号处中断、复核误疑普通建议两处问题。界面默认中文。
+> V5.6 用没有调整过的第三家模拟集团（软件行业）再检验一次，并修复结论在引号处中断、复核误疑普通建议两处问题；
+> V5.7 增加项目权限：只有项目成员能打开项目，权限可以到期并定期复核；管理员临时进入为只读、限时，须写明理由并由他人核对（DS-08）；
+> 用过密钥的工作区找不到密钥文件时停下来提醒，不再自动新建。界面默认中文。
 > 使用指南：[`docs/USER_GUIDE_CN.md`](docs/USER_GUIDE_CN.md) · 业务规则：
 > [`docs/AUDIT_RULES_CN.md`](docs/AUDIT_RULES_CN.md) · 审查结果与准则对应：
 > [`docs/CN_REFACTOR_REVIEW.md`](docs/CN_REFACTOR_REVIEW.md)
@@ -70,7 +72,7 @@ feeds the existing materiality and scoping engines. On top of that it:
 9. opens on an **engagement dashboard**: where every workflow stage stands,
    a prioritised **open-items list** that links to the page that resolves each
    item, coverage and review charts, **misstatements against materiality**,
-   and a portfolio view across all engagements,
+   and a portfolio view across the user's engagements,
 10. (**V4.1**) carries the planning and fieldwork of a PRC group audit:
     cross-document checks, **CAS 19 translation**, **preliminary analytics**,
     a **risk register** with the CSA 1141 presumptions, **CSA 1401 significant
@@ -143,7 +145,12 @@ feeds the existing materiality and scoping engines. On top of that it:
     check and flag with the findings, sends back what is not covered once and
     lists the rest for a person; and **tests the agents** on six papers with a
     key: planted mistakes, ordinary business, planted instructions, and wrong
-    statements for the reviewer.
+    statements for the reviewer,
+18. (**V5.7**) opens an engagement for **its members only**: a role in each
+    engagement beside the role of the account (the lower counts), an optional
+    last day, a **periodic review** by somebody else, and for administrators a
+    read-only **emergency access** for a few hours that needs a reason and is
+    prompted every time (**DS-08**).
 
 > The core idea: **not just finding anomalous transactions, but systematising the
 > audit workflow** - every scope, sample, reuse and alert decision carries a reason.
@@ -191,7 +198,7 @@ python pipeline.py --export auditscope_wp.xlsx
 The app opens on the dashboard; open any module directly with `?page=ID`,
 e.g. `http://localhost:8501/?page=2` or `?page=10.2`.
 
-Run the tests (320):
+Run the tests (923):
 
 ```bash
 python -m pytest -q
@@ -205,7 +212,7 @@ The sidebar follows the PRC group-audit workflow (modules 0-14), with data secur
 
 | Module | What you see |
 |---|---|
-| **0 项目概览 Dashboard** | (V4.1) planning and fieldwork metrics (scope decisions, risks to assess, analytics to follow up, requests outstanding, journal flags open, uncorrected misstatements) and their open items; overall progress; each workflow stage as Done / In progress / Not started / Needs attention; **open items** ranked High / Medium / Low with a button to the page that resolves each; scope and testing coverage, red-flag review by type and misstatements vs SAD / TE / PM; recent activity; **all engagements** at a glance |
+| **0 项目概览 Dashboard** | (V4.1) planning and fieldwork metrics (scope decisions, risks to assess, analytics to follow up, requests outstanding, journal flags open, uncorrected misstatements) and their open items; overall progress; each workflow stage as Done / In progress / Not started / Needs attention; **open items** ranked High / Medium / Low with a button to the page that resolves each; scope and testing coverage, red-flag review by type and misstatements vs SAD / TE / PM; recent activity; **my engagements** at a glance |
 | **1 客户资料接收 Client Data Intake** (V4.0) | Engagement profile (no CSV needed; applicable standards for the entity type and period); files received with SHA-256 and a missing-document list; group structure (entities, ownership, the client's and the auditor's view of consolidation scope, no 50% rule) and audit components; trial-balance import: header and 20 fields recognised with confidence, manual field mapping, unit / direction / period / entity settings, preview, confirm as a new data version |
 | **2 数据校验及科目映射 Data Validation & Mapping** (V4.0) | TB-01..TB-14 matrix (Passed / Failed / Warning / Not Applicable / Insufficient Data) with expected, actual, difference and source row, and follow-ups; account mapping suggestions (history, code + name, peer company, synonym, fuzzy) confirmed by the auditor with a reason; balance sheet and income statement lines with reclassifications; version diff and impact; (V4.1) **cross-document checks** X-01 statements vs mapped TB, X-03 account schedules, X-04 intercompany pairs, X-05 translation, X-06 TBs vs structure, with follow-ups |
 | **3 集团财务数据 Group Financial Data** (V4.0) | Pre-elimination aggregate by legal entity, component or segment, clearly not a consolidation; missing entities flagged; (V4.1) **CAS 19 translation** of foreign operations with the rates and their source entered by the auditor (closing / historical / average, difference to OCI); (V4.2) **the client's consolidation, checked**: import the workpaper (two-row headers, column roles editable), entries and intercompany details as versions; X-07..X-10 with follow-ups; reference eliminations vs the client's entries with their basis; six layers (as received, after corrected audit adjustments, pre-elimination, adjustments, eliminations, recomputed consolidated vs the client's); stale results flagged; writes the scoping inputs for module 7 |
@@ -221,8 +228,8 @@ The sidebar follows the PRC group-audit workflow (modules 0-14), with data secur
 | **11 审计证据及复用 Evidence & Reuse** | Reusable / Partially reusable / Not reusable per sample, the assertions still to perform, a test-recording form (V4.3 / V4.4: the invoice or bank line prefilled as evidence), editable assertion requirements, and estimated time saved |
 | **12 审计错报管理 Misstatements** (V4.1) | Factual / judgemental / projected; AJE / RJE / disclosure; effects on PBT, assets, liabilities; uncorrected evaluated individually and in aggregate (net and gross), disclosure items separately, qualitative flags; review by someone other than the preparer; **adjusted trial balance** beside the unchanged client TB |
 | **13 审计底稿及导出 Working Papers & Export** | Key figures and the **Excel working paper** download (V4.0 adds data versions, TB checks, mappings and the pre-elimination aggregate; V4.1 adds 16 draft sheets: cross checks, analytics, risks, scope, component materiality, PBC, journals, populations, JE testing, AJE / RJE, SUM, adjusted TB, open items; V4.2-V4.4 add the consolidation, leading-digit, revenue vs invoice, bank matching, bank reconciliation and fund-flow sheets, account numbers masked) |
-| **14 系统管理 Administration** | Create, rename and archive engagements; add users, set roles, deactivate, reset passwords; access log; **standards registry** (CSA / CAS versions, effective dates by entity type, status, source, and each rule's basis and tests) |
-| **15 数据安全 Data Security** (V4.5, Reviewer / Admin) | Overview of the controls along the data lifecycle; **sensitive-data inventory** (column, type, level, basis, protection, masked examples; keep personal data with a reason or mark it to fix; export); **encryption and key** (key source and fingerprint, plaintext left, protect now, reveal a full number with a reason); **access log** (filters, chain check, export); **behaviour prompts DS-01..DS-07** on this workspace's log, the demo log or another system's log file (columns and event names mapped), with coverage; (V4.6) **cases**, **rule results**, **trying parameters**, **days found by the model** and the **operations report**. Module 13 adds a **controlled detail export** (masked, row limit, logged) |
+| **14 系统管理 Administration** | Create, rename and archive engagements; (V5.7) **members** of each engagement with role, last day and reason, emergency access; add users, set roles, deactivate, reset passwords; access log; **standards registry** (CSA / CAS versions, effective dates by entity type, status, source, and each rule's basis and tests) |
+| **15 数据安全 Data Security** (V4.5, Reviewer / Admin) | Overview of the controls along the data lifecycle; **sensitive-data inventory** (column, type, level, basis, protection, masked examples; keep personal data with a reason or mark it to fix; export); **encryption and key** (key source and fingerprint, plaintext left, protect now, reveal a full number with a reason); (V5.7) **access review** (keep or remove, members against the log, list to export); **access log** (filters, chain check, export); **behaviour prompts DS-01..DS-08** on this workspace's log, the demo log or another system's log file (columns and event names mapped), with coverage; (V4.6) **cases**, **rule results**, **trying parameters**, **days found by the model** and the **operations report**. Module 13 adds a **controlled detail export** (masked, row limit, logged) |
 | **16 智能体协作 Agent Team** (V5.0) | Choose a model installed on this computer and the specialists; watch the steps, stop at any time; **findings** with the evidence cited, the reviewer's comparison and a possible ordinary explanation; adopt (note only, into the risk register, or as a client request) or reject with a reason; the **record** of every prompt, look-up and reply with its chain check. (V5.1) **What no finding covers**, listed by code; **test papers** with marks, case by case, and two tests compared. Off until someone starts it |
 
 ### Screenshots
@@ -410,9 +417,9 @@ plan", ISA 450) or above PM (High), adjustments not yet re-scoped, stale
 samples, escalated alerts, MUS
 accounts awaiting audited amounts, undecided fuzzy matches and untested
 samples (Medium), partly tested samples and open lower-severity alerts (Low).
-The **All engagements** tab gives the same snapshot for every engagement:
-progress, current stage, open and high items, testing coverage, open alerts
-and last activity.
+The **My engagements** tab gives the same snapshot for every engagement the user
+is a member of: progress, current stage, open and high items, testing coverage,
+open alerts and last activity.
 
 ### Materiality versions (V3)
 Materiality is never edited in place: every revision is a new version, with
@@ -453,7 +460,43 @@ administrator. Roles are cumulative:
 
 The signed-in user fills every *run by / posted by / reviewer / prepared by*
 field. Each engagement is a separate SQLite file, so clients never mix.
-This is a local prototype's sign-in, not production authentication.
+This is a local prototype's sign-in, not production authentication. Since V5.7
+this role is the most a person may do, and an engagement opens for its members
+only: see [Who may open which engagement](#who-may-open-which-engagement-v57).
+
+### Who may open which engagement (V5.7)
+Until V5.6 every account could open every engagement of its workspace. Now an
+engagement opens for its **members** only. The role of the account is the most a
+person may do, the role in the engagement what they may do there; the lower of
+the two counts. Whoever creates an engagement is its first member.
+
+| Step | Who | How |
+|---|---|---|
+| Add, change, remove a member | an administrator, or a reviewer of that engagement | with a reason; a last day is optional. Never for oneself, except an administrator when nobody else could |
+| Leave | the member | at any time |
+| Emergency access | an administrator who is no member | read-only, on a copy, 1 to 24 hours, with a reason; each one is a DS-08 prompt for somebody else |
+| Access review | an administrator, or a reviewer of that engagement | keep or remove; due after 90 days without a confirmation by somebody else. Points out access not used for 60 days, deactivated accounts and access that ends soon (example values, editable) |
+
+When an access ends, the engagement closes at the next click or within half a
+minute; in a team folder the work is saved and the check-out handed back first.
+Ended access stays on record, and every step is a row of the signed access log.
+The members are compared with that log, so access written straight into the
+database is reported. The log itself is shown by role: administrators see all
+rows, reviewers those of their engagements, preparers their own.
+
+The first opening with V5.7 takes nothing away: every active account becomes a
+member of the engagements there are, marked "from before V5.7" and due for review.
+
+The approach follows art. 7 (least privilege, periodic review, access records) and
+art. 23 (no account without limits or monitoring) of the PRC Interim Measures for
+data security at accounting firms (财会〔2024〕6号). Rights per engagement, the
+intervals and the emergency access are choices of this prototype; the measures do
+not prescribe them, and whether they apply depends on the client (art. 2).
+
+This is a control of the program: whoever has the workspace folder can open its
+databases with other tools. Engagements that must be kept apart need folders of
+their own, each with its own key. Versions before V5.7 do not check the members;
+what is done with them in a shared folder is prompted afterwards (DS-05).
 
 ### OneDrive team folder (V3)
 An engagement team shares one OneDrive folder holding the registry and the
@@ -583,7 +626,9 @@ owner-only permissions; three keys are derived from it with HKDF (tokens,
 encryption, the log). Its fingerprint is stored in each database, so a
 database is never mixed with tokens from another key; with another key in place
 an engagement still opens and says what has to wait until the right one is back
-(V5.6.3). A database written
+(V5.6.3). A workspace that has used a key gets no new one when the file is
+missing: a page before the sign-in says so and what to do, and only an
+administrator can make a new one there (V5.7). A database written
 before V4.5 is converted when it is first opened: numbers tokenised, review
 keys rewritten, files encrypted, then `VACUUM` with `secure_delete` on so the
 plaintext does not linger in free pages (a test reads the raw file to check).
@@ -619,7 +664,7 @@ row, a deleted row or an unsigned inserted row is located by the chain check;
 deleting the newest rows is not visible from the chain alone (keep the head
 signature elsewhere). Rows from before V4.5 are counted, not failed.
 
-**Behaviour prompts.** Seven example rules (parameters editable by an Admin):
+**Behaviour prompts.** Eight example rules (parameters editable by an Admin):
 **DS-01** at least 5 failed sign-ins for one name within 15 minutes (High when
 a sign-in succeeds within 30 minutes); **DS-02** exports or reveals between
 22:00 and 07:00; **DS-03** a day's exported rows at least 3 times the
@@ -627,9 +672,12 @@ person's own median day and at least 5,000 rows - with fewer than 5 days of
 their own history the day is reported as not judged, because comparing with
 colleagues flagged a heavy but normal exporter in the demo; **DS-04** 3
 exports within 7 days each within 10% of the row limit; **DS-05** activity
-by a deactivated user, or in an archived engagement; **DS-06** a role raised
+by a deactivated user, in an archived engagement, or (V5.7) in an engagement by
+somebody who is no member of it; **DS-06** a role raised
 and exports or reveals within 24 hours, or a change of one's own role;
-**DS-07** 10 or more reveals in a day. Each rule says whether the log had the
+**DS-07** 10 or more reveals in a day; **DS-08** (V5.7) every emergency access,
+with what was opened and exported meanwhile (High with an export or a reveal),
+and access given to oneself (High). Each rule says whether the log had the
 data it needs. A prompt is reviewed (Open / Under review / Cleared /
 Escalated, a reason to clear or escalate) by someone other than the person it
 is about. The same rules run on another system's log: CSV or Excel with the
@@ -1070,9 +1118,11 @@ File ingestion (ingest/)       reader . header . amounts . trial_balance
 Standards registry             standards.py + data/standards/cn_standards.json
                                (default Jurisdiction Profile: CN)
         |
-Registry (registry.py)         users, roles, engagements, signed access log
+Registry (registry.py)         users, roles, engagements, members, signed access log
+Access (access.py)             who may open which engagement: members, emergency
+                               access, review, members against the log (V5.7)
 Data protection (protect.py,   keys, tokens, vault, encrypted files, migration;
-  security.py)                 inventory, log sources, DS-01..DS-07 (V4.5)
+  security.py)                 inventory, log sources, DS-01..DS-08 (V4.5)
 Risk operations                cases, trying parameters, the report (V4.6)
   (security_cases.py)
 Agent team (agents.py,         coordinator, specialists, reviewer; read-only look-ups;
@@ -1115,7 +1165,8 @@ AuditScope/
 ├── pages_p2.py               # module 3 consolidation tab: import, X-07..X-10, six layers (V4.2)
 ├── pages_einvoice.py         # module 9 e-invoice tab: import, X-11, invoice list (V4.3)
 ├── pages_bank.py             # module 9 bank tab: import, mapping, X-12, reconciliation, prompts (V4.4)
-├── pages_security.py         # module 15: inventory, key, reveal, access log, DS prompts (V4.5)
+├── pages_security.py         # module 15: inventory, key, reveal, access log, DS prompts (V4.5); page for a missing key (V5.7)
+├── pages_access.py           # members (module 14), access review (module 15), access in the sidebar (V5.7)
 ├── intake.py                 # client data intake service (V4)
 ├── planning.py               # FX, cross checks, analytics, risks, CSA 1401 scope, PBC (V4.1)
 ├── fieldwork.py              # journals, JE testing, populations, misstatements (V4.1)
@@ -1137,7 +1188,8 @@ AuditScope/
 ├── demo_second.py            # 澜禾食品集团, a second simulated group, only for testing the agents (V5.4)
 ├── demo_third.py             # 屿川信息技术集团, a third one, not used when adjusting them (V5.6)
 ├── ingest/                   # reader / header / amounts / trial_balance (V4), journal (V4.1), consolidation (V4.2), einvoice XML (V4.3), bank statements (V4.4)
-├── registry.py               # users, roles, engagements, signed access log, security reviews
+├── access.py                 # who may open which engagement: members, emergency access, review (V5.7)
+├── registry.py               # users, roles, engagements, members, signed access log, security reviews
 ├── workspace.py              # where the data lives; OneDrive detection, publish
 ├── teamfolder.py             # check-out / check-in for a shared OneDrive folder
 ├── pipeline.py               # workflow steps + one-command demo / export
@@ -1179,7 +1231,7 @@ AuditScope/
 │   ├── bank_checks.py        #   V4.4: B-01..B-04, X-12, reconciliation, BF-01..BF-03
 │   ├── tokens.py             #   V4.5: token format and masking
 │   ├── sensitive_scan.py     #   V4.5: personal / sensitive data detectors, levels
-│   ├── behaviour.py          #   V4.5: DS-01..DS-07
+│   ├── behaviour.py          #   V4.5: DS-01..DS-07; V5.7: DS-08
 │   ├── risk_ops.py           #   V4.6: case status, rule results, comparing parameters
 │   ├── user_days.py          #   V4.6: unusual user-days (Isolation Forest)
 │   ├── safe_export.py        #   V4.6: text stays text in exported files
@@ -1188,7 +1240,7 @@ AuditScope/
 │   ├── agent_score.py        #   V5.1: the answer key and the marking
 │   ├── rating.py             #   V5.2: how strong a finding may sound, from the records it cites
 │   └── reading.py            #   V5.3: is a figure called what the record calls it?
-├── tests/                    # 860 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
+├── tests/                    # 923 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
 ├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
@@ -1255,10 +1307,12 @@ exports), **V4.6** (risk operations: cases, rule results, trying
 parameters, user-day model, report), **V5.0** (agent team on a local
 model), **V5.1** (what the agents left out, test papers), **V5.2** (fewer false alarms),
 **V5.3** (misread records; V5.3.1: right findings no longer refused), **V5.4** (a second
-group to test the agents on), **V5.5** (what that group showed, repaired) and **V5.6** (a
+group to test the agents on), **V5.5** (what that group showed, repaired), **V5.6** (a
 third group as the unseen test, two repairs; V5.6.1: what is on screen is what is
 saved, after a switch of language or engagement too; V5.6.2: a click does its work
-once and says so; V5.6.3: a key that does not fit is explained) are delivered.
+once and says so; V5.6.3: a key that does not fit is explained) and **V5.7** (an
+engagement opens for its members only; emergency access, access review; a missing key
+file is not replaced unasked) are delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,

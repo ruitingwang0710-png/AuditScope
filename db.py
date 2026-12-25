@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from contextlib import closing
 from typing import Iterable
 
 import pandas as pd
@@ -424,6 +425,15 @@ def connect(db_path: str = DEFAULT_DB) -> sqlite3.Connection:
     con.execute("PRAGMA foreign_keys = ON;")
     con.execute("PRAGMA secure_delete = ON;")    # V4.5: overwritten data is zeroed
     return con
+
+
+def snapshot(src: str, dst: str) -> str:
+    """A copy to look at, of a database that others may be writing to right now. SQLite copies it:
+    a plain copy of the file could catch it half-way through a write."""
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    with closing(sqlite3.connect(src)) as a, closing(sqlite3.connect(dst)) as b:
+        a.backup(b)
+    return dst
 
 
 def empty_as_none(df: pd.DataFrame) -> pd.DataFrame:

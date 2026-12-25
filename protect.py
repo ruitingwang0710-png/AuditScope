@@ -8,7 +8,9 @@ database on its own (an e-mailed .db, a stray backup) does not disclose them.
 Keys
   One 32-byte master key per workspace, from the environment variable
   AUDITSCOPE_MASTER_KEY (base64) or else the file auditscope.key in the
-  workspace folder, created on first use with owner-only permissions. Three
+  workspace folder, created on first use with owner-only permissions. Once
+  the workspace has used a key, a missing file is not replaced by a new one
+  without being asked (V5.7): it may be on its way through OneDrive. Three
   keys are derived from it with HKDF-SHA256: one for tokens (HMAC-SHA256),
   one for encryption (AES-256-GCM), one that chains the access log. The key
   never goes into a database; its fingerprint does, so a database is never
@@ -44,7 +46,9 @@ import hmac
 import os
 import re
 import secrets
+import sqlite3
 import threading
+from contextlib import closing
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
@@ -57,6 +61,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 KEY_FILE = "auditscope.key"
 KEY_ENV = "AUDITSCOPE_MASTER_KEY"
 KEY_HEADER = "AUDITSCOPE-KEY-1"
+REGISTRY = "auditscope_registry.db"      # beside the key; its log tells whether there was one
 MAGIC = b"ASENC1"
 BLOB_AAD = b"auditscope/source_blobs"
 MIN_REASON = 4
@@ -83,6 +88,10 @@ _cache: dict[tuple, "Keys"] = {}
 class KeyMismatchError(ValueError):
     """The database was protected with a different master key. A ValueError, like every refusal
     that the pages show to the user."""
+
+
+class KeyMissingError(ValueError):
+    """The key file is gone from a workspace that has used one."""
 
 
 class Keys:
@@ -130,6 +139,34 @@ def _create_key_file(path: str) -> None:
         f.write(f"{KEY_HEADER}\n{base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()}\n")
 
 
+def _used_before(folder: str) -> str | None:
+    """The fingerprint of the key that signed the access log last ("" where the row does not name
+    it, before V5.6.3), or None if this workspace has not used a key yet."""
+    path = os.path.join(folder, REGISTRY)
+    if not os.path.exists(path):
+        return None
+    with closing(sqlite3.connect(path)) as c:
+        cols = {r[1] for r in c.execute("PRAGMA table_info(access_log)")}
+        row = "hash" in cols and c.execute(
+            f"SELECT {'key_id' if 'key_id' in cols else 'NULL'} FROM access_log "
+            "WHERE hash IS NOT NULL ORDER BY log_id DESC LIMIT 1").fetchone()
+    return (row[0] or "") if row else None
+
+
+def lost_key(home: str | None = None) -> str | None:
+    """The key file is missing although the workspace has used a key: the fingerprint of that key,
+    "" if it is not known. None if nothing is missing."""
+    path = key_path(home)
+    if os.environ.get(KEY_ENV) or os.path.exists(path):
+        return None
+    return _used_before(os.path.dirname(path))
+
+
+def new_key(home: str | None = None) -> None:
+    """In place of a lost one; only when an administrator has asked for it."""
+    _create_key_file(key_path(home))
+
+
 def keys(home: str | None = None, create: bool = True) -> Keys:
     env = os.environ.get(KEY_ENV)
     if env:
@@ -143,6 +180,9 @@ def keys(home: str | None = None, create: bool = True) -> Keys:
         if not os.path.exists(path):
             if not create:
                 raise FileNotFoundError(path)
+            if _used_before(os.path.dirname(path)) is not None:
+                raise KeyMissingError(f"找不到密钥文件 {path}。这个工作区已经用过密钥，不会自动新建，"
+                                      "请放回原来的文件")
             _create_key_file(path)
         ck = ("file", os.path.realpath(path), os.path.getmtime(path))
         if ck not in _cache:

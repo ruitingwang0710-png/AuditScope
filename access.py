@@ -1,0 +1,428 @@
+"""
+access.py - Who may open which engagement (V5.7)
+================================================
+Until V5.6 every account opened every engagement of its workspace. Now the
+account says what a person may do at most, and a row in engagement_members
+(registry.py) says where, in which role and until when. In an engagement the
+lower of the two roles counts. How somebody came by the access:
+
+  creator    made the engagement
+  member     added by an administrator or a reviewer of the engagement, with
+             a reason, for good or up to a day
+  carried    could open it before V5.7; stays until it is reviewed
+  emergency  an administrator who is no member: a read-only copy, for hours,
+             with a reason; somebody else looks at it (prompt DS-08)
+
+Separation of duties: nobody gives themself access, raises their own role or
+confirms their own access in a review. The one exception is an administrator
+when there is neither another one nor a reviewer in the engagement who could
+do it: with a reason, and prompted as DS-08.
+
+Rows are not deleted. A change ends one row and starts the next, so the table
+also answers who could open what on a given day. Every step is a row of the
+signed access log as well, and verify() replays the log against the table:
+access written straight into the database file has no signed row.
+
+This is a control of the program. Whoever has the workspace folder can open
+the files in it with other tools; people who must not see an engagement need
+a workspace of their own, with its own key. Times are UTC, as in the log.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import io
+import re
+from collections import defaultdict
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+import registry
+from engines.safe_export import text_only
+from registry import ROLES, append_log
+
+PROJECT_ROLES = ["Preparer", "Reviewer"]
+MIN_REASON = 4
+HOURS = (1, 24)                    # how long an emergency access may last
+GRACE = dt.timedelta(minutes=1)    # what was begun in time is still logged a moment later
+_FMT = "%Y-%m-%d %H:%M:%S"
+_COLS = ["member_id", "eng_key", "username", "role", "kind", "reason", "granted_by", "granted_at",
+         "until", "confirmed_by", "confirmed_at", "ended_by", "ended_at", "end_reason"]
+
+
+# ----------------------------------------------------------------- time
+def last_moment(day: dt.date | None, tz: str) -> str | None:
+    """The end of a day in the workspace's time zone."""
+    return day and dt.datetime.combine(day, dt.time(23, 59, 59), ZoneInfo(tz)).astimezone(
+        dt.timezone.utc).strftime(_FMT)
+
+
+def local(at: str | None, tz: str) -> dt.datetime | None:
+    return at and dt.datetime.strptime(at, _FMT).replace(tzinfo=dt.timezone.utc).astimezone(
+        ZoneInfo(tz)).replace(tzinfo=None)
+
+
+def _in(**time) -> str:
+    """Now and so many days or hours, as the log writes it."""
+    return (dt.datetime.strptime(registry._utc_now(), _FMT) + dt.timedelta(**time)).strftime(_FMT)
+
+
+# ----------------------------------------------------------------- reading
+def _rows(c, where: str = "", args: tuple = ()) -> list[dict]:
+    """Rows with their account; rights: the lower of the two roles; in_force: not ended, not
+    expired, and the account is active."""
+    now, out = registry._utc_now(), []
+    for r in c.execute(f"SELECT {', '.join('m.' + x for x in _COLS)}, u.display_name, u.role, "
+                       f"u.active FROM engagement_members m LEFT JOIN users u ON "
+                       f"u.username=m.username {where} ORDER BY m.eng_key, m.username, "
+                       f"m.member_id", args):
+        d = dict(zip([*_COLS, "display_name", "account", "active"], r))
+        d["rights"] = min(d["role"], d["account"] or ROLES[0], key=ROLES.index)
+        d["valid"] = d["ended_at"] is None and (d["until"] is None or d["until"] >= now)
+        d["in_force"] = d["valid"] and bool(d["active"])
+        out.append(d)
+    return out
+
+
+def mine(reg, username: str) -> dict[int, dict]:
+    """The engagements this person may open now, archived ones too, with the row that says so."""
+    with reg._con() as c:
+        rows = _rows(c, "WHERE m.username=? AND m.ended_at IS NULL", (username,))
+    return {r["eng_key"]: r for r in rows if r["in_force"]}
+
+
+def members(reg, eng_key: int) -> list[dict]:
+    """Everybody whose access runs, with the day they last did something there."""
+    with reg._con() as c:
+        rows = _rows(c, "WHERE m.eng_key=? AND m.ended_at IS NULL", (eng_key,))
+        used = _used(c)
+    return [{**r, "used": used.get((eng_key, r["username"]))} for r in rows if r["valid"]]
+
+
+def former(reg, eng_key: int) -> list[dict]:
+    with reg._con() as c:
+        rows = _rows(c, "WHERE m.eng_key=?", (eng_key,))
+    return [{**r, "ended_at": r["ended_at"] or r["until"],
+             "end_reason": r["end_reason"] or "expired"} for r in reversed(rows) if not r["valid"]]
+
+
+def _used(c) -> dict[tuple[int, str], str]:
+    return {(k, u): at for k, u, at in c.execute(
+        "SELECT eng_key, username, MAX(at) FROM access_log WHERE event IN ('view','export',"
+        "'reveal') AND eng_key IS NOT NULL GROUP BY eng_key, username")}
+
+
+def _account(c, username: str) -> tuple[str, bool] | None:
+    return c.execute("SELECT role, active FROM users WHERE username=?", (username,)).fetchone()
+
+
+def _admins(c) -> set[str]:
+    return {u for (u,) in c.execute("SELECT username FROM users WHERE active=1 AND role='Admin'")}
+
+
+def alone(reg, eng_key: int, username: str) -> bool:
+    """Is this an administrator whom nobody else could give access to this engagement?"""
+    with reg._con() as c:
+        return _admins(c) == {username} >= _deciders(c, eng_key)
+
+
+def _deciders(c, eng_key: int) -> set[str]:
+    return {r["username"] for r in _rows(c, "WHERE m.eng_key=? AND m.ended_at IS NULL",
+                                         (eng_key,)) if _decides(r)}
+
+
+def manages(reg, username: str) -> set[int]:
+    """The engagements whose members this person decides on: an Admin all of them, a reviewer
+    those they are a reviewer of."""
+    with reg._con() as c:
+        if username in _admins(c):
+            return {k for (k,) in c.execute("SELECT eng_key FROM engagements")}
+    return {k for k, r in mine(reg, username).items() if _decides(r)}
+
+
+def _decides(r: dict) -> bool:
+    return r["in_force"] and r["rights"] == "Reviewer"
+
+
+# ----------------------------------------------------------------- giving and ending
+def _reason(text: str, what: str) -> str:
+    text = " ".join((text or "").split())
+    if len(text) < MIN_REASON:
+        raise ValueError(f"请写明{what}（至少 {MIN_REASON} 个字）")
+    return text
+
+
+def _begin(c, eng_key: int, username: str, by: str) -> dict | None:
+    """Refuses who may not decide on this person's access; returns the row that is not ended."""
+    able = _admins(c) | _deciders(c, eng_key)
+    if by not in able:
+        raise ValueError("只有管理员和本项目的复核人可以管理项目成员")
+    if username == by and not able == {by} == _admins(c):
+        raise ValueError("不能给自己授权或修改自己的权限（职责分离），"
+                         "请由其他管理员或本项目的复核人办理")
+    return _open_row(c, eng_key, username)
+
+
+def _open_row(c, eng_key: int, username: str) -> dict | None:
+    return next(iter(_rows(c, "WHERE m.eng_key=? AND m.username=? AND m.ended_at IS NULL",
+                           (eng_key, username))), None)
+
+
+def _end(c, row: dict, by: str, why: str) -> None:
+    """An access that has run out ended then, not when somebody notices."""
+    by, at, why = (by, registry._utc_now(), why) if row["valid"] else (
+        "system", row["until"], "expired")
+    c.execute("UPDATE engagement_members SET ended_by=?, ended_at=?, end_reason=? WHERE "
+              "member_id=?", (by, at, why, row["member_id"]))
+
+
+def _grant(c, eng_key: int, username: str, role: str, by: str, reason: str, until: str | None,
+           event: str, kind: str = "member") -> None:
+    registry.add_member(c, eng_key, username, role, by, kind=kind, reason=reason, until=until)
+    append_log(c, by, event, role + (f" until {until}" if until else "") + f": {reason}",
+               eng_key=eng_key, obj=username)
+
+
+def _check(c, username: str, role: str, until: str | None) -> None:
+    account = _account(c, username)
+    if not account or not account[1]:
+        raise ValueError("用户不存在或已停用")
+    if role not in PROJECT_ROLES:
+        raise ValueError(f"Role must be one of {PROJECT_ROLES}")
+    if registry.project_role(account[0]) != "Reviewer" == role:
+        raise ValueError("该用户的账号角色是编制人，在项目中也只能是编制人")
+    if until and until < registry._utc_now():
+        raise ValueError("到期日已经过去")
+
+
+def add(reg, eng_key: int, username: str, role: str, reason: str, by: str,
+        until: str | None = None) -> None:
+    reason = _reason(reason, "授权理由")
+    with reg.write() as c:
+        old = _begin(c, eng_key, username, by)
+        _check(c, username, role, until)
+        if old and old["valid"] and old["kind"] != "emergency":
+            raise ValueError("该用户已经是项目成员，请在下面修改")
+        if old:
+            _end(c, old, by, "became a member")
+        _grant(c, eng_key, username, role, by, reason, until, "member added")
+
+
+def change(reg, eng_key: int, username: str, role: str, reason: str, by: str,
+           until: str | None = None) -> None:
+    reason = _reason(reason, "修改理由")
+    with reg.write() as c:
+        old = _begin(c, eng_key, username, by)
+        _check(c, username, role, until)
+        if not old or not old["valid"] or old["kind"] == "emergency":
+            raise ValueError("该用户已不是项目成员，请刷新页面")
+        if (old["role"], old["until"]) == (role, until):
+            raise ValueError("角色和到期日都没有变化")
+        _end(c, old, by, "changed")
+        _grant(c, eng_key, username, role, by, reason, until, "member changed")
+
+
+def remove(reg, eng_key: int, username: str, reason: str, by: str) -> None:
+    """Somebody else's access; one's own can always be given back."""
+    reason = _reason(reason, "移除理由")
+    with reg.write() as c:
+        old = _open_row(c, eng_key, username) if username == by else _begin(
+            c, eng_key, username, by)
+        if not old or not old["valid"]:
+            raise ValueError("该用户已不是项目成员，请刷新页面")
+        _end(c, old, by, reason)
+        append_log(c, by, "member removed", reason, eng_key=eng_key, obj=username)
+
+
+# ----------------------------------------------------------------- emergency access
+def enter(reg, eng_key: int, reason: str, hours: int, by: str) -> None:
+    reason = _reason(reason, "临时进入的理由")
+    if not HOURS[0] <= hours <= HOURS[1]:
+        raise ValueError(f"临时进入的时间为 {HOURS[0]} – {HOURS[1]} 小时")
+    with reg.write() as c:
+        if by not in _admins(c):
+            raise ValueError("只有管理员可以临时进入项目")
+        if not c.execute("SELECT 1 FROM engagements WHERE eng_key=? AND status='Active'",
+                         (eng_key,)).fetchone():
+            raise ValueError("项目不存在或已归档")
+        old = _open_row(c, eng_key, by)
+        if old and old["valid"]:
+            raise ValueError("你已经可以打开这个项目")
+        if old:
+            _end(c, old, by, "expired")
+        _grant(c, eng_key, by, "Preparer", by, reason, _in(hours=hours), "emergency access",
+               "emergency")
+
+
+def leave(reg, eng_key: int, by: str) -> None:
+    """The administrator is done before the time is up."""
+    with reg.write() as c:
+        old = _open_row(c, eng_key, by)
+        if old and old["valid"] and old["kind"] == "emergency":
+            _end(c, old, by, "left")
+            append_log(c, by, "emergency access ended", "", eng_key=eng_key, obj=by)
+
+
+# ----------------------------------------------------------------- periodic review
+def listing(reg, settings: dict, me: str | None = None) -> list[dict]:
+    """
+    Every access to an active engagement, for the review; with me, those this
+    person may review. Emergency access is not in it: it ends within hours.
+
+      state  due     nobody else has looked at it for access_review_days, or ever
+                     (carried over from before V5.7)
+             ok      confirmed or given since then
+             nobody  there is no other administrator or reviewer who could
+      hints  inactive   the account is deactivated
+             unused     not opened for unused_access_days
+             lower      the account's role is lower than the one given here
+             expires    ends within 14 days
+    """
+    allowed = None if me is None else manages(reg, me)
+    with reg._con() as c:
+        names = dict(c.execute("SELECT eng_key, name FROM engagements WHERE status='Active'"))
+        born = dict(c.execute("SELECT username, created_at FROM users"))
+        made = dict(c.execute("SELECT eng_key, created_at FROM engagements"))
+        rows, used, admins = _rows(c, "WHERE m.ended_at IS NULL"), _used(c), _admins(c)
+    deciders = defaultdict(set)
+    for r in rows:
+        if _decides(r):
+            deciders[r["eng_key"]].add(r["username"])
+    old, idle = (_in(days=-settings[k]) for k in ("access_review_days", "unused_access_days"))
+    out = []
+    for r in rows:
+        k, u = r["eng_key"], r["username"]
+        if not r["valid"] or r["kind"] == "emergency" or k not in names or (
+                allowed is not None and k not in allowed):
+            continue
+        last = used.get((k, u))
+        # Carried over: the access is as old as the account and the engagement, not as V5.7.
+        since = max(born.get(u) or "", made[k] or "") if r["kind"] == "carried" else r["granted_at"]
+        looked = r["confirmed_at"] or (None if r["kind"] == "carried" else r["granted_at"])
+        hints = [h for h, on in (
+            ("inactive", not r["active"]), ("unused", (last or since) < idle),
+            ("lower", r["rights"] != r["role"]),
+            ("expires", bool(r["until"]) and r["until"] < _in(days=14))) if on]
+        out.append({**r, "engagement": names[k], "used": last, "looked": looked, "hints": hints,
+                    "state": "nobody" if not (admins | deciders[k]) - {u} else
+                    "due" if looked is None or looked < old else "ok"})
+    return out
+
+
+def review(reg, eng_key: int, keep: list[str], drop: list[str], by: str) -> None:
+    """Confirm or end the access of these people; the others stay as they are."""
+    if not keep and not drop:
+        raise ValueError("请至少对一名成员选择保留或移除")
+    if by in keep or by in drop:
+        raise ValueError("自己的权限须由其他人复核（职责分离）")
+    with reg.write() as c:
+        for u in [*keep, *drop]:
+            row = _begin(c, eng_key, u, by)
+            if not row or not row["valid"] or row["kind"] == "emergency":
+                raise ValueError(f"{u} 已不是项目成员，请刷新页面")
+            if u in keep:
+                c.execute("UPDATE engagement_members SET confirmed_by=?, confirmed_at=? WHERE "
+                          "member_id=?", (by, registry._utc_now(), row["member_id"]))
+            else:
+                _end(c, row, by, "review")
+                append_log(c, by, "member removed", "review", eng_key=eng_key, obj=u)
+        append_log(c, by, "access reviewed", f"kept {', '.join(keep) or '-'}; removed "
+                   f"{', '.join(drop) or '-'}", eng_key=eng_key)
+
+
+# ----------------------------------------------------------------- the table against the log
+_GRANT = re.compile(r"(Preparer|Reviewer)(?: until (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d))?: ")
+_EVENTS = {"access carried over", "member added", "member changed", "member removed",
+           "emergency access", "emergency access ended"}
+
+
+def granted(detail: str) -> tuple[str, str | None] | None:
+    """(role, until) as written into the log, by _grant and by the registry itself."""
+    m = _GRANT.match(detail or "")
+    return (m[1], m[2]) if m else None
+
+
+def verify(reg) -> list[dict]:
+    """Access in the table that the signed log does not know, or knows differently; and access the
+    log has given that is not in the table. Whether the log itself is intact: verify_log()."""
+    says: dict = {}
+    with reg._con() as c:
+        for event, key, who, detail in c.execute(
+                "SELECT event, eng_key, object, detail FROM access_log WHERE hash IS NOT NULL AND "
+                f"event IN ({', '.join('?' * len(_EVENTS))}) ORDER BY log_id", (*_EVENTS,)):
+            if event in ("member removed", "emergency access ended"):
+                says.pop((key, who), None)
+            else:
+                says[(key, who)] = granted(detail)
+        has = {(r["eng_key"], r["username"]): (r["role"], r["until"])
+               for r in _rows(c, "WHERE m.ended_at IS NULL")}
+    return [{"eng_key": k, "username": u, "table": has.get((k, u)), "log": says.get((k, u))}
+            for k, u in sorted({*says, *has}) if says.get((k, u)) != has.get((k, u))]
+
+
+# ----------------------------------------------------------------- the log
+def mark(reg, log: list[dict]) -> list[dict]:
+    """Log rows with "member": could this person open the engagement then? None where nobody can
+    tell: before V5.7, or not about an engagement. A program from before V5.7 on a shared folder
+    does not ask, so it can be False."""
+    spans, first = defaultdict(list), {}
+    with reg._con() as c:
+        for r in _rows(c):
+            ends = [x for x in (r["until"], r["ended_at"]) if x]
+            end = ends and (dt.datetime.strptime(min(ends), _FMT) + GRACE).strftime(_FMT)
+            spans[r["eng_key"], r["username"]].append((r["granted_at"], end or "9"))
+            first[r["eng_key"]] = min(first.get(r["eng_key"], "9"), r["granted_at"])
+    return [{**x, "member": any(a <= x["at"] <= b for a, b in spans[x["eng_key"], x["username"]])
+             if x["at"] >= first.get(x["eng_key"], "9") else None} for x in log]
+
+
+def _about(row: dict) -> int | None:
+    """Before V5.7 the rows on making, renaming or archiving an engagement named it in the text."""
+    if row["eng_key"] is None and row["event"].startswith("engagement "):
+        m = re.match(r"\d+", row["detail"] or "")
+        return int(m[0]) if m else None
+    return row["eng_key"]
+
+
+def visible(log: list[dict], username: str, role: str, keys) -> list[dict]:
+    """The rows this person may read. An Admin: all. A Reviewer: their own, those about their
+    engagements, and those about none (sign-ins, accounts, settings), as they look into prompts
+    about these. A Preparer: their own."""
+    if role == "Admin":
+        return log
+    return [x for x in log if x["username"] == username or (
+        role == "Reviewer" and (_about(x) is None or _about(x) in keys))]
+
+
+# ----------------------------------------------------------------- the list to keep
+KINDS = {"creator": ("创建人", "Creator"), "member": ("成员", "Member"),
+         "carried": ("升级前已有", "From before V5.7"),
+         "emergency": ("临时进入", "Emergency access")}
+HINTS = {"inactive": ("账号已停用", "Account deactivated"),
+         "unused": ("长期没有打开", "Not opened for long"),
+         "lower": ("账号角色较低，按编制人", "Account role is lower: Preparer"),
+         "expires": ("即将到期", "Ends soon")}
+STATES = {"due": ("待复核", "To review"), "ok": ("已复核", "Reviewed"),
+          "nobody": ("没有其他人可以复核", "Nobody else can review it")}
+_ROLE_ZH = {"Preparer": "编制人", "Reviewer": "复核人", "Admin": "管理员"}
+
+
+def report(rows: list[dict], tz: str) -> bytes:
+    """Workbook of listing(): what was in force when, and on whose word."""
+    def day(at):
+        return f"{local(at, tz):%Y-%m-%d %H:%M}" if at else ""
+
+    df = pd.DataFrame([{
+        "项目编号": r["eng_key"], "审计项目": r["engagement"], "用户名": r["username"],
+        "姓名": r["display_name"], "账号角色": _ROLE_ZH.get(r["account"], ""),
+        "账号状态": "启用" if r["active"] else "停用", "项目角色": _ROLE_ZH[r["role"]],
+        "来源": KINDS[r["kind"]][0], "授权理由": r["reason"] or "", "授权人": r["granted_by"],
+        "授权时间": day(r["granted_at"]), "到期": day(r["until"]) or "长期",
+        "最近打开": day(r["used"]) or "从未", "最近复核": day(r["confirmed_at"]),
+        "复核人": r["confirmed_by"] or "", "状态": STATES[r["state"]][0],
+        "提示": "；".join(HINTS[h][0] for h in r["hints"])} for r in rows])
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as w:
+        df.to_excel(w, sheet_name="项目权限清单", index=False)
+        text_only(w.book)
+    return buf.getvalue()
