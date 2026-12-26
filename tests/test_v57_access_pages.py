@@ -330,7 +330,8 @@ def test_every_event_of_the_log_has_a_name_in_chinese():
                       r'(?:[^(),]+(?:\([^)]*\))*[^(),"]*, )?"([a-z][a-z -]+)"')
     events = {"failed sign-in", "user activated", "user deactivated", "engagement archived",
               "engagement active", "member added", "member changed", "emergency access",
-              "case action rejected", "case closed", "view", "export", "reveal"}  # by a condition
+              "case action rejected", "case closed", "view", "export", "reveal",
+              "file encrypted"}  # by a condition
     for p in ROOT.glob("*.py"):
         events |= set(call.findall(p.read_text(encoding="utf-8")))
     assert len(events) > 30 and events <= set(pages_access.EVENTS)

@@ -87,11 +87,12 @@ def _known(c, db_name: str, table: str, column: str, spec: dict, n: int) -> dict
         status = "Passed" if not plain else "Failed"
         note = f"{plain} 个文件未加密" if plain else "AES-256-GCM"
         return _row(db_name, table, column, n, n, t, level, status, prot, n, "high", note=note)
-    if spec["check"] == "sealed":
+    if spec["check"] in ("sealed", "locked"):
         return _row(db_name, table, column, n, n, t, level, "Passed", "encrypted", n, "high",
-                    note="AES-256-GCM，按令牌解密")
+                    note="AES-256-GCM，" + ("按令牌解密" if spec["check"] == "sealed" else
+                                           "由本人的密码解开"))
     return _row(db_name, table, column, n, n, t, level, "Passed", "hashed", n, "high",
-                note="PBKDF2-SHA256 加盐哈希")
+                note="PBKDF2-SHA256 或 scrypt 加盐哈希")
 
 
 def scan_db(c, db_name: str = "engagement", tables: list[str] | None = None) -> list[dict]:
@@ -217,7 +218,10 @@ LIVE_KIND = {"sign-in": "login", "failed sign-in": "login_failed", "sign-out": "
              **dict.fromkeys(("engagement created", "engagement registered", "engagement renamed",
                               "access carried over", "member added", "member changed",
                               "member removed", "emergency access ended", "access reviewed",
-                              "check-out released"), "admin")}
+                              "check-out released", "key given", "file encrypted",
+                              "file key replaced", "older file continued", "readable file accepted",
+                              "opened with the recovery key"), "admin"),
+             "recovery key used": "recovery"}
 
 
 def workspace_events(reg, settings: dict) -> list[dict]:
@@ -677,12 +681,12 @@ def open_items(c, reg, settings: dict | None = None, me: str | None = None) -> l
         item("High" if late else "Medium",
              f"{len(acts)} 项数据安全整改未关闭（超期 {late} 项，待验证 {check} 项）",
              f"Data security actions not closed: {len(acts)} ({late} overdue, {check} to check)")
-    odd = access.verify(reg)
+    odd = access.verify(reg, v)
     if odd:
         item("High", f"{len(odd)} 项项目权限与操作日志不一致，可能有人绕过系统修改了数据库",
              f"Access that differs from the log, perhaps written straight into the database: "
              f"{len(odd)}")
-    due = [x for x in access.listing(reg, st_, me) if x["state"] == "due"
+    due = [x for x in access.listing(reg, st_, me, v) if x["state"] == "due"
            and x["username"] != me] if me else []
     if due:
         n = len({x["eng_key"] for x in due})

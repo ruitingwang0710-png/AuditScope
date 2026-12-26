@@ -20,6 +20,7 @@ import pandas as pd
 import streamlit as st
 
 import access
+import pages_sealing
 import registry
 import security_cases as SC
 from pages_cn import L, Once, pick_record
@@ -39,6 +40,12 @@ EVENTS = {   # as the signed log has it: how the Chinese pages show it
     "access reviewed": "复核项目权限", "security setting changed": "修改安全设置",
     "data protected": "加密已有数据", "key created": "新建密钥", "check-out released": "释放签出",
     "workspace published": "发布到团队文件夹", "agent run": "运行智能体",
+    "password changed": "修改自己的密码", "personal key created": "生成个人钥匙",
+    "encryption on": "开启项目文件加密", "recovery key replaced": "更换恢复密钥",
+    "recovery key used": "使用恢复密钥发放", "opened with the recovery key": "用恢复密钥打开项目",
+    "file encrypted": "加密项目文件", "older file continued": "在较旧的文件上继续",
+    "readable file accepted": "接受没有加密的文件",
+    "file key replaced": "更换项目文件的钥匙", "key given": "发放项目钥匙",
     "case opened": "建案", "case assigned": "指派案件", "case decided": "处理案件",
     "case action done": "整改完成", "case action rejected": "整改未通过", "case closed": "结案",
     "case reopened": "重新打开案件"}
@@ -55,6 +62,10 @@ def _role(r: str) -> str:
     return _t(ROLE[r])
 
 
+def _person(name: str, username: str, role: str) -> str:
+    return L(f"{name}（{username}，{_role(role)}）", f"{name} ({username}, {_role(role)})")
+
+
 def _day(at: str | None, tz: str, empty: str = "") -> str:
     return f"{access.local(at, tz):%Y-%m-%d %H:%M}" if at else empty
 
@@ -68,7 +79,9 @@ def _hints(r: dict) -> str:
 
 
 # ----------------------------------------------------------------- around the pages
-def status(reg, user: dict, row: dict) -> None:
+def status(reg, user: dict, row: dict, waits: str, keep_up) -> None:
+    """V5.8: waits: who needs this person to hand out the engagement's key. keep_up: called every
+    half minute; its file is closed to somebody who has been removed soon after, too."""
     tz = reg.security_settings()["timezone"]
     until = access.local(row["until"], tz)
     if row["kind"] == "emergency":
@@ -90,14 +103,19 @@ def status(reg, user: dict, row: dict) -> None:
         with st.container():                   # always there: what is below keeps its place
             if says:
                 st.caption(" · ".join(says))
-    _watch(reg, row)
+            if waits:
+                st.warning(L(f"{waits} 在等项目钥匙：请在“14 系统管理”的“项目成员”中核对并发放。",
+                             f"Waiting for the engagement's key: {waits}. Hand it out under "
+                             f"'Members' on '14 Administration'."), icon=":material/key:")
+    _watch(reg, row, keep_up)
 
 
 @st.fragment(run_every="30s")
-def _watch(reg, row: dict) -> None:
+def _watch(reg, row: dict, keep_up) -> None:
     now = access.mine(reg, row["username"]).get(row["eng_key"])
     if now is None or (now["rights"], now["until"]) != (row["rights"], row["until"]):
         st.rerun()
+    keep_up()
 
 
 def closed(reg, eng_key: int) -> None:
@@ -163,7 +181,9 @@ def members_tab(ctx: dict, engagements: list[dict]) -> None:
         st.session_state.setdefault("mem_eng", ctx["eng_key"])
     k = pick_record(st, L("审计项目", "Engagement"), names, "mem_eng")
     rows = access.members(reg, k)
-    _table(rows, tz)
+    keys = pages_sealing.state(ctx, k)
+    _table(rows, tz, keys)
+    pages_sealing.members_keys(ctx, k, keys, rows)
     if k in access.manages(reg, me):
         alone = access.alone(reg, k, me)
         _add(ctx, k, rows, tz, alone)
@@ -174,7 +194,7 @@ def members_tab(ctx: dict, engagements: list[dict]) -> None:
                      "remove members."))
     if ctx["can_admin"] and me not in {r["username"] for r in rows} and next(
             e["status"] for e in engagements if e["eng_key"] == k) == "Active":
-        _enter(ctx, k)
+        _enter(ctx, k, keys)
     old = access.former(reg, k)
     if old:
         with st.expander(L(f"以前的权限（{len(old)}）", f"Access that has ended ({len(old)})")):
@@ -190,7 +210,7 @@ def members_tab(ctx: dict, engagements: list[dict]) -> None:
                 hide_index=True, width="stretch")
 
 
-def _table(rows: list[dict], tz: str) -> None:
+def _table(rows: list[dict], tz: str, keys: dict | None) -> None:
     if not rows:
         st.info(L("这个项目现在没有成员，任何人都不能打开。", "This engagement has no member: nobody "
                                                       "can open it."))
@@ -201,6 +221,7 @@ def _table(rows: list[dict], tz: str) -> None:
             "" if r["rights"] == r["role"] else L("（按编制人）", " (counts as Preparer)")),
         L("来源", "How"): _t(access.KINDS[r["kind"]]) + (
             "" if r["active"] else L("（账号已停用）", " (account deactivated)")),
+        **({L("钥匙", "Key"): pages_sealing.label(keys, r)} if keys else {}),
         L("理由", "Reason"): r["reason"] or "", L("授权人", "Given by"): _by(r["granted_by"]),
         L("授权时间", "Given"): _day(r["granted_at"], tz),
         L("到期", "Until"): _day(r["until"], tz, L("长期", "No end")),
@@ -211,7 +232,7 @@ def _table(rows: list[dict], tz: str) -> None:
 def _add(ctx: dict, k: int, rows: list[dict], tz: str, alone: bool) -> None:
     reg, me = ctx["reg"], ctx["username"]
     have = {r["username"] for r in rows if r["kind"] != "emergency"}
-    people = {u["username"]: f"{u['display_name']}（{u['username']}，{_role(u['role'])}）"
+    people = {u["username"]: _person(u["display_name"], u["username"], u["role"])
               for u in reg.list_users() if u["active"] and u["username"] not in have
               and (alone or u["username"] != me)}
     once = Once("mem.add")
@@ -231,9 +252,13 @@ def _add(ctx: dict, k: int, rows: list[dict], tz: str, alone: bool) -> None:
             why = st.text_input(L("授权理由", "Reason"), placeholder=L(
                 "例如：项目组成员，负责收入循环", "e.g. team member, works on revenue"))
             if once(st.form_submit_button(L("添加成员", "Add member"), type="primary")):
+                box, shared = ctx["box"](k), reg.engagement_path(k)
                 try:
                     access.add(reg, k, who, role, why, me, access.last_moment(until, tz))
-                    once.done(f"已将 {who} 加入项目。", f"{who} added to the engagement.")
+                    zh, en = pages_sealing.ADDED[
+                        pages_sealing.after_adding(box, shared, who) if ctx["team"] else None]
+                    ctx["renew"](box)
+                    once.done(zh.format(who), en.format(who))
                 except ValueError as e:
                     st.error(str(e))
         if me in people:
@@ -250,7 +275,7 @@ def _edit(ctx: dict, k: int, rows: list[dict], tz: str, alone: bool) -> None:
     if able:
         with st.container(border=True):
             who = pick_record(st, L("修改或移除成员", "Change or remove a member"),
-                              {u: f"{r['display_name']}（{u}，{_role(r['role'])}）"
+                              {u: _person(r["display_name"], u, r["role"])
                                for u, r in able.items()}, "mem_who")
             r, fixed = able[who], who == me and not alone
             with st.form(f"{once.key}_edit_{r['member_id']}", border=False):
@@ -278,8 +303,10 @@ def _edit(ctx: dict, k: int, rows: list[dict], tz: str, alone: bool) -> None:
                 except ValueError as e:
                     st.error(str(e))
             if once(drop):
+                box = ctx["box"](k)
                 try:
                     access.remove(reg, k, who, why, me)
+                    ctx["renew"](box)
                     if who == me:
                         once.done("你已退出该项目，不能再打开它。",
                                   "You have left the engagement and can no longer open it.")
@@ -292,7 +319,7 @@ def _edit(ctx: dict, k: int, rows: list[dict], tz: str, alone: bool) -> None:
     once.said(corner=True)               # the form to add somebody may come in above
 
 
-def _enter(ctx: dict, k: int) -> None:
+def _enter(ctx: dict, k: int, keys: dict | None) -> None:
     once = Once("access.enter")
     with st.expander(L("🚨 临时进入（管理员）", "🚨 Emergency access (administrator)")):
         st.caption(L("你不是这个项目的成员。确有需要时可以临时进入：只读，到时自动关闭；理由、打开的模块和导出都会记录，"
@@ -301,6 +328,8 @@ def _enter(ctx: dict, k: int) -> None:
                      "hours: read-only, and it closes by itself. The reason, the modules opened "
                      "and every export are logged and prompted for a look by somebody else "
                      "(DS-08)."))
+        if keys and keys["sealed"]:
+            st.caption(pages_sealing.entering(keys["sealed"]))
         with st.form(f"{once.key}_enter_{k}", border=False):
             a = st.columns([4, 1])
             why = a[0].text_input(L("理由", "Reason"), placeholder=L(
@@ -321,7 +350,8 @@ def review_tab(ctx: dict) -> None:
     reg, me = ctx["reg"], ctx["username"]
     st_ = reg.security_settings()
     tz = st_["timezone"]
-    rows, odd = access.listing(reg, st_, me), access.verify(reg)
+    log = reg.verify_log()
+    rows, odd = access.listing(reg, st_, me, log), access.verify(reg, log)
     due = [r for r in rows if r["state"] == "due" and r["username"] != me]
     m = st.columns(3)
     m[0].metric(L("待你复核的权限", "Access for you to review"), len(due))
@@ -344,6 +374,11 @@ def review_tab(ctx: dict) -> None:
             L("成员表", "Members table"): says(x["table"]),
             L("操作日志", "Access log"): says(x["log"])} for x in odd]),
             hide_index=True, width="stretch")
+    if any("altered" in r["hints"] for r in rows):
+        st.warning(L("操作日志被改动过（见“操作日志”），被删掉的可能正是某个人离开项目的记录。在那之前得到的权限请逐人重新确认。",
+                     "The access log was altered (see 'Access log'): the row on somebody leaving "
+                     "may have been cut out. Confirm the access given before that once more, "
+                     "person by person."))
     st.caption(L(f"每项权限至少每 {st_['access_review_days']} 天由本人以外的人确认一次；超过 "
                  f"{st_['unused_access_days']} 天没有打开的会提示。天数是示例，不是规定。依据：《会计师事务所"
                  "数据安全管理暂行办法》（财会〔2024〕6号）第七条要求按最小授权原则设置权限并定期复核；"
@@ -403,8 +438,10 @@ def _review(ctx: dict, rows: list[dict], tz: str) -> None:
                                    disabled=not pick)
     if once(go):
         keep, drop = ([u for u, v in pick.items() if v == x] for x in ("keep", "drop"))
+        box = ctx["box"](k)
         try:
             access.review(reg, k, keep, drop, me)
+            ctx["renew"](box)                    # V5.8: for whoever is left, or was waited for
             once.done(f"已保存：保留 {len(keep)} 人，移除 {len(drop)} 人。",
                       f"Saved: {len(keep)} kept, {len(drop)} removed.")
         except ValueError as e:

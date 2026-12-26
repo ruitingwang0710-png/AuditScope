@@ -746,7 +746,8 @@ engagement listed here has its own database file with all the tables above.
 | username | TEXT PK | lowercase, 3-32 characters |
 | display_name | TEXT | written into run_by / posted_by / reviewer fields |
 | role | TEXT | Preparer / Reviewer / Admin |
-| password_hash / salt | TEXT | PBKDF2-SHA256, 200,000 iterations, 16-byte random salt |
+| password_hash / salt | TEXT | PBKDF2-SHA256, 200,000 iterations, 16-byte random salt; for an account with a key pair (V5.8) `scrypt$17$8$1$<hash>` (log2 N, r, p), so that the hash is no easier to try passwords on than the key beside it |
+| chosen | TEXT | V5.8: the salt of the password the person chose themself; anything else means that somebody else knows the present one |
 | active | INTEGER | inactive users cannot sign in; one active Admin always remains |
 
 ### engagements (registry)
@@ -778,19 +779,62 @@ could open what on a given day. At most one row per person and engagement has no
 | ended_by, ended_at, end_reason | TEXT | a row past `until` is no access either, even while `ended_at` is still empty |
 
 Each of these steps is also a signed row of the access log. `access.verify` replays
-the log against the table and reports what does not match.
+the log against the table and reports what does not match; a row that was altered or
+made up says nothing (V5.8).
 
 The table is made together with its first rows when V5.7 opens a workspace: each
 active account becomes a member of every engagement there is, as `carried`. An
 engagement that a version before V5.7 adds to a shared folder later on goes to the
 person who made it, or else to the administrators.
 
+### user_keys (V5.8)
+
+The key of each account, made when the person signs in to a team folder with encryption
+on: 32 random bytes, from which two key pairs are derived (HKDF-SHA256), one that opens
+(X25519) and one that signs (Ed25519). A reset password ends it: `replaced_at` is set and
+the next password the person chooses comes with a new one. At most one row per account has
+no `replaced_at` (a unique index).
+
+| Field | Type | Notes |
+|---|---|---|
+| key_id | INTEGER PK | |
+| username | TEXT | |
+| public | TEXT | base64 of both public halves (32 + 32 bytes); its fingerprint (first 16 hex digits of its SHA-256) is what two people compare |
+| private | TEXT | the 32 bytes: nonce + AES-256-GCM under a key from the password (scrypt); bound to the account and the public key |
+| salt / kdf | TEXT | for scrypt; `17$8$1` |
+| created_at / replaced_at | TEXT | UTC |
+
+### engagement_keys (V5.8)
+
+Hand-outs: the present file's key for somebody the file does not name yet. The next save
+takes them into the file; a row counts for the one file whose `file_id` it carries.
+
+| Field | Type | Notes |
+|---|---|---|
+| eng_key, file_id, username | PK | `file_id` as in the file's header; `*recovery` for a new recovery key |
+| public / envelope | TEXT | the key it was given to; the file's key encrypted for it |
+| link | TEXT | `{"name", "public", "number", "by", "sig"}`: whoever hands it out signs that this key, as this name, is let into this engagement as of the file with this number. Without a signature by somebody who is in the file the row is ignored |
+| given_by / given_at | TEXT | |
+
+### recovery_keys (V5.8)
+
+The public half of the recovery key; a row without `replaced_at` means that encryption is
+on. The private half is in no table and no folder of the workspace, only in the file or the
+two files that were downloaded.
+
+| Field | Type | Notes |
+|---|---|---|
+| key_id | INTEGER PK | |
+| public / parts | TEXT / INTEGER | 1 or 2 files; of two, each alone is random |
+| created_by, created_at, replaced_by, replaced_at | TEXT | |
+
 ### access_log
 
 Sign-ins, failed sign-ins, sign-outs, user and engagement changes
 (username, event, detail, at - UTC). From V4.5 also module views, exports,
 reveals, settings changes and prompt reviews, from V5.7 every access given,
-changed, reviewed or ended, with:
+changed, reviewed or ended, from V5.8 every key made, file encrypted or given a new key,
+older or readable file accepted, key handed out and use of the recovery key, with:
 
 | Field | Type | Notes |
 |---|---|---|
@@ -839,17 +883,53 @@ OneDrive - Contoso Audit/AuditScope/      (the shared team folder)
   auditscope_registry.db                  users, roles, engagements, access log
   auditscope.key                          V4.5 master key (owner-only), unless
                                           AUDITSCOPE_MASTER_KEY is set
-  engagements/eng_0001.db                 one database per engagement
+  engagements/eng_0001.db                 one database per engagement; V5.8: encrypted
+                                          for its members, if encryption is on
   engagements/eng_0001 (conflict r.wang 2026-12-04 090000).db   kept, never merged
   locks/eng_0001.json                     who has the engagement checked out
 
 ~/.auditscope/                            (each computer, not synced)
   config.json                             {"home": <workspace folder>, "team": true}
-  cache/<sha1(folder)[:12]>/eng_0001.db           checked-out working copy
+  cache/<sha1(folder)[:12]>/eng_0001.db           checked-out working copy (an ordinary
+                                          database); goes with the check-in
   cache/<sha1(folder)[:12]>/eng_0001.readonly.db  read-only snapshot for others and for
                                           an emergency access (V5.7: also in a local
-                                          workspace); goes when the access ends
+                                          workspace); goes when the access ends or, from
+                                          V5.8, with the sign-out
+  cache/<sha1(folder)[:12]>/eng_0001.seen.json    V5.8: the encrypted file this computer saw
+                                          last; stays (see below)
 ```
+
+### An encrypted engagement file (V5.8)
+
+```
+"AUDITSCOPE SEALED 1\n"        20 bytes, instead of "SQLite format 3"
+length of the header           4 bytes, big-endian
+header (JSON)                  {"eng_key": 1, "id": <random>, "number": 7, "at": <UTC>,
+                                "signer": {"name": <username>, "public": ..., "line": [...]},
+                                "to": {<username>: {"public": ..., "line": [...],
+                                                    "once": ..., "box": ...},
+                                       "*recovery": {...}}}
+nonce                          12 bytes
+the whole database             AES-256-GCM under the file's key; everything above is covered
+signature                      64 bytes, Ed25519: the signer's, on everything above
+```
+
+`once` is a public key made for this one envelope, `box` the file's key encrypted with a key
+from both (X25519, HKDF-SHA256, AES-256-GCM), bound to the engagement, the file and the name.
+Anybody can read who can open the file; nobody can change it unnoticed. A header without an
+envelope for the recovery key is not one of this program's and is refused.
+
+`number` is one more than that of the file before. `line` says how a key got in: links as in
+`engagement_keys.link`, from whoever encrypted the engagement first (an empty line) down to
+this person. Each link is signed by the key that the one before lets in.
+
+`eng_0001.seen.json` holds, for the latest file that this computer read or wrote, `eng_key`,
+`id`, `number`, `signer`, and `to` without the envelopes, and in `past` the public keys known
+from earlier ones. A file with a higher number must be signed by a key in `to` or by one whose
+line leads there over links with this number or a later one; one with the same number or a lower
+one, by a key that was in the engagement at some time. Without the note, on the first look, the
+signer's key and the recovery key must have a valid signed row in the log.
 
 ### locks/eng_NNNN.json
 
@@ -861,6 +941,7 @@ OneDrive - Contoso Audit/AuditScope/      (the shared team folder)
 | checked_out_at / seen_at | `seen_at` is refreshed every 5 minutes while open; a lock idle for 12 hours can be taken over |
 | saved_at | last save back to the team folder |
 | base_hash | SHA-256 of the team file at check-out / last save; a save is refused if the team file no longer matches |
+| work_hash | V5.8: SHA-256 of the working copy at that moment, to see whether anything changed: it differs from the team file when that is encrypted |
 | taken_over_from | set when a stale lock was taken over |
 
 Registry writes in a team folder copy the registry to a temp file, change it

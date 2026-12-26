@@ -4,7 +4,7 @@
 
 `Python` · `Pandas` · `scikit-learn` · `RapidFuzz` · `cryptography` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
-> **中文说明** - AuditScope V5.7 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
+> **中文说明** - AuditScope V5.8 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
 > 金蝶、NC、SAP 等财务软件导出的科目余额表（多行中文表头、万元、借贷方向、多级科目），完成标准化、
 > 14 项勾稽检查、中国会计科目映射、财务报表项目映射、集团架构（法律实体与审计组成部分分离）、
 > 外币报表折算、抵销前汇总和数据版本管理；在此基础上完成跨资料勾稽、初步分析程序、重大错报风险评估、
@@ -31,7 +31,10 @@
 > V5.5 修复由此发现的问题：漏掉的警告也会退回补查，质量复核说“不同意”必须指出原文；
 > V5.6 用没有调整过的第三家模拟集团（软件行业）再检验一次，并修复结论在引号处中断、复核误疑普通建议两处问题；
 > V5.7 增加项目权限：只有项目成员能打开项目，权限可以到期并定期复核；管理员临时进入为只读、限时，须写明理由并由他人核对（DS-08）；
-> 用过密钥的工作区找不到密钥文件时停下来提醒，不再自动新建。界面默认中文。
+> 用过密钥的工作区找不到密钥文件时停下来提醒，不再自动新建；
+> V5.8 增加项目文件加密：团队文件夹中的每个项目单独加密，成员用自己的密码才能解开，每次保存都换新钥匙，
+> 被移出的成员打不开之后保存的文件；管理员决定名单，但自己没有项目的钥匙；文件由保存的成员签名，被人换掉时不会打开；
+> 恢复密钥可以分成两份由两人保管。界面默认中文。
 > 使用指南：[`docs/USER_GUIDE_CN.md`](docs/USER_GUIDE_CN.md) · 业务规则：
 > [`docs/AUDIT_RULES_CN.md`](docs/AUDIT_RULES_CN.md) · 审查结果与准则对应：
 > [`docs/CN_REFACTOR_REVIEW.md`](docs/CN_REFACTOR_REVIEW.md)
@@ -150,7 +153,14 @@ feeds the existing materiality and scoping engines. On top of that it:
     engagement beside the role of the account (the lower counts), an optional
     last day, a **periodic review** by somebody else, and for administrators a
     read-only **emergency access** for a few hours that needs a reason and is
-    prompted every time (**DS-08**).
+    prompted every time (**DS-08**),
+19. (**V5.8**) **encrypts the engagement files of a team folder**: every save uses a
+    new key, which goes into the file once for each member and opens with that
+    member's own password, so whoever has left cannot open the next save;
+    administrators decide who is on the list but hold no key to an engagement; every
+    file is **signed** by the member who saved it, so one that somebody has made is not
+    opened in its place; a **recovery key**, if you like in two parts with two people,
+    is the last resort.
 
 > The core idea: **not just finding anomalous transactions, but systematising the
 > audit workflow** - every scope, sample, reuse and alert decision carries a reason.
@@ -198,7 +208,7 @@ python pipeline.py --export auditscope_wp.xlsx
 The app opens on the dashboard; open any module directly with `?page=ID`,
 e.g. `http://localhost:8501/?page=2` or `?page=10.2`.
 
-Run the tests (923):
+Run the tests (1,083):
 
 ```bash
 python -m pytest -q
@@ -228,8 +238,8 @@ The sidebar follows the PRC group-audit workflow (modules 0-14), with data secur
 | **11 审计证据及复用 Evidence & Reuse** | Reusable / Partially reusable / Not reusable per sample, the assertions still to perform, a test-recording form (V4.3 / V4.4: the invoice or bank line prefilled as evidence), editable assertion requirements, and estimated time saved |
 | **12 审计错报管理 Misstatements** (V4.1) | Factual / judgemental / projected; AJE / RJE / disclosure; effects on PBT, assets, liabilities; uncorrected evaluated individually and in aggregate (net and gross), disclosure items separately, qualitative flags; review by someone other than the preparer; **adjusted trial balance** beside the unchanged client TB |
 | **13 审计底稿及导出 Working Papers & Export** | Key figures and the **Excel working paper** download (V4.0 adds data versions, TB checks, mappings and the pre-elimination aggregate; V4.1 adds 16 draft sheets: cross checks, analytics, risks, scope, component materiality, PBC, journals, populations, JE testing, AJE / RJE, SUM, adjusted TB, open items; V4.2-V4.4 add the consolidation, leading-digit, revenue vs invoice, bank matching, bank reconciliation and fund-flow sheets, account numbers masked) |
-| **14 系统管理 Administration** | Create, rename and archive engagements; (V5.7) **members** of each engagement with role, last day and reason, emergency access; add users, set roles, deactivate, reset passwords; access log; **standards registry** (CSA / CAS versions, effective dates by entity type, status, source, and each rule's basis and tests) |
-| **15 数据安全 Data Security** (V4.5, Reviewer / Admin) | Overview of the controls along the data lifecycle; **sensitive-data inventory** (column, type, level, basis, protection, masked examples; keep personal data with a reason or mark it to fix; export); **encryption and key** (key source and fingerprint, plaintext left, protect now, reveal a full number with a reason); (V5.7) **access review** (keep or remove, members against the log, list to export); **access log** (filters, chain check, export); **behaviour prompts DS-01..DS-08** on this workspace's log, the demo log or another system's log file (columns and event names mapped), with coverage; (V4.6) **cases**, **rule results**, **trying parameters**, **days found by the model** and the **operations report**. Module 13 adds a **controlled detail export** (masked, row limit, logged) |
+| **14 系统管理 Administration** | Create, rename and archive engagements; (V5.7) **members** of each engagement with role, last day and reason, emergency access; (V5.8) in a team folder **encryption**: switch it on, recovery key, state of each engagement, handing a member the key; change one's own password; add users, set roles, deactivate, reset passwords; access log; **standards registry** (CSA / CAS versions, effective dates by entity type, status, source, and each rule's basis and tests) |
+| **15 数据安全 Data Security** (V4.5, Reviewer / Admin) | Overview of the controls along the data lifecycle; **sensitive-data inventory** (column, type, level, basis, protection, masked examples; keep personal data with a reason or mark it to fix; export); **encryption and key** (key source and fingerprint, plaintext left, protect now, reveal a full number with a reason); (V5.8) who can open the engagement's file; (V5.7) **access review** (keep or remove, members against the log, list to export); **access log** (filters, chain check, export); **behaviour prompts DS-01..DS-08** on this workspace's log, the demo log or another system's log file (columns and event names mapped), with coverage; (V4.6) **cases**, **rule results**, **trying parameters**, **days found by the model** and the **operations report**. Module 13 adds a **controlled detail export** (masked, row limit, logged) |
 | **16 智能体协作 Agent Team** (V5.0) | Choose a model installed on this computer and the specialists; watch the steps, stop at any time; **findings** with the evidence cited, the reviewer's comparison and a possible ordinary explanation; adopt (note only, into the risk register, or as a client request) or reject with a reason; the **record** of every prompt, look-up and reply with its chain check. (V5.1) **What no finding covers**, listed by code; **test papers** with marks, case by case, and two tests compared. Off until someone starts it |
 
 ### Screenshots
@@ -449,8 +459,8 @@ so the dashboard flags scope or samples that no longer match the active
 version.
 
 ### Sign-in, roles and engagements (V3)
-Passwords are stored as salted PBKDF2-SHA256 hashes; the first run creates an
-administrator. Roles are cumulative:
+Passwords are stored as salted hashes (PBKDF2-SHA256; scrypt for an account with a
+key of its own, V5.8); the first run creates an administrator. Roles are cumulative:
 
 | Role | Can |
 |---|---|
@@ -494,9 +504,53 @@ intervals and the emergency access are choices of this prototype; the measures d
 not prescribe them, and whether they apply depends on the client (art. 2).
 
 This is a control of the program: whoever has the workspace folder can open its
-databases with other tools. Engagements that must be kept apart need folders of
-their own, each with its own key. Versions before V5.7 do not check the members;
-what is done with them in a shared folder is prompted afterwards (DS-05).
+databases with other tools - unless the engagements are encrypted, which a team
+folder can be since V5.8 (next section). Versions before V5.7 do not check the
+members; what is done with them in a shared folder is prompted afterwards (DS-05).
+
+### Encrypted engagement files (V5.8)
+In a team folder an administrator can switch encryption on (module 14, Workspace).
+From then on the engagement files there open with a member's key only, whatever tool
+is used. A local workspace is left as it is: the disk encryption of the computer is
+for that.
+
+| Part | How it works |
+|---|---|
+| A key for each person | 32 random bytes for every account, which give one key pair that opens (X25519) and one that signs (Ed25519). They are stored encrypted with the person's password (scrypt, AES-256-GCM) and are open only in the memory of their session. So a password must be known to nobody else: one set by an administrator is good for one sign-in, then the person chooses their own (10 characters or more) |
+| A key for each save | the whole database is encrypted with AES-256-GCM under a new random key. That key goes into the file once per member, encrypted for their public key. Whoever saves the file numbers and signs it, with the part that names the members: nobody can add themself or pass one engagement's file off as another's |
+| Somebody leaves | the file is encrypted anew for those who remain: within half a minute if somebody has it checked out, at once if whoever removed them can open it, otherwise when a member next signs in or saves |
+| Somebody joins, or gets a new password | a member who can open the engagement hands them the key, after comparing a fingerprint, and signs for it. An administrator who may change the list cannot do this, and resetting a password opens nothing |
+| Somebody puts another file in its place | public keys are public, so whoever has the folder can make a file that opens for all members, and for themself. Each computer remembers, outside the folder, the file it saw last and who was in it. The next one must be signed by one of them, or by somebody to whom an unbroken line of such signatures leads; any other is not opened. An older file opens with a notice, and brings back its content, not its list |
+| Recovery key | made when encryption is switched on, kept outside the folder in one file or in two parts of which each alone says nothing. For the day when nobody has their password any more, and for emergency access; each use is logged and prompted (DS-08) |
+
+What is not in order stops the hand-out. The members and the public keys are compared
+with the signed access log, going by rows that are signed and intact only. A key or a
+member written straight into the registry is named on the page, and nothing is encrypted
+for it or handed to it. If a row of the log was altered or cut out, it may have been the
+end of an access or of a key. So access given before that is due for review and counts
+again once somebody else has kept it, a key made before that is marked for whoever
+compares the fingerprint, and a recovery key has to be replaced once more. What was
+encrypted once is not opened when it lies there readable, and never written readable
+again; nothing is saved that no member could open.
+
+The log is signed with the workspace's key, and everybody who works in the workspace has
+that. It stops a stranger, not a colleague who can program: they can make the list and
+the log agree on whatever they like. Hence the signatures in the file and the memory of
+each computer, which do not depend on it.
+
+What it does not do: names of engagements and people, and the access log, stay readable
+in the registry. While an engagement is open its copy on that computer is not encrypted
+(FileVault and BitLocker are for that). A member can keep what they have seen, and what a
+member signs is believed: on a computer that has not opened the engagement since they
+left, even after that. A computer that opens an engagement for the first time has nothing
+to compare it with and goes by the log. Whoever can write to the folder can still delete
+files or put older ones back. OneDrive's version history keeps the readable files from
+before until they are deleted there. With neither a member's password nor the recovery key
+an engagement is lost. All computers need V5.8 before it is switched on: earlier versions
+cannot open the files.
+
+The building blocks are standard ones from the `cryptography` package; how they are put
+together is this prototype's own and has not been reviewed by a specialist.
 
 ### OneDrive team folder (V3)
 An engagement team shares one OneDrive folder holding the registry and the
@@ -509,7 +563,7 @@ out**, as working papers are in desktop audit software:
 | Step | What happens |
 |---|---|
 | Open | if nobody holds it, a lock file (`locks/eng_0001.json`: who, which computer, when, and the hash of the file they started from) goes into the team folder and the engagement is copied to a local cache; teammates get a **read-only copy** with a banner naming who is editing |
-| Save | the local copy goes back in one step (temp file + atomic rename), so OneDrive never syncs a half-written database |
+| Save | the local copy goes back in one step (temp file + atomic rename), so OneDrive never syncs a half-written database; (V5.8) encrypted, if encryption is on |
 | Check in | save, then release the lock - automatic when you switch engagement or sign out |
 | Conflict | if the team file changed since check-out, or the lock is no longer yours, nothing is overwritten: your copy is kept as `eng_0001 (conflict ...).db` and listed on module 14 |
 
@@ -677,7 +731,8 @@ somebody who is no member of it; **DS-06** a role raised
 and exports or reveals within 24 hours, or a change of one's own role;
 **DS-07** 10 or more reveals in a day; **DS-08** (V5.7) every emergency access,
 with what was opened and exported meanwhile (High with an export or a reveal),
-and access given to oneself (High). Each rule says whether the log had the
+access given to oneself (High), and (V5.8) an engagement's key handed out with the
+recovery key (High). Each rule says whether the log had the
 data it needs. A prompt is reviewed (Open / Under review / Cleared /
 Escalated, a reason to clear or escalate) by someone other than the person it
 is about. The same rules run on another system's log: CSV or Excel with the
@@ -689,8 +744,9 @@ planted cases; the tests require exactly those 9.
 This is a prototype's protection: in a OneDrive team folder the key file sits
 beside the databases unless `AUDITSCOPE_MASTER_KEY` is set on each computer,
 so it guards a database file leaking on its own, not someone with the whole
-folder; the registry and the engagement databases are not encrypted as whole
-files.
+folder. Against that the engagement files of a team folder can be encrypted as a
+whole since V5.8 ([Encrypted engagement files](#encrypted-engagement-files-v58));
+the registry is not.
 
 ### Risk operations (V4.6)
 
@@ -1121,6 +1177,8 @@ Standards registry             standards.py + data/standards/cn_standards.json
 Registry (registry.py)         users, roles, engagements, members, signed access log
 Access (access.py)             who may open which engagement: members, emergency
                                access, review, members against the log (V5.7)
+Encryption (sealing.py)        engagement files of a team folder, encrypted for
+                               their members; recovery key (V5.8)
 Data protection (protect.py,   keys, tokens, vault, encrypted files, migration;
   security.py)                 inventory, log sources, DS-01..DS-08 (V4.5)
 Risk operations                cases, trying parameters, the report (V4.6)
@@ -1167,6 +1225,7 @@ AuditScope/
 ├── pages_bank.py             # module 9 bank tab: import, mapping, X-12, reconciliation, prompts (V4.4)
 ├── pages_security.py         # module 15: inventory, key, reveal, access log, DS prompts (V4.5); page for a missing key (V5.7)
 ├── pages_access.py           # members (module 14), access review (module 15), access in the sidebar (V5.7)
+├── pages_sealing.py          # encryption: own password, waiting for a key, handing it out, recovery key (V5.8)
 ├── intake.py                 # client data intake service (V4)
 ├── planning.py               # FX, cross checks, analytics, risks, CSA 1401 scope, PBC (V4.1)
 ├── fieldwork.py              # journals, JE testing, populations, misstatements (V4.1)
@@ -1189,6 +1248,7 @@ AuditScope/
 ├── demo_third.py             # 屿川信息技术集团, a third one, not used when adjusting them (V5.6)
 ├── ingest/                   # reader / header / amounts / trial_balance (V4), journal (V4.1), consolidation (V4.2), einvoice XML (V4.3), bank statements (V4.4)
 ├── access.py                 # who may open which engagement: members, emergency access, review (V5.7)
+├── sealing.py                # engagement files of a team folder, encrypted for their members (V5.8)
 ├── registry.py               # users, roles, engagements, members, signed access log, security reviews
 ├── workspace.py              # where the data lives; OneDrive detection, publish
 ├── teamfolder.py             # check-out / check-in for a shared OneDrive folder
@@ -1240,7 +1300,7 @@ AuditScope/
 │   ├── agent_score.py        #   V5.1: the answer key and the marking
 │   ├── rating.py             #   V5.2: how strong a finding may sound, from the records it cites
 │   └── reading.py            #   V5.3: is a figure called what the record calls it?
-├── tests/                    # 923 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
+├── tests/                    # 1,083 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
 ├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
@@ -1310,9 +1370,10 @@ model), **V5.1** (what the agents left out, test papers), **V5.2** (fewer false 
 group to test the agents on), **V5.5** (what that group showed, repaired), **V5.6** (a
 third group as the unseen test, two repairs; V5.6.1: what is on screen is what is
 saved, after a switch of language or engagement too; V5.6.2: a click does its work
-once and says so; V5.6.3: a key that does not fit is explained) and **V5.7** (an
+once and says so; V5.6.3: a key that does not fit is explained), **V5.7** (an
 engagement opens for its members only; emergency access, access review; a missing key
-file is not replaced unasked) are delivered.
+file is not replaced unasked) and **V5.8** (the engagement files of a team folder
+encrypted for their members; a recovery key) are delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,
@@ -1322,8 +1383,8 @@ accounts matched line by line, bank confirmations and related individuals'
 accounts, cross-file matching, evidence model,
 reviewer workflow, the 2026 CAS 30 formats; for data security: reminders by
 e-mail or chat, public holidays in deadlines, the log head kept outside the
-workspace, the key in the operating system's keychain, whole-file database
-encryption; for the agents: a sheet in the working paper, questions to an agent about
+workspace, the key in the operating system's keychain, encryption of the registry and
+of the working copy on a computer; for the agents: a sheet in the working paper, questions to an agent about
 a finding, measuring on real engagements.
 See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
 [`docs/TIMELINE.md`](docs/TIMELINE.md).

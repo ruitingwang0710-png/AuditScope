@@ -29,6 +29,10 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
 - Limited each engagement to its members: least-privilege roles per engagement,
   access that expires, a periodic access review by somebody else, and
   time-limited, read-only emergency access for administrators instead of a super user.
+- Encrypted each engagement file in the shared folder for its members only: a new
+  AES-256-GCM key with every save, wrapped for each member's X25519 key, and signed
+  (Ed25519) by whoever saves. Removed members cannot open later saves, administrators
+  cannot let themselves in, and a recovery key in two parts covers forgotten passwords.
 - Added an explainable ML anomaly model (Isolation Forest) that ranks every
   transaction, states why each is unusual, and feeds the same review and
   target-sampling workflow as the rules - surfacing items no rule caught.
@@ -60,7 +64,7 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
   evidence, a signed step log and human approval of each finding; it found 30 of 35
   planted mistakes (86%) on a simulated group never used for tuning.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 923 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 1,083 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -70,9 +74,9 @@ Shorter (2 lines) version:
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
   feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
-  Excel export and OneDrive team sharing (923 tests).
-- Added data security controls: sensitive-data classification, tokenisation and AES-256-GCM
-  encryption, access per engagement with periodic review, a tamper-evident access log and
+  Excel export and OneDrive team sharing (1,083 tests).
+- Added data security controls: sensitive-data classification, tokenisation, engagement files
+  encrypted for their members only, periodic access review, a tamper-evident access log and
   8 rules for risky user behaviour.
 ```
 
@@ -101,8 +105,9 @@ Shorter (2 lines) version:
 > the legal basis. Second, protect it: account numbers become tokens on import,
 > the full numbers are encrypted, and seeing one needs a reviewer role and a
 > written reason that is logged before the number appears. Third, limit who gets
-> in: an engagement opens for its members only, somebody else reviews each right,
-> and an administrator gets read-only access for a few hours, with a reason.
+> in: an engagement opens for its members only, and in a shared folder its file can
+> be encrypted for them, so not even the administrator who manages the list can read
+> it. Somebody else reviews each right.
 > Fourth, watch how it is used: the access log is signed and chained, so an edited
 > or deleted row is found, and eight rules look for patterns such as night
 > exports. A prompt is a question, not a conclusion, and the person it is about
@@ -308,8 +313,9 @@ the auditor rather than force individual items.
   are found and nothing else. I wrote both the cases and the rules, so this
   shows the rules work as designed, not how accurate they are on real logs.
 - **Limits I'd raise myself:** in a shared folder the key file sits beside the
-  data unless it is set on each computer; whole databases are not encrypted;
-  the levels and thresholds are examples, not legal advice.
+  data unless it is set on each computer; the names, accounts and the log are not
+  encrypted (the engagement files can be since V5.8, see 23); the levels and
+  thresholds are examples, not legal advice.
 
 ### 14. Running the alerts as an operation (V4.6)
 - **An alert nobody closes is noise:** each becomes a case with an owner, a
@@ -507,10 +513,53 @@ the auditor rather than force individual items.
   records, and rule out accounts without limits or monitoring. They name neither
   rights per engagement nor an interval, so I do not call those "required".
 - **Limits I'd raise myself:** it is a control of the program. Whoever has the
-  folder can open the databases with other tools. Teams that must not see each
-  other's work need separate folders and keys, or a server that hands out the data.
+  folder can open the databases with other tools. That is what V5.8 is about.
 
-### 23. What I'd do next
+### 23. Encrypting the files for their members (V5.8)
+- **The gap V5.7 left:** the program asked who may open an engagement, the file did
+  not. With the folder and any database viewer everybody could read every balance.
+- **The question is who holds the key, not which algorithm:** one key for the folder
+  would be simple, and everybody with the folder would have it. Here each account has
+  a key pair, and the key of a file goes into the file once for each member.
+- **Somebody leaves:** taking away their copy of the key is worth nothing if the key
+  stays the same. Every save has a new one, without them. What they have already
+  seen stays seen, and I say so.
+- **An administrator decides, but cannot read:** they put people on the list and reset
+  passwords, and neither opens a file. A key gets in only through somebody who can open
+  the engagement already, after comparing a fingerprint on the phone. It is segregation
+  of duties that follows from who has the key, not from a rule in the program.
+- **A password the administrator knows protects nothing from them,** so one they set is
+  good for one sign-in, then the person chooses their own.
+- **The weak point was the list, not the encryption:** a file is only as safe as the
+  list of people it is encrypted for. I tried nine forgeries against my own check: a
+  member written into the database, a made-up log row, a removal cut out of the log and
+  so on. Seven got through the first version. Now eight are refused or wait for a person.
+  The ninth, a person's old key put back, is marked beside its fingerprint, because only
+  its owner can say whether it is still theirs.
+- **Then the file itself:** encryption says who can read a file, not who wrote it. Public
+  keys are public, so anybody with the folder could make a file that opens for every
+  member, and for themself, and read whatever was saved over it next. And a file deleted
+  while somebody worked on it was written back readable. The signed log does not help
+  there: everybody in the workspace has the key that signs it. So whoever saves signs,
+  whoever hands out a key signs, and each computer remembers, outside the folder, the file
+  it saw last. I tried 24 ways to get at later work, each before somebody opens the
+  engagement and while they work on it, among them a colleague who makes the log say
+  whatever they like. None got through. On a computer that opens the engagement for the
+  first time, so without that memory, 25 of the 48 attempts did.
+- **A check can be turned against you:** if an altered log took keys away, cutting out one
+  row would lock everybody out. So it stops new keys, not the ones already in the file.
+- **What if everybody forgets their password?** A recovery key, made and read back before
+  the first file is encrypted, kept outside the folder, if they like in two parts with
+  two people. Each hand-out with it is a prompt for somebody else.
+- **Limits I'd raise myself:** a computer that opens an engagement for the first time has
+  nothing to compare with and goes by the log, like SSH with a new server; the names and
+  the log stay readable; so does the copy on a computer while an engagement is open, which
+  is what disk encryption is for; whoever can write to the folder can delete a file, or put
+  an older one back, which is pointed out; the algorithms are standard ones, but how I put
+  them together has not been reviewed. A firm should use a server with a key-management
+  service.
+
+### 24. What I'd do next
 FastAPI + PostgreSQL backend with SSO, so that a server and not a shared file
 decides who gets which data; the key in a key-management service and
 the latest log signature kept outside the workspace; reminders by chat or
@@ -528,11 +577,13 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 923 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
+| How did you test it? | 1,083 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
 | What if someone clicks Save twice? | It is saved once. The page starts again at every click, so a second one used to save again, or change the next record of the list: 35 of 90 buttons. Each button now gets a new key once its work is done, so the late click finds nothing. The tests send it between the write and the note that it is done |
 | Can two people edit the same engagement? | Not at once: the first checks it out, others get a read-only copy; a save that would overwrite someone's work is refused and kept as a conflict copy |
 | Can everybody in the team see every client? | No. An engagement opens for its members only, in a role that can be lower than their own, up to a last day if one is set. Somebody else confirms each right every 90 days or takes it away, and an open window closes within half a minute |
-| Isn't the administrator a super user? | Not for client data. They manage accounts and members but have to be a member themself to work in an engagement. Without that they get a read-only copy for a few hours, with a reason, and somebody else checks each one |
+| Isn't the administrator a super user? | Not for client data. They manage accounts and members but have to be a member themself to work in an engagement. Without that they get a read-only copy for a few hours, with a reason, and somebody else checks each one. If the files are encrypted, that needs the recovery key as well, which two people can hold between them |
+| Why not BitLocker or SQLCipher? | BitLocker and FileVault protect a lost laptop: everybody the folder is shared with still sees plain files. SQLCipher encrypts a database with one key and leaves the real question open, who gets that key. In a team folder a file is only replaced as a whole, so I encrypt it as a whole and put the key in once per member |
+| Did you write your own cryptography? | No, the algorithms come from the `cryptography` library: X25519, Ed25519, HKDF, AES-256-GCM, scrypt. How they are put together is mine, and that is where mistakes happen. So I tried to break it. The holes were not in the encryption but around it: in the check of the member list, and in taking any file for a colleague's. I closed those, and I say that no specialist has reviewed it |
 | Isn't ML a black box for audit? | Each flag lists its top factors in plain words, features are ones an auditor already uses, the model is seeded and reproducible, and a human clears or escalates every flag |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |
 | Why tokenise as well as encrypt? | Daily work needs to match and group accounts, not read them. Tokens allow that; the encrypted number is opened only for a stated reason |

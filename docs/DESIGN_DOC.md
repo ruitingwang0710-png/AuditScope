@@ -606,7 +606,7 @@ Choices made without asking:
 | Reviewer of a prompt must not be its subject | separation of duties, as for the misstatement review |
 | DS-03 does not compare with colleagues by default | in the demo it flagged a heavy but normal exporter in his first week; too little own history is reported as not judged |
 | Example levels in a JSON file | levels and their basis are the team's call, following GB/T 43697-2024; the code only applies them |
-| No whole-file database encryption (SQLCipher) | a native dependency for a prototype; the sensitive columns and files are encrypted instead, and the limit is stated |
+| No whole-file database encryption (SQLCipher) | a native dependency for a prototype; the sensitive columns and files are encrypted instead, and the limit is stated. Since V5.8 the files in a team folder can be encrypted as a whole, without SQLCipher (5p) |
 
 ## 5g. Architecture (V4.6 - risk operations)
 
@@ -846,9 +846,70 @@ client (art. 2).
 
 Limits: this is a control of the program. Whoever has the folder can open the databases
 with other tools; client files and full account numbers are encrypted, balances and
-journals are not. Teams that must not see each other's engagements need separate folders,
-each with its own key. A right taken away in a team folder reaches a computer when it
+journals are not, unless the team folder is encrypted (V5.8, 5p). A right taken away in a team folder reaches a computer when it
 syncs. Versions before V5.7 do not ask; DS-05 reports what was done with them.
+
+## 5p. Architecture (V5.8 - encrypted engagement files)
+
+```
+UI          pages_sealing.py  own password at sign-in; page while waiting for a
+                              key; handing out and doubts (module 14, members);
+                              switching on, state, recovery key (module 14,
+                              workspace)
+            app.py            the open keys, in the memory of the session only;
+                              re-keys after sign-in, a reset, a removal
+Service     sealing.py        keys, envelopes, signatures, the file format, hand-outs,
+                              recovery key, what the signed log confirms, what this
+                              computer remembers
+            teamfolder.py     when a file goes to and from the folder; a "box"
+                              says how: Plain copies it, sealing.Box encrypts it
+            registry.py       user_keys, engagement_keys, recovery_keys; scrypt
+Engines     behaviour         DS-08 also for a hand-out with the recovery key
+```
+
+The question was not how to encrypt a file but who can open it. One key for the whole
+folder would have been simple, and everybody with the folder would have had it.
+
+| Choice | Reason |
+|---|---|
+| The whole file is encrypted by the program, not the database page by page (SQLCipher) | in a team folder a file is only ever replaced as a whole, so nothing is lost by it; no native dependency; the working copy stays an ordinary SQLite file for everything that reads it |
+| A new key with every save, wrapped for each member in force | taking an envelope away is worth nothing if the key stays the same: whoever has left may have kept it. The cost is one more wrap per member, a fraction of a millisecond |
+| Key pairs, not a password per engagement | nobody has to be told a password, a member can be added while away, and one password opens all engagements a person has |
+| The private key is locked with the person's own password (scrypt), and the password hash is no weaker | the folder holds both. PBKDF2 beside it would have been the easier way in, so the hash of such an account is scrypt, too |
+| A password somebody else set is good for one sign-in | the key would otherwise be open to the administrator who set it |
+| Administrators decide who is on the list, but a public key new to the file enters only by somebody who can open it | whoever controls the list would otherwise read everything by adding an account or resetting a password. The hand-out is signed, so a row written into the registry does nothing |
+| Whoever saves a file signs it, whoever hands out a key signs for it (Ed25519) | encryption says who can read a file, not who wrote it. Public keys are public: with them anybody who has the folder can make a file that opens for all members, and for themself, and would read whatever is saved over it next |
+| The signatures make a line, kept in the file for each person | somebody back from leave finds a file signed by a colleague they have never seen. The line leads there from the people they know |
+| Each computer remembers the file it saw last, outside the folder | everything in the folder can be replaced, the log included: everybody who works in the workspace has the key that signs it. What is on one's own computer nobody else can change. Only the first look has nothing but the log to go by (as SSH does with a new server) |
+| A signature that lets somebody in counts from the number of the file it was made for | whoever came in at number 5 and left at 8 cannot use it at 10 |
+| An older file opens with a notice, brings back its content but not its list, and is not renewed by the program | restoring an earlier version is an everyday thing in OneDrive and has to work. It would bring back everybody who was in it then, though. And encrypted anew without being asked it would be the latest one, and the notice gone before anybody had seen it |
+| A fingerprint to compare before the hand-out | the program cannot know whether the key on screen is the person's. Two people on the phone can |
+| Adding a member does not hand them the key, even if whoever adds them could | nobody has seen the fingerprint at that moment, and the password of that account may have been reset the day before |
+| Members and keys must match the signed log, by rows that are signed and intact | the hand-out is only as good as the list it goes by. A row without a good signature is no proof |
+| After a row that was altered or cut out, access given before it counts again once somebody else has kept it in a review. A person's key from before it is marked, a recovery key refused at the hand-out | the missing row may have been the end of any of them. Whether somebody belongs here a reviewer can say, so it comes up as due in the access review; whether a key is still theirs only the person can, by its fingerprint, and to refuse them all would mean a new password for everybody. Another recovery key is quickly made |
+| The first encryption of a file does not wait for that new recovery key | until then everybody with the folder can read the file, and an altered log must not keep it that way |
+| An altered log takes no key away: only whoever has no valid row of their own is left out of the next save. An engagement is not encrypted by itself while a member is in doubt | a check that locks people out would be a way to lock everybody out, with one row cut out. A person looks first; an administrator who has done so can go ahead |
+| Rows signed with a master key the workspace had before still count, if the first row of the present key follows on from them | a lost key file is replaced now and then. Shutting out every member of before would help nobody |
+| A recovery key, made before anything is encrypted, shown to have been kept, in two parts if they like | without one, two forgotten passwords are the end of an engagement. With one in one hand, that person can read everything. Of two parts each is random by itself |
+| A new recovery key is confirmed by a member of each engagement | an administrator could otherwise make one for themself and wait for the next save |
+| Emergency access needs the recovery key | the account alone must not open an encrypted file; asking for the parts brings a second person in |
+| Encryption starts for an engagement when all its members have a key | nobody is shut out on the day it is switched on. An administrator can go ahead for one engagement |
+| No way back to a readable file, and no save that no member can open | the first draft took an encrypted file that had been deleted or swapped while somebody worked on it for one that had never been encrypted, and wrote the work back readable. Now a readable file in its place is not even opened; the work stays on the computer, or goes beside it encrypted for the members it remembers |
+| Off until an administrator switches it on, and for team folders only | it asks something of everybody: a password of their own, an update, a recovery key to keep. On one computer the disk encryption does the same job |
+
+Limits: the registry is not encrypted (names, accounts, the log). The working copy is an
+ordinary database while the engagement is open. A member can keep what they have seen, and
+what a member signs is believed - also after they have left, by a computer that has not opened
+the engagement since. A computer that opens it for the first time goes by the log, which
+everybody who works in the workspace can sign: with `auditscope.key` a colleague who can
+program can make the list and the log agree on whatever they like, and then the fingerprints
+are all there is to compare. Rows cut off at the end of the log leave no gap in it (V4.5): a
+removed member could get back on the list that way, and into an engagement that is not
+encrypted yet; into an encrypted one only if a member hands them the key. Whoever can write to
+the folder can delete files or put back older ones; the first is plain to see, the second is
+pointed out. OneDrive keeps earlier, readable versions until somebody deletes them. The
+primitives are standard ones; their combination is this prototype's own and has not been
+reviewed.
 
 ## 6. V1 MVP implementation boundary
 

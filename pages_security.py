@@ -31,8 +31,10 @@ import streamlit as st
 import access
 import demo_security
 import pages_access
+import pages_sealing
 import protect
 import registry
+import sealing
 import security
 import security_cases as SC
 import workspace
@@ -296,7 +298,8 @@ def _overview(c, ctx: dict) -> None:
         "**本模块按数据生命周期设置的控制：**\n"
         "- **采集**：只接收审计所需资料；原始文件保存 SHA-256，并以 AES-256-GCM 加密存储。\n"
         "- **存储**：银行账号、证件号入库即令牌化（同一号码同一令牌，核对和复核记录照常），"
-        "完整号码加密保存在保管库；删除或改写的数据随即清零（secure_delete），迁移后整理数据库（VACUUM）。\n"
+        "完整号码加密保存在保管库；删除或改写的数据随即清零（secure_delete），迁移后整理数据库（VACUUM）。"
+        "团队文件夹中的项目文件可以整个加密，只有成员的钥匙能打开（在“14 系统管理”的“工作区”中开启）。\n"
         "- **使用**：项目只对成员开放，权限可以到期并定期复核；管理员临时进入为只读、限时，须写明理由。页面及"
         "底稿只显示后四位；查看完整号码须为本项目的复核人并写明理由，先记录后显示。\n"
         "- **导出**：明细数据导出时脱敏，并受单次行数上限控制；每次导出记录行数。\n"
@@ -308,7 +311,8 @@ def _overview(c, ctx: dict) -> None:
         "- **Store**: account and ID numbers become tokens on import (same number, same "
         "token, so matching and saved reviews keep working); the numbers are encrypted in a "
         "vault; overwritten data is zeroed (secure_delete) and the database VACUUMed after "
-        "migration.\n"
+        "migration. In a team folder whole engagement files can be encrypted so that only their "
+        "members' keys open them (switched on under 'Workspace' on '14 Administration').\n"
         "- **Use**: an engagement opens for its members only; access can have a last day and is "
         "reviewed periodically; an administrator's emergency access is read-only, short and "
         "needs a reason. Screens and working papers show the last four digits; a full number "
@@ -319,14 +323,28 @@ def _overview(c, ctx: dict) -> None:
         "whose rows are signed with the key and chained; DS-01 - DS-08 prompt unusual "
         "behaviour, handled as cases by someone else within a deadline and followed until "
         "the remediation is checked."))
-    st.caption(L("原型的保护措施：团队文件夹中密钥文件与数据库放在一起，除非每台电脑设置 AUDITSCOPE_MASTER_KEY；"
-                 "这能防止数据库文件单独外泄，不能防止能访问整个文件夹的人。项目权限也只在系统内生效："
-                 "需要彻底隔开的项目，请放在各自的团队文件夹（各有密钥）中。",
-                 "A prototype's protection: in a team folder the key file sits beside the "
-                 "databases unless AUDITSCOPE_MASTER_KEY is set on each computer; it guards a "
-                 "database file leaking on its own, not someone with the whole folder. Access to "
-                 "an engagement, too, is a control of the program: engagements that must be kept "
-                 "apart for good belong in team folders of their own, each with its own key."))
+    if ctx["team"] and sealing.is_on(reg):
+        st.caption(L("原型的保护措施：项目文件按成员加密，加密后，拿到团队文件夹的人打不开（各项目是否已加密，见“14 系统管理”的"
+                     "“工作区”）。没有加密的有：用户库（项目和人员名称、操作日志），以及项目打开期间留在本机的副本（请开启 "
+                     "FileVault 或 BitLocker）。成员看过的内容无法收回；能写入文件夹的人仍能删除文件或换回旧版本。",
+                     "A prototype's protection: the engagement files are encrypted for their "
+                     "members, and once they are, whoever gets hold of the team folder cannot "
+                     "open them ('Workspace' on '14 Administration' shows which ones are). Not "
+                     "encrypted are the registry (names of engagements and people, the access "
+                     "log) and the copy on this computer while an engagement is open (switch on "
+                     "FileVault or BitLocker). What a member has seen cannot be taken back, and "
+                     "whoever can write to the folder can still delete files or put old ones "
+                     "back."))
+    else:
+        st.caption(L("原型的保护措施：密钥文件与数据库放在一起，除非设置 AUDITSCOPE_MASTER_KEY；这能防止数据库文件单独外泄，"
+                     "不能防止能访问整个文件夹的人。项目权限也只在系统内生效：拿到文件夹的人用其他工具仍能打开项目文件。"
+                     "要防止这一点，请使用团队文件夹，并开启项目文件加密。",
+                     "A prototype's protection: the key file sits beside the databases unless "
+                     "AUDITSCOPE_MASTER_KEY is set; it guards a database file leaking on its "
+                     "own, not someone with the whole folder. Access to an engagement, too, is a "
+                     "control of the program: whoever has the folder can still open its file "
+                     "with another tool. To prevent that, use a team folder and switch on the "
+                     "encryption of the engagement files."))
 
 
 # ----------------------------------------------------------------- inventory
@@ -436,6 +454,7 @@ def _protection(c, ctx: dict) -> None:
     st.warning(L("请把密钥文件备份到数据库以外的安全位置：丢失后完整号码和原始文件无法恢复。",
                  "Back the key file up somewhere other than beside the databases: without it "
                  "the full numbers and original files cannot be recovered."))
+    pages_sealing.in_brief(ctx, ctx["eng_key"])
     st.subheader(L("本项目的保护状态", "This engagement"))
     plain = protect.plaintext_counts(c)
     n_vault = c.execute("SELECT COUNT(*) FROM vault").fetchone()[0]

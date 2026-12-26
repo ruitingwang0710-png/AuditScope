@@ -24,8 +24,8 @@ signed access log as well, and verify() replays the log against the table:
 access written straight into the database file has no signed row.
 
 This is a control of the program. Whoever has the workspace folder can open
-the files in it with other tools; people who must not see an engagement need
-a workspace of their own, with its own key. Times are UTC, as in the log.
+the files in it with other tools, unless the engagements of a team folder are
+encrypted for their members (V5.8, sealing.py). Times are UTC, as in the log.
 """
 from __future__ import annotations
 
@@ -97,6 +97,14 @@ def members(reg, eng_key: int) -> list[dict]:
         rows = _rows(c, "WHERE m.eng_key=? AND m.ended_at IS NULL", (eng_key,))
         used = _used(c)
     return [{**r, "used": used.get((eng_key, r["username"]))} for r in rows if r["valid"]]
+
+
+def entitled(reg, eng_key: int) -> list[str]:
+    """Whose key opens the engagement's encrypted file (V5.8). Emergency access is not among them:
+    it reads with the recovery key."""
+    with reg._con() as c:
+        rows = _rows(c, "WHERE m.eng_key=? AND m.ended_at IS NULL", (eng_key,))
+    return [r["username"] for r in rows if r["in_force"] and r["kind"] != "emergency"]
 
 
 def former(reg, eng_key: int) -> list[dict]:
@@ -264,22 +272,26 @@ def leave(reg, eng_key: int, by: str) -> None:
 
 
 # ----------------------------------------------------------------- periodic review
-def listing(reg, settings: dict, me: str | None = None) -> list[dict]:
+def listing(reg, settings: dict, me: str | None = None, log: dict | None = None) -> list[dict]:
     """
     Every access to an active engagement, for the review; with me, those this
     person may review. Emergency access is not in it: it ends within hours.
+    log: verify_log(), if it is at hand.
 
       state  due     nobody else has looked at it for access_review_days, or ever
-                     (carried over from before V5.7)
+                     (carried over from before V5.7), or since the log was altered
              ok      confirmed or given since then
              nobody  there is no other administrator or reviewer who could
-      hints  inactive   the account is deactivated
+      hints  altered    the log was altered since: the end of it may have been cut out
+             inactive   the account is deactivated
              unused     not opened for unused_access_days
              lower      the account's role is lower than the one given here
              expires    ends within 14 days
     """
     allowed = None if me is None else manages(reg, me)
+    bad, gap = doubtful(log or reg.verify_log())
     with reg._con() as c:
+        said = from_log(c, bad) if gap else {}
         names = dict(c.execute("SELECT eng_key, name FROM engagements WHERE status='Active'"))
         born = dict(c.execute("SELECT username, created_at FROM users"))
         made = dict(c.execute("SELECT eng_key, created_at FROM engagements"))
@@ -299,13 +311,14 @@ def listing(reg, settings: dict, me: str | None = None) -> list[dict]:
         # Carried over: the access is as old as the account and the engagement, not as V5.7.
         since = max(born.get(u) or "", made[k] or "") if r["kind"] == "carried" else r["granted_at"]
         looked = r["confirmed_at"] or (None if r["kind"] == "carried" else r["granted_at"])
+        altered = said.get((k, u), (None, 0))[1] < gap
         hints = [h for h, on in (
-            ("inactive", not r["active"]), ("unused", (last or since) < idle),
+            ("altered", altered), ("inactive", not r["active"]), ("unused", (last or since) < idle),
             ("lower", r["rights"] != r["role"]),
             ("expires", bool(r["until"]) and r["until"] < _in(days=14))) if on]
         out.append({**r, "engagement": names[k], "used": last, "looked": looked, "hints": hints,
                     "state": "nobody" if not (admins | deciders[k]) - {u} else
-                    "due" if looked is None or looked < old else "ok"})
+                    "due" if looked is None or looked < old or altered else "ok"})
     return out
 
 
@@ -333,7 +346,7 @@ def review(reg, eng_key: int, keep: list[str], drop: list[str], by: str) -> None
 # ----------------------------------------------------------------- the table against the log
 _GRANT = re.compile(r"(Preparer|Reviewer)(?: until (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d))?: ")
 _EVENTS = {"access carried over", "member added", "member changed", "member removed",
-           "emergency access", "emergency access ended"}
+           "emergency access", "emergency access ended", "access reviewed"}
 
 
 def granted(detail: str) -> tuple[str, str | None] | None:
@@ -342,20 +355,51 @@ def granted(detail: str) -> tuple[str, str | None] | None:
     return (m[1], m[2]) if m else None
 
 
-def verify(reg) -> list[dict]:
-    """Access in the table that the signed log does not know, or knows differently; and access the
-    log has given that is not in the table. Whether the log itself is intact: verify_log()."""
+def doubtful(log: dict) -> tuple[set[int], int]:
+    """Of what verify_log() has found: the numbers of the rows that prove nothing, and of the last
+    one that was altered or does not follow on from the one before (0: none). It, or some that are
+    gone, may have ended what was given earlier. Rows of a master key that the workspace had
+    before cannot be checked: they count if the first one of the present key follows on from
+    them."""
+    odd = {p["log_id"] for p in log["problems"]}
+    start = None if log["first"] in odd else log["first"]
+    late = {i for i in log["unchecked"] if start is None or i > start}
+    return late | {*log["altered"]}, max(odd | late, default=0)
+
+
+def from_log(c, without=()) -> dict[tuple[int, str], tuple[tuple | None, int]]:
+    """{(engagement, person): ((role, until), number of the row)}: who has access, as the signed
+    rows tell it, and when somebody last said so: gave it, changed it or kept it in a review.
+    without: the numbers of rows that do not count."""
     says: dict = {}
+    for i, event, key, who, detail in c.execute(
+            "SELECT log_id, event, eng_key, object, detail FROM access_log WHERE hash IS NOT NULL "
+            f"AND event IN ({', '.join('?' * len(_EVENTS))}) ORDER BY log_id", (*_EVENTS,)):
+        if i in without:
+            continue
+        if event in ("member removed", "emergency access ended"):
+            says.pop((key, who), None)
+        elif event == "access reviewed":
+            for u in (detail or "").partition(";")[0].removeprefix("kept ").split(", "):
+                if (key, u) in says:
+                    says[key, u] = says[key, u][0], i
+        else:
+            says[key, who] = granted(detail), i
+    return says
+
+
+def in_table(c) -> dict[tuple[int, str], tuple]:
+    return {(r["eng_key"], r["username"]): (r["role"], r["until"])
+            for r in _rows(c, "WHERE m.ended_at IS NULL")}
+
+
+def verify(reg, log: dict | None = None) -> list[dict]:
+    """Access in the table that the signed log does not know, or knows differently; and access the
+    log has given that is not in the table. Whether the log itself is intact: verify_log(), here as
+    log if it is at hand. A row in it that was altered or made up says nothing."""
+    log = log or reg.verify_log()
     with reg._con() as c:
-        for event, key, who, detail in c.execute(
-                "SELECT event, eng_key, object, detail FROM access_log WHERE hash IS NOT NULL AND "
-                f"event IN ({', '.join('?' * len(_EVENTS))}) ORDER BY log_id", (*_EVENTS,)):
-            if event in ("member removed", "emergency access ended"):
-                says.pop((key, who), None)
-            else:
-                says[(key, who)] = granted(detail)
-        has = {(r["eng_key"], r["username"]): (r["role"], r["until"])
-               for r in _rows(c, "WHERE m.ended_at IS NULL")}
+        says, has = {k: v[0] for k, v in from_log(c, {*log["altered"]}).items()}, in_table(c)
     return [{"eng_key": k, "username": u, "table": has.get((k, u)), "log": says.get((k, u))}
             for k, u in sorted({*says, *has}) if says.get((k, u)) != has.get((k, u))]
 
@@ -398,7 +442,9 @@ def visible(log: list[dict], username: str, role: str, keys) -> list[dict]:
 KINDS = {"creator": ("创建人", "Creator"), "member": ("成员", "Member"),
          "carried": ("升级前已有", "From before V5.7"),
          "emergency": ("临时进入", "Emergency access")}
-HINTS = {"inactive": ("账号已停用", "Account deactivated"),
+HINTS = {"altered": ("此后操作日志被改动过，须重新确认",
+                     "The access log was altered since: to be confirmed again"),
+         "inactive": ("账号已停用", "Account deactivated"),
          "unused": ("长期没有打开", "Not opened for long"),
          "lower": ("账号角色较低，按编制人", "Account role is lower: Preparer"),
          "expires": ("即将到期", "Ends soon")}

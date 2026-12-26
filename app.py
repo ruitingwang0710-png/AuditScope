@@ -38,8 +38,10 @@ import pages_p1
 import pages_bank
 import pages_einvoice
 import pipeline
+import pages_sealing
 import pages_security
 import protect
+import sealing
 import security
 from pages_cn import L, Once, choose, distinct, keep_choice, pick_record
 from engines import (compute_materiality, add_hashes, ASSERTIONS,
@@ -63,7 +65,7 @@ TPL = os.path.join(HERE, "data", "templates")
 
 st.set_page_config(page_title="AuditScope", page_icon=":material/fact_check:",
                    layout="wide")
-APP_VERSION = "5.7.0"
+APP_VERSION = "5.8.0"
 st.session_state["_run_at"] = time.monotonic()         # when this click came: pages_cn.Once
 
 # ============================================================ Language + display labels
@@ -101,6 +103,8 @@ ZH = {
     "Not accepted: UML exceeds TE - extend testing or propose an adjustment":
         "不能接受：错报上限超过 TE，应扩大测试范围或提出审计调整建议",
     "This computer": "本机", "OneDrive team folder": "OneDrive 团队文件夹",
+    "Key not handed out yet": "还没有拿到项目钥匙", "No database file": "没有数据库文件",
+    "File cannot be opened": "文件打不开",
 }
 BENCHMARK_ZH = {"PBT": "利润总额", "Revenue": "营业收入", "Assets": "资产总额",
                 "Equity": "净资产", "Expenses": "费用总额", "Other": "其他"}
@@ -173,9 +177,10 @@ def col_labels(columns, **cfg) -> dict:
 WS = workspace.load(HERE)
 protect.use_home(WS.home)                  # V4.5: this workspace's key
 pages_security.key_gate(WS, HERE)          # V5.6.3: no page without a key that can be read
-REG = Registry(WS.home, team=WS.team)
+REG = Registry(WS.home, team=WS.team, local=WS.cache)
 if not WS.team:
     REG.migrate_legacy(os.path.join(REG.home, "auditscope.db"))   # pre-V3.7 database
+KEYS = st.session_state.setdefault("_keys", {})    # V5.8: open for this session, pages_sealing.py
 
 AUTH_CSS = """
 <style>
@@ -383,8 +388,11 @@ def _workspace_picker(prefix: str) -> tuple[str, bool]:
 
 def _footer() -> None:
     st.markdown(f"<div class='as-foot'>AuditScope {APP_VERSION} · "
-                + L("密码以加盐 PBKDF2-SHA256 哈希存储 · 教学原型",
-                    "salted PBKDF2-SHA256 password hashes · educational prototype")
+                + (L("已开启项目文件加密 · 教学原型",
+                     "engagement file encryption on · educational prototype")
+                   if sealing.is_on(REG) else
+                   L("密码以加盐 PBKDF2-SHA256 哈希存储 · 教学原型",
+                     "salted PBKDF2-SHA256 password hashes · educational prototype"))
                 + "</div>", unsafe_allow_html=True)
 
 
@@ -451,10 +459,13 @@ if not st.session_state.get("user"):
         _heading("AuditScope", L("登录", "Sign in"),
                  L("欢迎回来。请使用你的 AuditScope 账户登录。",
                    "Welcome back. Sign in with your AuditScope account."))
-        if st.session_state.pop("_closed", False):
+        if _why := st.session_state.pop("_closed", None):
             st.warning(L("你的账户已停用，系统已让你退出。请联系管理员。",
                          "Your account was deactivated and you were signed out. Ask an "
-                         "administrator."))
+                         "administrator.") if _why == "account deactivated" else
+                       L("你的密码已被重置，系统已保存你的工作并让你退出。请用新密码登录。",
+                         "Your password was reset. Your work was saved and you were signed out: "
+                         "sign in with the new password."))
         with st.form("login", border=False):
             u = st.text_input(L("用户名", "Username"), placeholder=L("例如 r.wang", "e.g. r.wang"))
             pw = st.text_input(L("密码", "Password"), type="password",
@@ -463,6 +474,7 @@ if not st.session_state.get("user"):
         if go:
             user = REG.authenticate(u, pw)
             if user:
+                KEYS["mine"], KEYS["choose"] = sealing.sign_in(REG, user["username"], pw)
                 st.session_state["user"] = user
                 st.rerun()
             st.error(L("用户名或密码错误，或账户已停用。",
@@ -507,9 +519,37 @@ def con():
     return db.connect(DB_PATH)
 
 
+def _box(key: int, emergency: bool = False) -> sealing.Box:
+    """V5.8: how an engagement's file in the team folder is read and written: with the person's
+    own key, or in an emergency access with the recovery key."""
+    return sealing.Box(REG, key, KEYS.get("recovery", {}).get(key) if emergency
+                       else KEYS.get("mine"), USER["username"])
+
+
+def _renew(box: sealing.Box) -> None:
+    """V5.8: other people may open the engagement than its file is encrypted for. It gets a new
+    key: now, or if somebody else is working on it, with their next save. Whoever is not among
+    them any more leaves that to their check-in: it still has to save their last changes."""
+    shared = REG.engagement_path(box.eng_key)
+    try:
+        if WS.team and box.key and box.now().get(box.by) == box.key.public and box.due(shared):
+            teamfolder.reseal(WS.home, box.eng_key, shared, box.by, box)
+    except (ValueError, OSError):
+        pass                                     # not completely synced yet: the next time
+
+
+def _renew_mine() -> None:
+    """Right after sign-in, and when an account's key has ended: archived engagements too, as
+    nobody saves those any more."""
+    for k in MINE if WS.team else ():
+        _renew(_box(k))
+
+
 def _check_in(key: int, release: bool = True, quiet: bool = False) -> None:
     """Team folder: save a checked-out engagement back (and release it)."""
     path = teamfolder.cache_paths(WS.cache, key)[0]
+    if not teamfolder.has_work(WS.home, WS.cache, key, USER["username"]):
+        return                                   # not checked out here
     # Fetched before the work, see Once: a project checked in but missing in this set would be
     # checked out again at once, and nobody else could edit it.
     view, once = st.session_state.setdefault("team_view", set()), Once("team", time.monotonic())
@@ -527,14 +567,36 @@ def _check_in(key: int, release: bool = True, quiet: bool = False) -> None:
         agents.stop(path)
     try:
         r = teamfolder.save(WS.home, WS.cache, key, REG.engagement_path(key),
-                            USER["username"], release=release)
+                            USER["username"], release=release, box=_box(key))
+    except sealing.NoKey:
+        once.say("没有保存：你现在的钥匙打不开加密后的团队文件。你的更改仍在本机，项目仍由你签出："
+                 "请退出并重新登录，再保存。",
+                 "Not saved: your present key does not open the encrypted team file. Your changes "
+                 "are still on this computer and the engagement is still checked out to you: sign "
+                 "out, sign in again and save.", "error")
+        once.noted()
+        st.session_state["team_rerun"] = True
+        return
+    except sealing.Damaged as e:                 # V5.8: it is not what was saved last
+        once.say(f"没有保存：{e}。你的更改仍在本机，项目仍由你签出。",
+                 f"Not saved: {e.en}. Your changes are still on this computer and the engagement "
+                 f"is still checked out to you.", "error")
+        once.noted()
+        st.session_state["team_rerun"] = True
+        return
     except teamfolder.ConflictError as e:
+        shared = os.path.dirname(e.copy) == os.path.dirname(REG.engagement_path(key))
+        once.say("没有写入团队文件：项目已不由你签出，或者团队文件在你签出后被改动过。你的工作另存为"
+                 + (f"团队文件夹中的冲突副本“{os.path.basename(e.copy)}”。" if shared else
+                    f"本机的 {e.copy}，没有放进团队文件夹。"), str(e), "error")
+        once.noted()
+        st.session_state["team_rerun"] = True
+        return
+    except ValueError as e:
         once.say(str(e), str(e), "error")
         once.noted()
         st.session_state["team_rerun"] = True
         return
-    except ValueError:
-        return                                   # not checked out here
     if release:
         view.add(key)
     if quiet:
@@ -553,12 +615,13 @@ def _check_out(key: int, take_over: bool = False) -> None:
     st.session_state["team_rerun"] = True
 
 
-def _sign_out(closed: bool = False) -> None:
-    """closed: the account was deactivated meanwhile; the program signs the person out."""
+def _sign_out(closed: str = "") -> None:
+    """closed: why the program signs the person out."""
     if WS.team and st.session_state.get("_last_eng") is not None:
         _check_in(st.session_state["_last_eng"], quiet=True)
+    teamfolder.forget(WS.cache, ())              # V5.8: no readable copy is left behind
     if closed:
-        REG.log("system", "signed out", f"{USER['username']}: account deactivated")
+        REG.log("system", "signed out", f"{USER['username']}: {closed}")
     else:
         REG.log(USER["username"], "sign-out")
     lang = st.session_state.get("lang")
@@ -568,9 +631,20 @@ def _sign_out(closed: bool = False) -> None:
     st.session_state["_closed"] = closed
 
 
-if not _account:                               # before the page is drawn: it clears the fields
-    _sign_out(closed=True)
-    st.rerun()
+if not _account or sealing.is_void(REG, KEYS.get("mine")):     # V5.8: with it, their key is void
+    _sign_out("password reset" if _account else "account deactivated")
+    st.rerun()                                 # before the page is drawn: it clears the fields
+
+if KEYS.get("choose"):                         # V5.8: nothing opens before that
+    _auth_shell()
+    with st.container(key="auth_card"):
+        _auth_lang()
+        _heading(html.escape(ME), L("设置你自己的密码", "Set a password of your own"),
+                 L(*pages_sealing.WHY[KEYS["choose"]]))
+        pages_sealing.first_password(REG, USER["username"], KEYS)
+        st.button(L("退出", "Sign out"), on_click=_sign_out)
+    _footer()
+    st.stop()
 
 
 # ============================================================ Sidebar
@@ -595,6 +669,8 @@ ENGS = [e for e in REG.list_engagements() if e["eng_key"] in MINE]
 _names = distinct({e["eng_key"]: e["name"] for e in ENGS})
 ENG_KEY = pick_record(st.sidebar, L("审计项目", "Engagement"), _names, "eng_key") if ENGS else None
 EMERGENCY = ENG_KEY is not None and MINE[ENG_KEY]["kind"] == "emergency"
+for k in [k for k in KEYS.get("recovery", {}) if MINE.get(k, {}).get("kind") != "emergency"]:
+    del KEYS["recovery"][k]                    # V5.8: it was for that access only
 CAN_REVIEW = ENG_KEY is not None and can(MINE[ENG_KEY]["rights"], "review")
 if st.session_state.get("_mine") != set(MINE):
     if WS.team:                                # taken away while no window was open: hand it back
@@ -604,6 +680,7 @@ if st.session_state.get("_mine") != set(MINE):
                 _check_in(lk["eng_key"], quiet=True)
     teamfolder.forget(WS.cache, {k for k in MINE if WS.team or MINE[k]["kind"] == "emergency"})
     st.session_state["_mine"] = set(MINE)
+    _renew_mine()
 if st.session_state.get("_last_eng") != ENG_KEY:
     for k in ("rescope", "cn_bench", "cn_tb_file"):
         st.session_state.pop(k, None)          # results belong to one engagement
@@ -618,23 +695,36 @@ if st.session_state.get("_last_eng") != ENG_KEY:
         if prev not in MINE:
             pages_access.closed(REG, prev)
     st.session_state["_last_eng"] = ENG_KEY
-SHARED_DB = DB_PATH = TEAM = None
+SHARED_DB = DB_PATH = TEAM = SHUT = BOX = None
 if ENG_KEY is None:                            # only what belongs to the workspace: see PAGES
     pass
+elif not WS.team and os.path.exists(p := REG.engagement_path(ENG_KEY)) and sealing.read_header(p):
+    st.error(L("这个文件夹中的项目文件已加密，只能作为团队文件夹打开：请退出，在登录页的“更换工作区”中选择 OneDrive "
+               "团队文件夹（用 AUDITSCOPE_HOME 指定工作区时，同时设置 AUDITSCOPE_TEAM=1）。",
+               "The engagement files in this folder are encrypted, so it has to be opened as a "
+               "team folder: sign out and choose the OneDrive team folder under 'Change "
+               "workspace' (with AUDITSCOPE_HOME, set AUDITSCOPE_TEAM=1 as well)."))
+    st.stop()
 elif EMERGENCY and not WS.team:                # a copy, new at every click
     SHARED_DB = REG.engagement_path(ENG_KEY)
     TEAM = {"mode": "readonly", "lock": None, "resumed": False, "path": db.snapshot(
         SHARED_DB, teamfolder.cache_paths(WS.cache, ENG_KEY)[1])}
 elif WS.team:
-    SHARED_DB = REG.engagement_path(ENG_KEY)
-    if EMERGENCY or ENG_KEY in st.session_state.get("team_view", set()):
-        lk = teamfolder.read_lock(WS.home, ENG_KEY)
-        TEAM = {"mode": "readonly", "lock": lk, "resumed": False,
-                "path": teamfolder.snapshot(WS.cache, ENG_KEY, SHARED_DB)}
-    else:
-        TEAM = teamfolder.open_engagement(
-            WS.home, WS.cache, ENG_KEY, SHARED_DB, USER["username"], ME,
-            take_over=st.session_state.pop("take_over", False))
+    SHARED_DB, BOX = REG.engagement_path(ENG_KEY), _box(ENG_KEY, EMERGENCY)
+    try:
+        if EMERGENCY or ENG_KEY in st.session_state.get("team_view", set()):
+            lk = teamfolder.read_lock(WS.home, ENG_KEY)
+            TEAM = {"mode": "readonly", "lock": lk, "resumed": False,
+                    "path": teamfolder.snapshot(WS.cache, ENG_KEY, SHARED_DB, BOX)}
+        else:
+            TEAM = teamfolder.open_engagement(
+                WS.home, WS.cache, ENG_KEY, SHARED_DB, USER["username"], ME,
+                take_over=st.session_state.pop("take_over", False), box=BOX)
+        if TEAM["mode"] == "edit":             # nobody else writes the file meanwhile
+            _renew(BOX)
+    except (sealing.NoKey, sealing.Damaged) as _e:         # V5.8: only the workspace opens
+        SHUT = ENG_KEY, MINE[ENG_KEY], _e
+        ENG_KEY, EMERGENCY, CAN_REVIEW, SHARED_DB = None, False, False, None
 else:
     SHARED_DB = REG.engagement_path(ENG_KEY)
 READONLY = bool(TEAM and TEAM["mode"] == "readonly")
@@ -654,13 +744,19 @@ def audit(event: str, detail: str = "", **kw) -> None:
     REG.log(USER["username"], event, detail, eng_key=ENG_KEY, **kw)
 
 
+def go_to(pid: str) -> None:
+    """Button callback: switch the sidebar navigation to another module."""
+    choose("nav", pid)
+
+
 def base_ctx() -> dict:
     return {"con": con, "me": ME, "can_review": CAN_REVIEW, "can_admin": CAN_ADMIN,
             "reviewer": can(USER["role"], "review"),             # by the account, not here
             "go_to": go_to, "username": USER["username"], "role": USER["role"], "mine": MINE,
             "audit": audit, "reg": REG, "home": WS.home, "eng_key": ENG_KEY,
             "local_home": WS.cache if WS.team else WS.home,      # never synced
-            "db_path": DB_PATH, "readonly": READONLY}
+            "db_path": DB_PATH, "readonly": READONLY,
+            "team": WS.team, "keys": KEYS, "box": _box, "renew": _renew}
 
 
 @st.fragment(run_every="4s")
@@ -704,11 +800,23 @@ def _team_status() -> None:
     st.caption(f"☁️ {html.escape(WS.label)}")
 
 
+def _keep_up() -> None:
+    """V5.8, every half minute: see pages_access.status."""
+    if sealing.is_void(REG, KEYS.get("mine")):
+        st.rerun()
+    if BOX and TEAM["mode"] == "edit":
+        _renew(BOX)
+
+
+WAITS = pages_sealing.waiting(pages_sealing.state(base_ctx(), ENG_KEY)) \
+    if ENG_KEY is not None and not EMERGENCY else ""       # V5.8: for a key this person has
 with st.sidebar:
     if ENG_KEY is not None:
-        pages_access.status(REG, USER, MINE[ENG_KEY])
+        pages_access.status(REG, USER, MINE[ENG_KEY], WAITS, _keep_up)
+        pages_sealing.no_key_yet(base_ctx())
     if TEAM and not EMERGENCY:
         _team_status()
+    if WS.team:                                # also why an engagement that is shut was not saved
         Once("team").said()
 
 PAGE_NAMES = {   # id: (中文, English)
@@ -757,11 +865,6 @@ def _open_module() -> None:
         st.rerun()
 
 
-def go_to(pid: str) -> None:
-    """Button callback: switch the sidebar navigation to another module."""
-    choose("nav", pid)
-
-
 def _detail_export(c, eid: int) -> None:
     """V4.5: detail data, masked, at most the per-export row limit; each export logged."""
     st.subheader(L("明细数据导出（受控）", "Detail data export (controlled)"))
@@ -803,7 +906,15 @@ st.sidebar.caption(L("教学原型 · 模拟数据 · 不含客户保密信息�
                      "information or proprietary firm methodology"))
 
 pages_access.messages()
-if ENG_KEY is None:
+if BOX and SHARED_DB:
+    pages_sealing.older(BOX, SHARED_DB, REG.security_settings()["timezone"])
+if SHUT and isinstance(SHUT[2], sealing.NoKey):
+    pages_sealing.shut(base_ctx(), SHUT[0], _names[SHUT[0]], SHUT[1])
+elif SHUT:
+    st.error(L(f"“{_names[SHUT[0]]}”打不开：{SHUT[2]}。请稍后再试；仍打不开时，在 OneDrive 的版本历史中恢复上一个版本。",
+               f"{_names[SHUT[0]]} cannot be opened: {SHUT[2].en}. Try again later; if it stays "
+               f"so, restore the previous version from OneDrive's version history."))
+elif ENG_KEY is None:
     pages_access.nothing_open(base_ctx())
 elif EMERGENCY:
     st.info(L("👁 临时进入：这里显示项目的只读副本，所做的更改不会保存。打开的模块和导出都会记录，"
@@ -881,9 +992,16 @@ elif page == "0":
                       "enter the engagement, upload client files, or import the 华辰 demo "
                       "in one click under 'Files received'."))
         order = {"High": 0, "Medium": 1, "Low": 2}
+        if WAITS:
+            dash["open_items"].append({
+                "priority": "High", "area": "数据安全", "area_en": "Data security", "page": 14,
+                "item": f"{WAITS} 在等项目钥匙：请在“项目成员”中核对并发放",
+                "item_en": f"Waiting for the engagement's key: {WAITS}. Hand it out under "
+                           f"'Members'"})
         if can(USER["role"], "review"):                  # V4.5: data security
             c = con()
-            dash["open_items"] = dash["open_items"] + security.open_items(c, REG, me=USER["username"])
+            dash["open_items"] = dash["open_items"] + security.open_items(
+                c, REG, me=USER["username"])
             n_ai = CAN_REVIEW and agents.open_findings(c, intake.engagement_id(c))
             if n_ai:                                     # V5.0: agents' drafts
                 dash["open_items"].append({
@@ -1185,13 +1303,19 @@ elif page == "0":
         show_arch = st.checkbox(L("包括已归档的审计项目", "Include archived engagements"))
         engs = [e for e in REG.list_engagements(include_archived=show_arch)
                 if e["eng_key"] in MINE]
-        entries = []
+        entries, shut = [], {}
         for eng in engs:
             path = REG.engagement_path(eng["eng_key"])
             if eng["eng_key"] == ENG_KEY:
                 path = DB_PATH
             elif WS.team:                      # read local copies, never the team file
-                path = teamfolder.snapshot(WS.cache, eng["eng_key"], path)
+                try:
+                    path = teamfolder.snapshot(WS.cache, eng["eng_key"], path, _box(
+                        eng["eng_key"], MINE[eng["eng_key"]]["kind"] == "emergency"))
+                except (sealing.NoKey, sealing.Damaged) as e:
+                    path = ""
+                    shut[eng["eng_key"]] = "Key not handed out yet" if isinstance(
+                        e, sealing.NoKey) else "File cannot be opened"
             mtime = os.path.getmtime(path) if os.path.exists(path) else None
             entries.append((tuple(eng.items()), path, mtime))
         pf = pd.DataFrame(_portfolio(tuple(entries)))
@@ -1199,9 +1323,11 @@ elif page == "0":
                      f"The {len(pf)} engagement(s) you are a member of. Each keeps its own "
                      f"database; figures refresh when it changes."))
         if len(pf):
-            pf["progress"] = pf["progress"].fillna(0) * 100
+            pf["current_stage"] = [shut.get(k, s) for k, s in zip(pf["eng_key"],
+                                                                  pf["current_stage"])]
+            pf["progress"] = pf.get("progress", pd.Series(0, index=pf.index)).fillna(0) * 100
             if "last_activity" in pf:
-                pf["last_activity"] = pf["last_activity"].fillna("-")
+                pf["last_activity"] = pf["last_activity"].astype(object).fillna("-")
             pf["testing"] = pf.get("testing", pd.Series(0, index=pf.index)).fillna(0) * 100
             pf["stage"] = [f"{STATUS_ICON.get(s, '⚪')} {tr(cur)}" for s, cur in
                            zip(pf.get("stage_status", pd.Series(index=pf.index)),
@@ -2781,6 +2907,7 @@ elif page == "14":
                      "alerts to Under review. Reviewer: + clear / escalate alerts, "
                      "decide fuzzy matches, re-scope, edit assertion requirements. "
                      "Admin: + users and archiving."))
+        pages_sealing.my_password(base_ctx())
         if not CAN_ADMIN:
             st.info(L("用户管理需要管理员角色。", "User management needs the Admin role."))
         else:
@@ -2820,10 +2947,18 @@ elif page == "14":
                             REG.set_active(who, act == "Active", USER["username"])
                         if rpw:
                             REG.reset_password(who, rpw, USER["username"])
+                        if rpw or act == "Inactive":
+                            _renew_mine()        # the key they had opens the files no longer
                         once.done(f"已更新 {who}。", f"Updated {who}.")
                     except ValueError as e:
                         st.error(str(e))
             once.said()
+            if sealing.is_on(REG):
+                st.caption(L("项目文件已加密：重置密码会使对方原来的钥匙作废。对方登录并设置自己的密码后，由各项目的成员在"
+                             "“项目成员”中重新发放。",
+                             "The engagement files are encrypted: a reset makes the person's key "
+                             "void. Once they have signed in and set a password of their own, a "
+                             "member of each engagement hands its key out again under 'Members'."))
 
     with tab_ws:
         publish = Once("publish")
@@ -2840,6 +2975,7 @@ elif page == "14":
                          "in one step so OneDrive never syncs a half-written database. "
                          f"A check-out idle for {teamfolder.STALE_HOURS} hours can be "
                          f"taken over."))
+            pages_sealing.workspace_keys(base_ctx(), names)
             locks = [x for x in teamfolder.list_locks(WS.home) if x["eng_key"] in names]
             once = Once("release")
             st.subheader(L(f"已签出（{len(locks)}）", f"Checked out ({len(locks)})"))
@@ -2887,6 +3023,7 @@ elif page == "14":
                              "Conflict copies in the team folder - open and compare them, "
                              "then delete the one you do not need in OneDrive:  \n")
                            + "  \n".join(f"`{c}`" for c in conflicts))
+                pages_sealing.conflicts(base_ctx(), conflicts)
         else:
             st.caption(L("审计项目仅保存在本机。", "Engagements are stored only on this computer."))
             if WS.source == "env":

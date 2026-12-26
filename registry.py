@@ -4,7 +4,8 @@ registry.py - Users, roles and engagements (V3)
 A small registry database (auditscope_registry.db) that sits beside the
 engagement databases:
 
-  users        username, display name, role, salted PBKDF2-SHA256 password hash
+  users        username, display name, role, salted password hash (PBKDF2-SHA256, or
+               scrypt for an account with a key pair)
   engagements  one row per audit engagement -> its own SQLite file in
                engagements/, so every engagement's data is fully separate
   access_log   sign-ins, failed sign-ins and administrative changes; from V4.5
@@ -14,6 +15,8 @@ engagement databases:
                owner, deadline, outcome and remediation - security_cases.py)
   engagement_members  who may open which engagement, in which role and until
                when (V5.7 - access.py)
+  user_keys, engagement_keys, recovery_keys  the keys that open the encrypted
+               engagement files of a team folder (V5.8 - sealing.py)
 
 Roles (cumulative). They say what a person may do at most; in an engagement
 the lower of this role and the one given there counts:
@@ -39,7 +42,9 @@ import secrets
 import shutil
 import sqlite3
 import uuid
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
+
+from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 import db
 import protect
@@ -53,6 +58,7 @@ PERMISSIONS = {
     "Admin": {"prepare", "review", "admin"},
 }
 PBKDF2_ITERATIONS = 200_000
+SCRYPT = "17$8$1"        # V5.8: log2 n, r, p. About 0.3 s and 128 MB for each password tried
 MIN_PASSWORD_LENGTH = 8
 
 SCHEMA = """
@@ -75,6 +81,20 @@ CREATE TABLE IF NOT EXISTS security_reviews (
     flag_key TEXT PRIMARY KEY, subject TEXT, rule TEXT, status TEXT, rationale TEXT,
     reviewed_by TEXT, reviewed_at TEXT
 );
+CREATE TABLE IF NOT EXISTS user_keys (
+    key_id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, public TEXT, private TEXT,
+    salt TEXT, kdf TEXT, created_at TEXT, replaced_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS user_keys_in_use ON user_keys (username)
+    WHERE replaced_at IS NULL;
+CREATE TABLE IF NOT EXISTS engagement_keys (
+    eng_key INTEGER, file_id TEXT, username TEXT, public TEXT, envelope TEXT, link TEXT,
+    given_by TEXT, given_at TEXT, PRIMARY KEY (eng_key, file_id, username)
+);
+CREATE TABLE IF NOT EXISTS recovery_keys (
+    key_id INTEGER PRIMARY KEY AUTOINCREMENT, public TEXT, parts INTEGER, created_by TEXT,
+    created_at TEXT, replaced_by TEXT, replaced_at TEXT
+);
 """
 # V5.7. Not in SCHEMA: the table comes together with its first rows (_give_members), or the
 # engagements of an earlier version would be closed to everybody for a moment.
@@ -90,6 +110,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS engagement_members_in_force
 # V5.6.3: key_id, the fingerprint of the key that signed the row
 LOG_COLUMNS = [("eng_key", "INTEGER"), ("object", "TEXT"), ("rows", "INTEGER"),
                ("cap", "INTEGER"), ("prev_hash", "TEXT"), ("hash", "TEXT"), ("key_id", "TEXT")]
+USERNAME = re.compile(r"[a-z0-9._-]{3,32}")
 LOG_FIELDS = ["at", "username", "event", "detail", "eng_key", "object", "rows", "cap"]
 # V4.6: a review becomes a case (the snapshot of the prompt, owner, deadline, outcome, remediation)
 CASE_COLUMNS = [
@@ -99,6 +120,9 @@ CASE_COLUMNS = [
     ("action", "TEXT"), ("action_owner", "TEXT"), ("action_due", "TEXT"),
     ("action_note", "TEXT"), ("action_done_by", "TEXT"), ("action_done_at", "TEXT"),
     ("verified_by", "TEXT"), ("verified_at", "TEXT"), ("verify_note", "TEXT")]
+# V5.8: the salt of the password that the person chose themself. When somebody else sets another
+# one it is emptied, or by an older version left as it was: then it does not fit the salt.
+USER_COLUMNS = [("chosen", "TEXT")]
 SECURITY_DEFAULTS = {"export_cap": 10_000, "timezone": "Asia/Shanghai", "rule_params": {},
                      "case_sla_days": {"High": 1, "Medium": 3, "Low": 5},
                      "access_review_days": 90, "unused_access_days": 60}
@@ -107,7 +131,8 @@ SECURITY_DEFAULTS = {"export_cap": 10_000, "timezone": "Asia/Shanghai", "rule_pa
 def _missing(c) -> list[tuple[str, str, str]]:
     """(table, column, type) still to be added to a registry from an earlier version."""
     out = []
-    for table, cols in (("access_log", LOG_COLUMNS), ("security_reviews", CASE_COLUMNS)):
+    for table, cols in (("access_log", LOG_COLUMNS), ("security_reviews", CASE_COLUMNS),
+                        ("users", USER_COLUMNS)):
         have = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
         out += [(table, n, t) for n, t in cols if n not in have]
     return out
@@ -118,9 +143,22 @@ def _set_up(c) -> None:
     c.executescript(SCHEMA)
     for table, name, ctype in _missing(c):
         c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ctype}")
+        if (table, name) == ("users", "chosen"):
+            _who_chose(c)
     if _without_members(c):
-        c.execute("BEGIN IMMEDIATE")
+        if not c.in_transaction:
+            c.execute("BEGIN IMMEDIATE")
         _give_members(c)
+
+
+def _who_chose(c) -> None:
+    """Accounts from before V5.8: the log says who has set each password last."""
+    for u, salt in c.execute("SELECT username, salt FROM users").fetchall():
+        by = c.execute("SELECT username FROM access_log WHERE event='password reset' AND detail=? "
+                       "OR event='user created' AND substr(detail, 1, ?)=? ORDER BY log_id DESC "
+                       "LIMIT 1", (u, len(u) + 2, u + " (")).fetchone()
+        if by and by[0] == u:
+            c.execute("UPDATE users SET chosen=? WHERE username=?", (salt, u))
 
 
 def _has_members(c) -> bool:
@@ -169,11 +207,11 @@ def add_member(c, eng_key: int, username: str, role: str, by: str, *, kind: str 
               (eng_key, username, role, kind, reason, by, _utc_now(), until))
 
 
-def _chain_hash(prev: str, row: dict) -> str:
+def _chain_hash(prev: str, row: dict, key: bytes) -> str:
     """HMAC-SHA256 with a key derived from the master key: without it a row cannot be forged."""
     msg = "\x1f".join([prev or ""] + ["" if row.get(f) is None else str(row[f])
                                       for f in LOG_FIELDS])
-    return hmac.new(protect.log_key(), msg.encode("utf-8"), hashlib.sha256).hexdigest()
+    return hmac.new(key, msg.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def append_log(c, username: str | None, event: str, detail: str = "", *,
@@ -184,17 +222,44 @@ def append_log(c, username: str | None, event: str, detail: str = "", *,
                      "ORDER BY log_id DESC LIMIT 1").fetchone()
     row = {"at": _utc_now(), "username": username, "event": event, "detail": detail or "",
            "eng_key": eng_key, "object": obj, "rows": rows, "cap": cap}
-    h = _chain_hash(prev[0] if prev else "", row)
+    h = _chain_hash(prev[0] if prev else "", row, protect.log_key())
     c.execute("INSERT INTO access_log (at, username, event, detail, eng_key, object, rows, cap, "
               "prev_hash, hash, key_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
               (*[row[f] for f in LOG_FIELDS], prev[0] if prev else "", h,
                protect.keys().fingerprint))
 
 
+def stretched(password: str, salt: str, how: str) -> bytes:
+    """A key from a password, with scrypt: every guess takes time and memory. how: as SCRYPT."""
+    n, r, p = map(int, how.split("$"))
+    return Scrypt(salt=bytes.fromhex(salt), length=32, n=2 ** n, r=r, p=p).derive(
+        (password or "").encode("utf-8"))
+
+
+def hashed(password: str, how: str = "") -> tuple[str, str]:
+    """(hash, salt) to store. how: scrypt, for an account with a key pair of its own (V5.8): the
+    hash lies beside that key and must be no easier to try passwords on. Else PBKDF2, which the
+    versions before can check, too."""
+    salt = secrets.token_bytes(16).hex()
+    if how:
+        return f"scrypt${how}${stretched(password, salt, how).hex()}", salt
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt),
+                               PBKDF2_ITERATIONS).hex(), salt
+
+
 def _password_ok(password: str, stored: str, salt: str) -> bool:
+    if stored.startswith("scrypt$"):
+        how, _, want = stored.removeprefix("scrypt$").rpartition("$")
+        return hmac.compare_digest(want, stretched(password, salt, how).hex())
     return hmac.compare_digest(stored, hashlib.pbkdf2_hmac(
         "sha256", (password or "").encode("utf-8"), bytes.fromhex(salt),
         PBKDF2_ITERATIONS).hex())
+
+
+def store_password(c, username: str, made: tuple[str, str], own: bool) -> None:
+    """made: from hashed(). own: chosen by the person themself, so that nobody else knows it."""
+    c.execute("UPDATE users SET password_hash=?, salt=?, chosen=? WHERE username=?",
+              (*made, made[1] if own else None, username))
 
 
 def is_admin(home: str, username: str, password: str) -> bool:
@@ -217,9 +282,11 @@ def can(role: str | None, action: str) -> bool:
 
 # ----------------------------------------------------------------- registry
 class Registry:
-    def __init__(self, home: str | None = None, team: bool = False):
+    def __init__(self, home: str | None = None, team: bool = False, local: str | None = None):
+        """local: a folder on this computer that is not shared, for a team folder."""
         self.home = home or os.environ.get("AUDITSCOPE_HOME") or HERE
         self.team = team
+        self.local = local
         self.path = os.path.join(self.home, protect.REGISTRY)
         self.eng_dir = os.path.join(self.home, "engagements")
         os.makedirs(self.eng_dir, exist_ok=True)
@@ -234,7 +301,8 @@ class Registry:
             have = {r[0] for r in c.execute("SELECT name FROM sqlite_master "
                                             "WHERE type='table'")}
             return {"users", "engagements", "access_log", "security_reviews",
-                    "security_settings"} <= have and not _missing(c) and not _without_members(c)
+                    "security_settings", "user_keys", "engagement_keys", "recovery_keys"
+                    } <= have and not _missing(c) and not _without_members(c)
 
     @contextmanager
     def _con(self, write: bool = False):
@@ -308,7 +376,9 @@ class Registry:
             rows = c.execute(f"SELECT log_id, {', '.join(LOG_FIELDS)}, prev_hash, hash, key_id "
                              "FROM access_log ORDER BY log_id").fetchall()
         legacy, checked, unchecked, prev, problems = 0, 0, [], None, []
-        ours, misfits, old_fits = protect.keys().fingerprint, [], False
+        ours, misfits, old_fits, first = protect.keys().fingerprint, [], False, None
+        altered = []
+        key = protect.log_key()              # once: looking for its file took most of the time
         for r in rows:
             row = dict(zip(["log_id", *LOG_FIELDS, "prev_hash", "hash", "key_id"], r))
             if row["hash"] is None:
@@ -322,10 +392,11 @@ class Registry:
                                  "problem": "与上一条记录接不上（前面的记录被删除或改动）"})
             elif prev is None and row["prev_hash"] not in ("", None):
                 problems.append({"log_id": row["log_id"], "problem": "链的第一条记录之前有记录被删除"})
-            if not hmac.compare_digest(row["hash"], _chain_hash(row["prev_hash"], row)):
+            if not hmac.compare_digest(row["hash"], _chain_hash(row["prev_hash"], row, key)):
                 misfits.append(row)
-            elif not row["key_id"]:
-                old_fits = True
+            else:
+                first = row["log_id"] if first is None else first
+                old_fits = old_fits or not row["key_id"]
             prev = row["hash"]
             checked += 1
         for row in misfits:
@@ -333,10 +404,13 @@ class Registry:
             if foreign:
                 unchecked.append(row["log_id"])
             else:
+                altered.append(row["log_id"])
                 problems.append({"log_id": row["log_id"], "problem": "记录内容被改动" if row["key_id"]
                                  else "记录内容被改动，或由另一把密钥签名"})
         return {"rows": len(rows), "legacy": legacy, "checked": checked - len(unchecked),
                 "unchecked": unchecked, "ok": not problems and not unchecked, "head": prev,
+                "first": first,              # the first row signed with the present key
+                "altered": altered,          # without those that only do not follow on
                 "problems": sorted(problems, key=lambda p: p["log_id"])}
 
     # ------------------------------------------------------------- security settings
@@ -371,18 +445,13 @@ class Registry:
 
     # ------------------------------------------------------------- users
     @staticmethod
-    def _hash(password: str, salt: bytes) -> str:
-        return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt,
-                                   PBKDF2_ITERATIONS).hex()
-
-    @staticmethod
     def check_password(password: str) -> None:
         if len(password or "") < MIN_PASSWORD_LENGTH:
             raise ValueError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
 
     @classmethod
     def _check_new(cls, username: str, password: str, role: str) -> None:
-        if not re.fullmatch(r"[a-z0-9._-]{3,32}", username or ""):
+        if not USERNAME.fullmatch(username or ""):
             raise ValueError("Username: 3-32 characters, lowercase letters, digits, . _ -")
         cls.check_password(password)
         if role not in ROLES:
@@ -396,13 +465,12 @@ class Registry:
                     password: str, by: str | None = None) -> None:
         username = (username or "").strip().lower()
         self._check_new(username, password, role)
-        salt = secrets.token_bytes(16)
+        made = hashed(password)
         try:
             with self._con(write=True) as c:
-                c.execute("INSERT INTO users (username, display_name, role, "
-                          "password_hash, salt) VALUES (?,?,?,?,?)",
-                          (username, (display_name or username).strip(), role,
-                           self._hash(password, salt), salt.hex()))
+                c.execute("INSERT INTO users (username, display_name, role) VALUES (?,?,?)",
+                          (username, (display_name or username).strip(), role))
+                store_password(c, username, made, own=(by or username) == username)
         except sqlite3.IntegrityError:
             raise ValueError(f"User '{username}' already exists") from None
         self.log(by or username, "user created", f"{username} ({role})")
@@ -417,6 +485,17 @@ class Registry:
         if not ok:
             return None
         return {"username": row[0], "display_name": row[1], "role": row[2]}
+
+    def confirm(self, username: str, password: str, note: bool = True) -> bool:
+        """Is it still this person? Asked again before their password or the encryption changes.
+        A wrong answer counts like a failed sign-in: somebody may be trying at an open window."""
+        with self._con() as c:
+            row = c.execute("SELECT password_hash, salt FROM users WHERE username=? AND active=1",
+                            (username,)).fetchone()
+        ok = bool(row) and _password_ok(password, *row)
+        if not ok and note:
+            self.log(username, "failed sign-in", "while signed in")
+        return ok
 
     def user(self, username: str) -> dict | None:
         """The account as it is now, None if it is deactivated: whoever is signed in keeps no
@@ -452,12 +531,21 @@ class Registry:
         self.log(by, "user activated" if active else "user deactivated", username)
 
     def reset_password(self, username: str, password: str, by: str) -> None:
+        """V5.8: only the old password opens the person's private key, so that key is lost. At
+        the next sign-in they choose a password of their own and get a new key pair, which opens
+        an engagement once a member has handed out its key (sealing.py)."""
         self.check_password(password)
-        salt = secrets.token_bytes(16)
-        with self._con(write=True) as c:
-            c.execute("UPDATE users SET password_hash=?, salt=? WHERE username=?",
-                      (self._hash(password, salt), salt.hex(), username))
-        self.log(by, "password reset", username)
+        made = hashed(password)
+        with self.write() as c:
+            lost = c.execute("SELECT key_id FROM user_keys WHERE username=? AND replaced_at IS "
+                             "NULL", (username,)).fetchone()
+            if lost and by == username:
+                raise ValueError("请用“修改我的密码”修改自己的密码：在这里重置会使你的钥匙作废")
+            store_password(c, username, made, own=by == username)
+            if lost:
+                c.execute("UPDATE user_keys SET replaced_at=? WHERE key_id=?",
+                          (_utc_now(), lost[0]))
+            append_log(c, by, "password reset", username)
 
     # ------------------------------------------------------------- engagements
     def list_engagements(self, include_archived: bool = False) -> list[dict]:
@@ -468,6 +556,11 @@ class Registry:
             rows = c.execute(q + " ORDER BY eng_key").fetchall()
         return [dict(zip(["eng_key", "name", "db_file", "status", "created_by",
                           "created_at"], r)) for r in rows]
+
+    def seen_path(self, eng_key: int) -> str | None:
+        """V5.8: where this computer notes for whom the engagement's file was encrypted when it saw
+        it last (sealing.Box)."""
+        return self.local and os.path.join(self.local, f"eng_{int(eng_key):04d}.seen.json")
 
     def engagement_path(self, eng_key: int) -> str:
         with self._con() as c:
@@ -495,6 +588,9 @@ class Registry:
                 role = project_role(own[0])
                 add_member(c, key, by, role, by, kind="creator")
                 append_log(c, by, "member added", f"{role}: creator", eng_key=key, obj=by)
+        if self.local:                                  # V5.8: of another one with this number
+            with suppress(OSError):
+                os.remove(self.seen_path(key))
         path = os.path.join(self.home, rel)
         tmp = f"{path}.{uuid.uuid4().hex[:8]}.tmp"      # appears complete or not at all
         db.init_db(tmp)

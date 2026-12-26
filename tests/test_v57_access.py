@@ -287,6 +287,30 @@ def test_a_review(reg, clock):
     assert state() == {"rev": "ok", "prep": "ok"}
 
 
+def test_access_from_before_the_log_was_altered_is_due_again(reg):
+    """V5.8: the row that is missing may have been the end of it."""
+    access.add(reg, 1, "prep", "Preparer", "负责收入循环", "rev")
+    reg.log("rev", "export")
+    reg.log("rev", "view")
+    st_ = reg.security_settings()
+
+    def now():
+        return {x["username"]: (x["state"], x["hints"]) for x in access.listing(reg, st_, "boss")}
+    assert now() == {"rev": ("ok", []), "prep": ("ok", [])}
+    with sqlite3.connect(reg.path) as c:
+        c.execute("DELETE FROM access_log WHERE event='export'")
+    access.add(reg, 1, "other", "Preparer", "负责采购循环", "rev")
+    assert now() == {"rev": ("due", ["altered"]), "prep": ("due", ["altered"]), "other": ("ok", [])}
+    c = db.connect(reg.engagement_path(1))
+    assert "2 项项目权限待复核（1 个项目）" in [
+        x["item"] for x in security.open_items(c, reg, me="boss")]
+    c.close()
+    access.review(reg, 1, ["prep"], [], "rev")
+    access.review(reg, 1, ["rev"], [], "boss")
+    assert now() == {u: ("ok", []) for u in ("rev", "prep", "other")} and not access.verify(reg)
+    assert "此后操作日志被改动过" in access.HINTS["altered"][0]
+
+
 def test_nobody_else_can_review_it(tmp_path, monkeypatch):
     """One person with an administrator's account: said, but not asked for every time."""
     monkeypatch.setattr(registry, "PBKDF2_ITERATIONS", 1000)
@@ -340,6 +364,21 @@ def test_access_written_into_the_database(reg, change, who):
     c = db.connect(reg.engagement_path(1))
     assert "与操作日志不一致" in security.open_items(c, reg, me="boss")[0]["item"]
     c.close()
+
+
+def test_a_made_up_log_row_does_not_hide_it(reg):
+    """V5.8: with the member comes a row that looks like the others but has no good signature."""
+    with sqlite3.connect(reg.path) as c:
+        c.execute("INSERT INTO engagement_members (eng_key, username, role, kind, granted_by, "
+                  "granted_at) VALUES (1, 'other', 'Reviewer', 'member', 'rev', "
+                  "'2026-12-01 00:00:00')")
+        c.execute("INSERT INTO access_log (at, username, event, detail, eng_key, object, "
+                  "prev_hash, hash, key_id) SELECT at, username, 'member added', "
+                  "'Reviewer: 项目组成员', 1, 'other', hash, hash, key_id FROM access_log ORDER BY "
+                  "log_id DESC LIMIT 1")
+    odd, = access.verify(reg)
+    assert odd["username"] == "other" and odd["log"] is None and odd["table"]
+    assert len(reg.verify_log()["problems"]) == 1
 
 
 def test_work_by_somebody_who_is_no_member(reg, clock):

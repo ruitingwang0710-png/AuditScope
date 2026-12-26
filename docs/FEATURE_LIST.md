@@ -309,6 +309,19 @@ Agents over the results of modules 1-12, on a model that runs on this computer.
 | 6 | Members compared with the signed log; DS-05 for work by somebody who is no member | 0, 15 | done |
 | 7 | A missing key file is reported before the sign-in and not replaced unasked | - | done |
 
+### V5.8 - encrypted engagement files (done)
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | Team folder: each engagement's file opens with a key of its members only, whatever tool is used; a new key with every save | all | done |
+| 2 | A key pair for each account, locked with a password that only the person knows; changing one's own password | sign-in, 14 | done |
+| 3 | Whoever is removed, deactivated or past their last day cannot open the next save; the program makes it by itself | all | done |
+| 4 | Handing out the key to a new member or after a reset password, by somebody who can open the engagement, after comparing a fingerprint | 14 | done |
+| 5 | Recovery key in one or two parts, kept outside the folder; for emergency access and for the day when no member can open an engagement (DS-08); replacing it | 14, 15 | done |
+| 6 | Keys and members that have no valid signed row in the log are named; nothing is encrypted for them or handed to them. If the log was altered, earlier access is due for review and counts again once somebody else has kept it; earlier keys are marked | 14, 15 | done |
+| 7 | A readable copy of an encrypted conflict copy, for the members | 14 | done |
+| 8 | Each file is numbered and signed by the member who saved it, each hand-out by whoever made it. A computer remembers the file it saw last: one that no member has saved is not opened, nor a readable one in the place of an encrypted one; an older one opens with a notice and brings back its content, not its list | all | done |
+
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at
 acquisition and goodwill, dividends and investment income, opening retained

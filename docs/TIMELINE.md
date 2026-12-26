@@ -314,6 +314,49 @@ Deliverables:
       reviewer that rejected everything, and look-ups that missed the recorded
       misstatements
 
+### V5.8 - encrypted engagement files (done)
+- [x] V5.7 was a rule of the program: whoever had the team folder could still read balances and
+      journals with another tool. Now an administrator can switch encryption on. From then on
+      each engagement's file opens with a key of its members only. No new dependency
+- [x] A key pair for each account, locked with a password that only the person knows. One set by
+      an administrator is good for one sign-in, then the person chooses their own. Everybody can
+      change their password themself
+- [x] A new key with every save, for whoever is a member then. After a removal, a deactivation,
+      a reset password or the last day the file is encrypted anew by itself: within half a
+      minute if somebody is working on it, otherwise when a member next signs in or saves
+- [x] A new member gets the key from somebody who can open the engagement, after comparing a
+      fingerprint. An administrator decides who is on the list, but neither that nor resetting a
+      password opens an engagement
+- [x] A recovery key in one part or two, made and read back before anything is encrypted, kept
+      outside the folder. It is for emergency access and for the day when no member can open an
+      engagement; each hand-out with it is a prompt for somebody else (DS-08)
+- [x] Members and keys are compared with the signed log before anything is encrypted for them.
+      Of nine forgeries tried against that check, seven got through its first version: made-up
+      log rows counted as proof, and rows cut out of the log went unnoticed. Now eight are
+      refused or wait for a person; the ninth, a person's old key put back, is marked beside its
+      fingerprint, as only its owner can tell. Access from before the log was altered is due for
+      review again
+- [x] Then the file itself. Whoever had the folder could delete or swap an encrypted file while
+      somebody worked on it, and the work was written back readable; or make a file of their
+      own that opened for every member and for themself. Now whoever saves a file signs it,
+      whoever hands out a key signs for it, and each computer remembers the file it saw last,
+      outside the folder. 24 ways to get at later work were tried, each before somebody opens the
+      engagement and while they work on it: none gets through on a computer that has opened the
+      engagement before, 25 of the 48 attempts do on one that has not. An older file opens with
+      a notice, and brings back its content but not its list
+- [x] Found on the way: the comparison of members with the log in module 15 (V5.7) took made-up
+      rows for proof as well. Checking the log looked for the key file once per row; with 20,000
+      rows it now takes about a third of the time
+- [x] 160 new tests (1,083 in total). Members, administrators and people without a key opened
+      every module in both languages. Switching on, handing out, removing somebody, an emergency
+      access and a reset password were tried in a real browser
+- [ ] The registry (names, accounts, the log) is not encrypted, nor is the copy on a computer
+      while an engagement is open. A computer that opens an engagement for the first time has
+      nothing to compare it with and goes by the log, which everybody who works in the workspace
+      can sign. Whoever can write to the folder can delete files or put older ones back, and
+      rows cut off at the very end of the log leave no gap to notice. How the standard
+      algorithms are put together has not been reviewed
+
 ### V5.7 - who may open which engagement (done)
 - [x] Every account could open every engagement of its workspace. Now only its members can. The
       role of the account says what a person may do at most, the role in the engagement what

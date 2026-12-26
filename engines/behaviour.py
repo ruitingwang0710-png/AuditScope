@@ -8,14 +8,15 @@ Pure functions over a list of events. Each event is a dict:
     kind     login | login_failed | logout | view | export | reveal |
              role_change | deactivate | activate | archive | unarchive |
              emergency | own_access | admin | other (V5.7: an administrator's
-             temporary access, access given to oneself, managing members)
+             temporary access, access given to oneself, managing members) |
+             recovery (V5.8: an engagement's key handed out with the recovery key)
     target   the user or engagement the event is about (role changes,
              deactivation, archiving)
     role     the new role (role_change)
     engagement  the engagement the event happened in, if any
     member   could the person open that engagement then? None if not known
     until    when the access given runs out (emergency)
-    detail   the reason given (emergency, own_access)
+    detail   the reason given (emergency, own_access, recovery)
     rows     rows exported (export)
     cap      the per-export row limit in force (export), if any
     object   what was exported or revealed (a file name, a token)
@@ -37,9 +38,10 @@ prompt is about reviews it (security_cases.py).
   DS-06  a role raised (or changed by the person themself), followed soon by
          exports or reveals
   DS-07  many full-number reveals in a day
-  DS-08  each emergency access, High when something was exported, and each
-         access somebody gave themself (V5.7): not an anomaly but a control,
-         somebody else looks at it every time
+  DS-08  each emergency access, High when something was exported, each access
+         somebody gave themself (V5.7) and each use of the recovery key to hand
+         out an engagement's key (V5.8): not an anomaly but a control, somebody
+         else looks at it every time
 
 Thresholds are example parameters (DEFAULTS), not a standard.
 """
@@ -58,7 +60,8 @@ RULES = {
               "somebody who is no member, or in an archived engagement", "High"),
     "DS-06": ("权限提升后短时间内导出", "Export soon after a role was raised", "High"),
     "DS-07": ("频繁查看完整号码", "Frequent full-number reveals", "Medium"),
-    "DS-08": ("临时进入项目或给自己授权", "Emergency access or access given to oneself", "Medium"),
+    "DS-08": ("临时进入项目、给自己授权或使用恢复密钥", "Emergency access, access given to oneself or "
+              "use of the recovery key", "Medium"),
 }
 DEFAULTS = {
     "fail_count": 5, "fail_window_min": 15, "success_after_min": 30,
@@ -326,9 +329,15 @@ def ds08(events: list[dict], p: dict) -> list[dict]:
     out = []
     evs = sorted(events, key=lambda x: x["at"])
     for e in evs:
-        if e["kind"] not in ("emergency", "own_access"):
+        if e["kind"] not in ("emergency", "own_access", "recovery"):
             continue
         who, eng, why = e["user"], e.get("engagement"), e.get("detail") or ""
+        if e["kind"] == "recovery":
+            out.append(_flag("DS-08", who, e["at"], [e],
+                             f"{e['at']:%m-%d %H:%M} 用恢复密钥发放项目 {eng} 的钥匙，理由：{why}", "High",
+                             f"{e['at']:%m-%d %H:%M} handed out the key of engagement {eng} with "
+                             f"the recovery key. Reason: {why}"))
+            continue
         if e["kind"] == "own_access":
             out.append(_flag("DS-08", who, e["at"], [e],
                              f"{e['at']:%m-%d %H:%M} 给自己授予项目 {eng} 的权限，理由：{why}", "High",
@@ -402,10 +411,11 @@ def run(events: list[dict], params: dict | None = None,
     flags += ds07(evs, p)
     note("DS-07", bool(kinds["reveal"]), f"查看完整号码 {kinds['reveal']} 次" if kinds["reveal"]
          else "日志中没有查看完整号码的记录")
-    own = kinds["emergency"] + kinds["own_access"]
+    own = kinds["emergency"] + kinds["own_access"] + kinds["recovery"]
     flags += ds08(evs, p)
     note("DS-08", bool(own), f"临时进入项目 {kinds['emergency']} 次，给自己授权 {kinds['own_access']} 次"
-         if own else "日志中没有临时进入项目或给自己授权的记录")
+         f"，使用恢复密钥 {kinds['recovery']} 次" if own else
+         "日志中没有临时进入项目、给自己授权或使用恢复密钥的记录")
     flags.sort(key=lambda f: ({"High": 0, "Medium": 1, "Low": 2}[f["severity"]], f["at"]))
     return {"flags": flags, "coverage": cov, "events": len(evs),
             "period": (evs[0]["at"], evs[-1]["at"]) if evs else None}

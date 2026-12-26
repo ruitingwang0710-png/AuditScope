@@ -18,6 +18,10 @@ audit software handles working-paper files on a shared drive:
               file changed since check-out or the lock is no longer yours.
   check in    save, then release the lock.
 
+How the file gets from the team folder to this computer and back is the job of a "box": Plain
+copies it as it is, sealing.Box decrypts and encrypts it (V5.8). What lies on this computer is a
+database either way, and the cache folder is readable by its owner only.
+
 A lock idle for STALE_HOURS can be taken over; an administrator can release
 any lock. Locks travel through OneDrive like any file, so two people who
 check out within the same few seconds are caught at save time (hash check),
@@ -31,6 +35,7 @@ import os
 import platform
 import re
 import shutil
+import threading
 import time
 import uuid
 from contextlib import contextmanager, suppress
@@ -40,6 +45,7 @@ LOCK_DIR = "locks"
 STALE_HOURS = 12
 HEARTBEAT_MINUTES = 5
 TS = "%Y-%m-%d %H:%M:%S"
+_BUSY = threading.RLock()        # two windows of one person hold the same lock file
 
 
 class ConflictError(Exception):
@@ -80,7 +86,32 @@ def atomic_copy(src: str, dst: str) -> None:
             os.remove(tmp)
 
 
-def _write_json(path: str, data: dict) -> None:
+class Plain:
+    """The file as it is; sealing.Box has the same methods for encrypted ones."""
+
+    def check(self, shared_db: str) -> None:
+        """Raises if the file cannot be read here."""
+
+    def was_sealed(self) -> bool:
+        """Must there be a file, and an encrypted one? take() says what is wrong."""
+        return False
+
+    def take(self, shared_db: str, local: str) -> None:
+        atomic_copy(shared_db, local)
+
+    def put(self, local: str, shared_db: str, team: str | None = None) -> None:
+        """team: the engagement's own file, if this copy goes beside it."""
+        atomic_copy(local, shared_db)
+
+    def due(self, shared_db: str) -> bool:
+        """Is the file to be written anew though its content has not changed?"""
+        return False
+
+    def renew(self, shared_db: str) -> None:
+        """The same content, written anew."""
+
+
+def _write_json(path: str, data) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = f"{path}.{uuid.uuid4().hex[:8]}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -161,11 +192,28 @@ def is_mine(lock: dict | None, user: str, machine: str | None = None) -> bool:
 
 
 # ----------------------------------------------------------------- workflow
-def snapshot(cache: str, eng_key: int, shared_db: str) -> str:
-    """A local read-only copy of the team file, refreshed when it changed."""
+def _own_cache(cache: str) -> None:
+    """The copies in it are readable: for the owner of this account on the computer only."""
+    os.makedirs(cache, exist_ok=True)
+    with suppress(OSError):
+        os.chmod(cache, 0o700)
+
+
+def snapshot(cache: str, eng_key: int, shared_db: str, box=Plain()) -> str:
+    """A local read-only copy of the team file, refreshed when either of them changed."""
     _, snap = cache_paths(cache, eng_key)
-    if os.path.exists(shared_db) and file_hash(snap) != file_hash(shared_db):
-        atomic_copy(shared_db, snap)
+    box.check(shared_db)                    # also when the copy of somebody else is there
+    if os.path.exists(shared_db) or box.was_sealed():
+        _own_cache(cache)
+        now = [file_hash(shared_db), file_hash(snap)]
+        try:
+            with open(snap + ".json", encoding="utf-8") as f:
+                same = json.load(f) == now
+        except (FileNotFoundError, json.JSONDecodeError):
+            same = False
+        if not same:
+            box.take(shared_db, snap)
+            _write_json(snap + ".json", [now[0], file_hash(snap)])
     return snap
 
 
@@ -173,7 +221,7 @@ def forget(cache: str, keep) -> None:
     """Read-only copies of engagements this person cannot open (any more) go. A checked-out copy
     stays: it may hold work that is not saved yet, and it belongs to whoever holds the lock."""
     for name in os.listdir(cache) if os.path.isdir(cache) else []:
-        m = re.fullmatch(r"eng_(\d{4,})\.readonly\.db", name)
+        m = re.fullmatch(r"eng_(\d{4,})\.readonly\.db(\.json)?", name)
         if m and int(m[1]) not in keep:
             with suppress(OSError):                 # another window has it open (Windows)
                 os.remove(os.path.join(cache, name))
@@ -181,34 +229,54 @@ def forget(cache: str, keep) -> None:
 
 def open_engagement(home: str, cache: str, eng_key: int, shared_db: str, user: str,
                     display_name: str | None = None, machine: str | None = None,
-                    take_over: bool = False, now: datetime | None = None) -> dict:
+                    take_over: bool = False, now: datetime | None = None,
+                    box=Plain()) -> dict:
     """
     Check the engagement out to `user` unless someone else holds it (a stale
     lock can be taken over with take_over=True). Returns
     {"mode": "edit" | "readonly", "path": local database, "lock": lock,
      "resumed": True when continuing an earlier check-out on this machine}.
+    In the lock, base_hash is the team file and work_hash the copy worked on:
+    they differ when the team file is encrypted.
     """
     machine = machine or machine_name()
-    os.makedirs(cache, exist_ok=True)
+    _own_cache(cache)
     work, _ = cache_paths(cache, eng_key)
-    lock = read_lock(home, eng_key)
-    if lock and not is_mine(lock, user, machine):
-        if not (take_over and is_stale(lock, now)):
-            return {"mode": "readonly", "path": snapshot(cache, eng_key, shared_db),
-                    "lock": lock, "resumed": False}
-    if is_mine(lock, user, machine) and os.path.exists(work):
-        return {"mode": "edit", "path": work, "resumed": True,
-                "lock": heartbeat(home, eng_key, user, machine, now)}
-    t = _now(now).strftime(TS)
-    new = {"eng_key": int(eng_key), "user": user, "display_name": display_name or user,
-           "machine": machine, "checked_out_at": t, "seen_at": t, "saved_at": None,
-           "base_hash": file_hash(shared_db)}
-    if lock and not is_mine(lock, user, machine):
-        new["taken_over_from"] = f"{lock.get('display_name')} ({lock.get('machine')})"
-    _write_json(lock_path(home, eng_key), new)
-    if os.path.exists(shared_db):
-        atomic_copy(shared_db, work)
+    with _BUSY:
+        box.check(shared_db)                # before a lock is written
+        lock = read_lock(home, eng_key)
+        if lock and not is_mine(lock, user, machine):
+            if not (take_over and is_stale(lock, now)):
+                return {"mode": "readonly", "path": snapshot(cache, eng_key, shared_db, box),
+                        "lock": lock, "resumed": False}
+        if is_mine(lock, user, machine) and os.path.exists(work):
+            return {"mode": "edit", "path": work, "resumed": True,
+                    "lock": heartbeat(home, eng_key, user, machine, now)}
+        new = _new_lock(eng_key, shared_db, user, display_name, machine, now)
+        if lock and not is_mine(lock, user, machine):
+            new["taken_over_from"] = f"{lock.get('display_name')} ({lock.get('machine')})"
+        _write_json(lock_path(home, eng_key), new)
+        if os.path.exists(shared_db) or box.was_sealed():
+            try:
+                box.take(shared_db, work)
+            except Exception:               # nobody is kept waiting by a file that cannot be read
+                if lock:
+                    _write_json(lock_path(home, eng_key), lock)
+                else:
+                    os.remove(lock_path(home, eng_key))
+                raise
+            if (now_hash := file_hash(work)) != new["base_hash"]:
+                new["work_hash"] = now_hash
+                _write_json(lock_path(home, eng_key), new)
     return {"mode": "edit", "path": work, "lock": new, "resumed": False}
+
+
+def _new_lock(eng_key: int, shared_db: str, user: str, display_name: str | None,
+              machine: str, now: datetime | None) -> dict:
+    t = _now(now).strftime(TS)
+    return {"eng_key": int(eng_key), "user": user, "display_name": display_name or user,
+            "machine": machine, "checked_out_at": t, "seen_at": t, "saved_at": None,
+            "base_hash": file_hash(shared_db)}
 
 
 def heartbeat(home: str, eng_key: int, user: str, machine: str | None = None,
@@ -223,57 +291,112 @@ def heartbeat(home: str, eng_key: int, user: str, machine: str | None = None,
     return lock
 
 
+def _base(lock: dict) -> str | None:
+    """The copy worked on as it was when it was taken or saved last."""
+    return lock.get("work_hash") or lock.get("base_hash")
+
+
 def has_unsaved_changes(cache: str, eng_key: int, lock: dict | None) -> bool:
     work, _ = cache_paths(cache, eng_key)
-    return bool(lock) and os.path.exists(work) and file_hash(work) != lock.get("base_hash")
+    return bool(lock) and os.path.exists(work) and file_hash(work) != _base(lock)
 
 
-def _conflict_copy(shared_db: str, work: str, user: str, now: datetime | None) -> str:
+def has_work(home: str, cache: str, eng_key: int, user: str, machine: str | None = None) -> bool:
+    """Is there a working copy of this person's on this computer? Not when another account has the
+    engagement checked out here: then it is theirs."""
+    lock = read_lock(home, eng_key)
+    here = bool(lock) and lock.get("machine") == (machine or machine_name())
+    return os.path.exists(cache_paths(cache, eng_key)[0]) and not (here and lock["user"] != user)
+
+
+def _conflict_copy(shared_db: str, work: str, user: str, now: datetime | None, box) -> str:
+    """Beside the team file, readable for the same people; or on this computer, if their work
+    may not or cannot go there any more."""
     stem = os.path.splitext(os.path.basename(shared_db))[0]
     who = re.sub(r"[^A-Za-z0-9._-]", "", user) or "user"
     name = f"{stem} (conflict {who} {_now(now).strftime('%Y-%m-%d %H%M%S')}).db"
     dst = os.path.join(os.path.dirname(shared_db), name)
-    atomic_copy(work, dst)
+    try:
+        box.put(work, dst, team=shared_db)
+    except ValueError:                      # encrypted, and not for this person any more
+        dst = os.path.join(os.path.dirname(work), name)
+        atomic_copy(work, dst)
     return dst
+
+
+def _kept(copy: str, shared_db: str) -> str:
+    """Where to find it: beside the team file, or on this computer."""
+    here = os.path.dirname(copy) == os.path.dirname(shared_db)
+    return os.path.basename(copy) if here else f"{copy} on this computer"
 
 
 def save(home: str, cache: str, eng_key: int, shared_db: str, user: str,
          machine: str | None = None, release: bool = False,
-         now: datetime | None = None) -> dict:
+         now: datetime | None = None, box=Plain()) -> dict:
     """
     Write the checked-out copy back to the team folder (and, with release=True,
     check it in). Returns {"saved": bool, "released": bool, "lock": lock|None}.
     Raises ConflictError, after keeping your copy as a conflict file, if the
     lock is no longer yours or the team file changed since check-out.
     """
-    machine = machine or machine_name()
+    with _BUSY:
+        return _save(home, cache, eng_key, shared_db, user, machine or machine_name(), release,
+                     now, box)
+
+
+def _save(home, cache, eng_key, shared_db, user, machine, release, now, box) -> dict:
     work, _ = cache_paths(cache, eng_key)
     lock = read_lock(home, eng_key)
     if not os.path.exists(work):
         raise ValueError("This engagement is not checked out on this computer")
     if not is_mine(lock, user, machine):
-        copy = _conflict_copy(shared_db, work, user, now)
+        copy = _conflict_copy(shared_db, work, user, now, box)
         holder = (f"{lock.get('display_name')} on {lock.get('machine')}" if lock
                   else "nobody")
         raise ConflictError(f"The engagement is no longer checked out to you (now: "
-                            f"{holder}). Your copy was kept as "
-                            f"{os.path.basename(copy)}.", copy)
+                            f"{holder}). Your copy was kept as {_kept(copy, shared_db)}.", copy)
     if file_hash(shared_db) != lock.get("base_hash"):
-        copy = _conflict_copy(shared_db, work, user, now)
+        copy = _conflict_copy(shared_db, work, user, now, box)
         raise ConflictError("The team copy changed since you checked it out. Your copy "
-                            f"was kept as {os.path.basename(copy)}.", copy)
-    changed = file_hash(work) != lock.get("base_hash")
-    if changed:
-        atomic_copy(work, shared_db)
+                            f"was kept as {_kept(copy, shared_db)}.", copy)
+    work_hash = file_hash(work)
+    changed = work_hash != _base(lock)
+    if changed or box.due(shared_db):
+        box.put(work, shared_db)
     t = _now(now).strftime(TS)
     if release:
         os.remove(lock_path(home, eng_key))
         os.remove(work)
         return {"saved": changed, "released": True, "lock": None}
-    lock.update(base_hash=file_hash(shared_db), seen_at=t,
+    lock.update(base_hash=file_hash(shared_db), work_hash=work_hash, seen_at=t,
                 saved_at=t if changed else lock.get("saved_at"))
     _write_json(lock_path(home, eng_key), lock)
     return {"saved": changed, "released": False, "lock": lock}
+
+
+def reseal(home: str, eng_key: int, shared_db: str, user: str, box,
+           machine: str | None = None, now: datetime | None = None) -> bool:
+    """The team file written anew with the same content, for whoever may open it now (box.renew).
+    Not while somebody else has it checked out: their next save does it. False: not done."""
+    machine = machine or machine_name()
+    with _BUSY:
+        lock = read_lock(home, eng_key)
+        if lock and (not is_mine(lock, user, machine)
+                     or file_hash(shared_db) != lock.get("base_hash")):
+            return False                    # the second is a conflict, and save() says so
+        if not lock:
+            _write_json(lock_path(home, eng_key),
+                        _new_lock(eng_key, shared_db, user, None, machine, now))
+        try:
+            box.renew(shared_db)
+            if lock:
+                lock["work_hash"] = _base(lock)
+                lock["base_hash"] = file_hash(shared_db)
+                _write_json(lock_path(home, eng_key), lock)
+        finally:
+            if not lock:
+                os.remove(lock_path(home, eng_key))
+    return True
 
 
 def release(home: str, cache: str | None, eng_key: int, user: str,

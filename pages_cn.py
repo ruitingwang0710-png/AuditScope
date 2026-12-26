@@ -47,6 +47,7 @@ def _kept(name: str) -> dict:
 
 
 DOUBLE_CLICK = 0.7         # seconds between the work of a click and a second one that belongs to it
+SAID = 3                   # seconds for which what was said is said again if the page starts anew
 
 
 def choose(key: str, record) -> None:
@@ -119,8 +120,8 @@ class Once:
             now = st.session_state.get("_run_at", time.monotonic())
         self.since = now - at
         # Also for the run that a second click starts, or it would wipe the message out.
-        self.text, self.more = (text, more) if self.since < 3 and place == name else ([], None)
-        if more is not None and self.since >= 3:             # a full account number does not stay
+        self.text, self.more = (text, more) if self.since < SAID and place == name else ([], None)
+        if more is not None and self.since >= SAID:          # a full account number does not stay
             self.all[self.group] = self.n, at, [], None, place
 
     def __call__(self, pressed: bool) -> bool:

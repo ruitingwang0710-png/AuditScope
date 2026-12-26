@@ -14,6 +14,7 @@ env/
 # Environment & secrets
 .env
 *.key
+AuditScope-recovery-*.txt
 
 # Streamlit
 .streamlit/secrets.toml

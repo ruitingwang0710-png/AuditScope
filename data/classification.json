@@ -43,6 +43,7 @@
   "known_columns": {
     "source_blobs.content": {"type": "file", "check": "sealed"},
     "vault.ciphertext": {"type": "bank_account", "check": "sealed"},
-    "users.password_hash": {"type": "credential", "check": "hashed"}
+    "users.password_hash": {"type": "credential", "check": "hashed"},
+    "user_keys.private": {"type": "credential", "check": "locked"}
   }
 }

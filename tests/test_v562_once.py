@@ -105,10 +105,12 @@ def late(monkeypatch):
         return [b.at.title[0].value, *((w.label, b.shown[w.id]) for w in b._choices())]
 
     def go(b: Browser, sent) -> None:
-        drawn = looks(b)
+        drawn, said = looks(b), pages_cn.SAID
         monkeypatch.setattr(pages_cn, "DOUBLE_CLICK", 60)
+        monkeypatch.setattr(pages_cn, "SAID", 60)                  # on a busy computer, too
         b._look(b.at._run(sent))
         monkeypatch.setattr(pages_cn, "DOUBLE_CLICK", 0)
+        monkeypatch.setattr(pages_cn, "SAID", said)
         assert looks(b) == drawn
     return go
 
@@ -399,6 +401,7 @@ def test_a_click_right_after_the_page_was_drawn_again(home, monkeypatch):
     b = _open("7")
     field(b, "金额（正数表示增加该科目）").set_value(1000.0)
     monkeypatch.setattr(pages_cn, "DOUBLE_CLICK", 60)
+    monkeypatch.setattr(pages_cn, "SAID", 60)
     assert "已新增审计调整行" in press(b, "新增", near="摘要")
     assert "已新增审计调整行" in press(b, "新增", near="摘要")      # and it is still said
     assert count(home, "audit_adjustments") == 1

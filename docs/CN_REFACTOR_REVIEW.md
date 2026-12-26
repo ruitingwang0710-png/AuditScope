@@ -331,7 +331,7 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | 查看完整号码：复核人及管理员，须写明理由，先记录后解密 | `protect.reveal`、模块 15、模块 9 | `test_v45_security.py::test_reveal_needs_a_reason_and_is_recorded_first`、浏览器检查 |
 | 敏感数据清单：身份证号（校验位及出生日期）、银行卡（Luhn）、银行账号、手机号、邮箱、统一社会信用代码（校验位）、个人姓名（常见姓氏）；级别、依据、保护状态；个人信息保留须说明理由 | `engines/sensitive_scan.py`、`security.inventory`、`data/classification.json` | `test_v45_security.py::test_detectors`、`test_serial_numbers_are_not_taken_for_cards`、`test_the_demo_inventory` |
 | 操作日志签名链（HMAC），校验发现改动、删除及未签名插入；V4.5 之前的记录单独计数 | `registry.append_log`、`verify_log` | `test_v45_security.py::test_the_access_log_is_chained_and_edits_are_found`、`test_rows_from_before_v45_are_counted_not_failed` |
-| 行为规则 DS-01 – DS-07，说明各规则是否有数据可运行；提示由提示对象以外的人复核 | `engines/behaviour.py`、`registry.review_security_flag` | `test_v45_security.py::test_every_planted_case_is_found_and_nothing_else`、`test_a_prompt_is_reviewed_by_someone_else_with_a_reason` |
+| 行为规则 DS-01 – DS-07，说明各规则是否有数据可运行；提示由提示对象以外的人复核 | `engines/behaviour.py`、`security_cases.decide`（V4.6 起） | `test_v45_security.py::test_every_planted_case_is_found_and_nothing_else`、`test_v46_operations.py::test_separation_of_duties_and_states` |
 | 导入其他系统的日志（CSV / Excel，列及操作名称识别），即信息技术一般控制中的用户访问审查 | `security.file_events` | `test_v45_security.py::test_another_systems_log_with_english_names` |
 | 明细数据受控导出（脱敏、单次行数上限、记录行数）；其他导出记入日志 | `security.detail_frame`、模块 13 | `test_v45_security.py::test_detail_exports_are_masked_and_capped` |
 | 演示：模拟 60 天、8 个用户、2,639 条操作日志，埋设 9 个案例，结果恰为这 9 条 | `demo_security.py` | `test_v45_security.py` |
@@ -461,6 +461,26 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | 用过密钥的工作区找不到密钥文件时，登录前说明原因和处理办法，不再自动新建；管理员可以在同一页面新建 | `protect.lost_key`、`pages_security.key_gate` | `test_a_lost_key_is_not_replaced`、`test_the_page_says_so_before_the_sign_in`、`test_only_an_administrator_makes_a_new_one` |
 | 更正：同一秒内先打开页面、后停用账号，曾被 DS-05 当作停用后的操作 | `security.live_events` | `test_what_came_first_within_one_second` |
 | 更正：只读副本上的保存曾显示“已保存”，现在说明没有保存 | `pages_cn.Once.noted` | `test_an_emergency_access_reads_and_ends` |
+
+### 已完成（V5.8）：项目文件加密
+
+V5.7 的权限由程序检查，团队文件夹中的文件仍是普通数据库，拿到文件夹的人用其他工具就能读。V5.8 用程序对整个项目文件加密
+（不需要 SQLCipher，没有新增依赖），由管理员开启，只用于团队文件夹。登记库（项目名称、用户、操作日志）没有加密。
+
+| 功能 | 位置 | 测试（`test_v58_sealing.py`、`test_v58_sealing_pages.py`） |
+|---|---|---|
+| 项目文件整体加密（AES-256-GCM），每次保存换新钥匙；钥匙按成员逐份封装在文件中（X25519） | `sealing.seal`、`Box.put` | `test_the_file_is_no_database_any_more`、`test_every_save_has_a_new_key`、`test_a_changed_file_is_noticed`、`test_nobody_can_add_themself_or_swap_files` |
+| 文件编号并由保存人签名，发放钥匙也要签名（Ed25519）；每台电脑记得上次看到的文件，不是由其中的人或其依次签名发放过钥匙的人保存的，不打开 | `Box._ours`、`_known`、`_leads_to`、`_seen` | `test_a_file_that_no_member_has_saved`（规则及页面）、`test_a_hand_out_that_nobody_has_signed`、`test_nobody_can_sign_for_somebody_else`、`test_a_hand_out_counts_for_one_engagement_and_from_then_on`、`test_a_computer_that_was_away_follows_the_signatures`、`test_what_a_computer_remembers` |
+| 放回旧文件时提示，只带回内容，不带回当时的名单；不会自动变成最新版，接着保存时写入操作日志 | `Box.older`、`_lines`、`pages_sealing.older` | `test_a_former_member_puts_an_older_file_back`、`test_an_older_version_is_restored`、`test_an_older_file_in_its_place`、`test_a_recovery_key_that_was_replaced_stays_out` |
+| 每个账号一把钥匙，由只有本人知道的密码锁住；管理员设置的密码只能用来登录一次；可修改自己的密码 | `sealing.sign_in`、`choose_password`、`pages_sealing.first_password`、`my_password` | `test_a_key_pair_needs_a_password_of_ones_own`、`test_the_password_from_somebody_else_cannot_be_kept`、`test_my_own_password` |
+| 移除成员、停用账号、权限到期后自动换钥匙，对方打不开之后的文件；其最后的修改先保存 | `Box.due`、`Box.renew`、`teamfolder.reseal`、`app._renew` | `test_a_removed_member_cannot_open_the_next_save`、`test_whoever_works_on_it_locks_the_removed_member_out`、`test_the_work_of_a_removed_member_is_saved_for_the_others` |
+| 新成员、重置过密码的成员由能打开项目的成员核对指纹后发放钥匙；管理员改名单、重置密码都打不开项目 | `Box.give`、`pages_sealing.members_keys` | `test_who_may_hand_out`、`test_a_new_member_waits_for_the_key`、`test_resetting_a_password_does_not_give_the_data`、`test_a_reset_password_opens_nothing` |
+| 直接写进数据库的成员或钥匙会被指出，不加密、不发放，签名不对的日志记录不能作为依据 | `sealing.log_says`、`in_doubt`、`access.verify`、`pages_sealing.doubts` | `test_the_registry_alone_opens_nothing`、`test_a_member_from_nowhere_gets_no_key`、`test_a_made_up_log_row_does_not_hide_it`、`test_who_is_not_in_the_log_is_looked_at_first` |
+| 操作日志被改动或删除过的，之前的权限列为待复核，由其他人保留后才算数；之前的钥匙标出 ⚠️ 由人核对指纹，之前的恢复密钥须再更换一次 | `access.doubtful`、`listing`、`sealing.in_doubt`、`is_older` | `test_access_from_before_the_log_was_altered_is_due_again`、`test_the_review_clears_the_doubt`、`test_what_has_ended_does_not_come_back`、`test_a_key_that_ended_is_pointed_out`、`test_the_first_encryption_waits_after_the_log_was_altered`、`test_a_key_from_before_the_log_was_altered_is_marked`、`test_a_recovery_key_from_before_the_log_was_altered_is_not_confirmed` |
+| 恢复密钥：开启前生成，一份或两份，存好后才启用；用于临时进入和没有成员能打开时；每次用它发放钥匙由他人核对（DS-08）；更换后由各项目成员确认 | `sealing.new_recovery`、`read_recovery`、`replace_recovery`、`behaviour.ds08` | `test_a_recovery_key_in_two_parts`、`test_emergency_access_needs_the_recovery_key`、`test_the_last_resort`、`test_another_recovery_key`、`test_the_use_of_the_recovery_key_is_prompted` |
+| 开启后，一个项目的成员都有钥匙时自动加密，也可以不等；加密过的项目换成明文后不打开，也不会再以明文保存；不保存没有成员能打开的文件 | `sealing.seal_all`、`Box._first`、`was_sealed` | `test_an_engagement_waits_until_everybody_has_a_key`、`test_one_engagement_without_waiting`、`test_new_work_is_never_written_readable_again`、`test_a_readable_file_in_its_place_is_not_opened`、`test_no_save_that_no_member_could_open`、`test_nothing_is_saved_that_nobody_can_open` |
+| 开启前就登录的窗口、旧版本、损坏或没有同步完的文件：说明原因，不丢失修改，不覆盖 | `app.py`、`pages_sealing.shut`、`teamfolder.py` | `test_the_window_from_before`、`test_work_from_before_is_not_lost`、`test_an_older_version_can_do_no_harm`、`test_a_file_that_is_damaged` |
+| 签入后删除本机的工作副本，退出时删除只读副本；冲突副本同样加密，成员可解密后下载比较 | `teamfolder.forget`、`pages_sealing.conflicts` | `test_nothing_readable_stays_after_signing_out`、`test_a_conflict_copy_can_be_read_by_its_members` |
 
 ### 未完成
 

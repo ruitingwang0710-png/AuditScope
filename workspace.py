@@ -190,6 +190,9 @@ def publish(src_home: str, dst_home: str, by: str = "system") -> int:
                                 f"{len(rows)} engagement(s) to {describe(dst_home)}")
         c.close()
         os.replace(tmp, os.path.join(dst_home, REGISTRY_FILE))
+        # V5.8: what this computer has seen of an earlier workspace in a folder of that name
+        for note in glob.glob(os.path.join(glob.escape(Workspace(dst_home).cache), "*.seen.json")):
+            os.remove(note)
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
