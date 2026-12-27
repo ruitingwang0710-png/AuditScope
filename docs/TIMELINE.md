@@ -314,6 +314,27 @@ Deliverables:
       reviewer that rejected everything, and look-ups that missed the recorded
       misstatements
 
+### V5.9 - exports that can be traced (done)
+- [x] V5.7 and V5.8 decide who opens an engagement; what was exported from it could be passed on
+      and nothing told one file from another. Now every file with data leaves through one door,
+      `exports.hand_out`: purpose, number, marks, register, signed log row, and then the file
+- [x] Marks in the font colour of each cell, from a key of the export and the cell's text. No
+      value, text or order of rows is changed. Four or five cells are enough
+- [x] Without colours the rows are compared: keyed hashes of the pairs of texts that would hardly
+      meet by accident. A clue, no proof: the client has the same data
+- [x] The key for contents is in the engagement's own database, so the fingerprints tell nobody
+      but the members anything; a match in another engagement is said without its number
+- [x] Module 15, "Exports and tracing": a file, some lines or a number; reporting a leak (DS-09,
+      a case for somebody else); the register, compared with the signed log
+- [x] A first way of comparing rows passed its tests and was wrong: it took the group's other
+      company for the export, up to always. Found by measuring with harder data, replaced
+- [x] Found in the browser: "select all" and "copy" took any table past the form. Streamlit's
+      own setting against it is on, which needs 1.60 or later
+- [x] Module 13 makes the working paper when it is asked for, no longer at every click: 1.9 s
+      became 0.35 s
+- [x] 97 new tests (1,180 in total); one check at a time taken out of the code to see that the
+      tests notice; every form, a trace by file, by rows and by number and a leak in the browser
+
 ### V5.8 - encrypted engagement files (done)
 - [x] V5.7 was a rule of the program: whoever had the team folder could still read balances and
       journals with another tool. Now an administrator can switch encryption on. From then on
@@ -558,4 +579,3 @@ Deliverables:
 | M3 Evidence reuse (the soul) | End of Week 4 | Detect tested transactions across accounts + reuse advice |
 | M4 Analytics complete | End of Week 5 | Red-flag alerts + linked sampling |
 | M5 Portfolio-ready | End of Week 6 | Ready for GitHub / CV / interview |
-```

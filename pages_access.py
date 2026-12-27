@@ -20,6 +20,7 @@ import pandas as pd
 import streamlit as st
 
 import access
+import pages_exports
 import pages_sealing
 import registry
 import security_cases as SC
@@ -48,7 +49,8 @@ EVENTS = {   # as the signed log has it: how the Chinese pages show it
     "file key replaced": "更换项目文件的钥匙", "key given": "发放项目钥匙",
     "case opened": "建案", "case assigned": "指派案件", "case decided": "处理案件",
     "case action done": "整改完成", "case action rejected": "整改未通过", "case closed": "结案",
-    "case reopened": "重新打开案件"}
+    "case reopened": "重新打开案件", "file traced": "溯源文件",
+    "leak reported": "登记文件外流"}
 ENDED = {"changed": ("已修改", "Changed"), "expired": ("到期", "Expired"),
          "review": ("定期复核时移除", "Removed in a review"), "left": ("提前结束", "Ended early"),
          "became a member": ("已成为成员", "Became a member")}
@@ -393,11 +395,10 @@ def review_tab(ctx: dict) -> None:
         st.info(L("没有需要你复核的项目权限。", "There is no access for you to review."))
     else:
         _review(ctx, rows, tz)
-        data = access.report(rows, tz)
-        name = f"AuditScope_access_list_{SC.today(tz)}.xlsx"
-        st.download_button(L("导出权限清单（.xlsx）", "Export the list (.xlsx)"), data, file_name=name,
-                           on_click=ctx["audit"], args=("export", "项目权限清单"),
-                           kwargs={"obj": name, "rows": len(rows)})
+        pages_exports.export_box(
+            ctx, "access", L("权限清单（.xlsx）", "The list of access (.xlsx)"), "项目权限清单",
+            f"AuditScope_access_list_{SC.today(tz)}.xlsx",
+            lambda: (access.report(rows, tz), len(rows)), eng=None)
     if ctx["can_admin"]:
         _days(ctx, st_)
 

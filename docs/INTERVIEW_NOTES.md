@@ -33,6 +33,10 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
   AES-256-GCM key with every save, wrapped for each member's X25519 key, and signed
   (Ed25519) by whoever saves. Removed members cannot open later saves, administrators
   cannot let themselves in, and a recovery key in two parts covers forgotten passwords.
+- Made every export traceable: purpose and entry before the file, a keyed mark in the font
+  colour of each cell (no value changed), and keyed row fingerprints for copies without
+  colours. Four or five cells of a leaked workbook name its export, with the chance of a
+  wrong match below one in a million; a reported leak becomes a case for somebody else.
 - Added an explainable ML anomaly model (Isolation Forest) that ranks every
   transaction, states why each is unusual, and feeds the same review and
   target-sampling workflow as the rules - surfacing items no rule caught.
@@ -53,7 +57,7 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
 - Added data security controls across the data lifecycle: sensitive-data
   discovery and classification, tokenised account and ID numbers with an
   AES-256-GCM vault, reveal with a recorded reason, an HMAC-chained access
-  log, masked and capped exports, and 8 behaviour rules (e.g. night exports,
+  log, masked and capped exports, and 9 behaviour rules (e.g. night exports,
   unusual volume, exports just under the limit) with independent review.
 - Turned those alerts into a risk operation: cases with owner, deadline and
   verified remediation, false-alarm rates per rule, threshold back-testing that
@@ -64,7 +68,7 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
   evidence, a signed step log and human approval of each finding; it found 30 of 35
   planted mistakes (86%) on a simulated group never used for tuning.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 1,083 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 1,180 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -74,10 +78,10 @@ Shorter (2 lines) version:
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
   feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
-  Excel export and OneDrive team sharing (1,083 tests).
+  Excel export and OneDrive team sharing (1,180 tests).
 - Added data security controls: sensitive-data classification, tokenisation, engagement files
-  encrypted for their members only, periodic access review, a tamper-evident access log and
-  8 rules for risky user behaviour.
+  encrypted for their members only, periodic access review, exports that can be traced after
+  a leak, a tamper-evident access log and 9 rules for risky user behaviour.
 ```
 
 ---
@@ -109,9 +113,11 @@ Shorter (2 lines) version:
 > be encrypted for them, so not even the administrator who manages the list can read
 > it. Somebody else reviews each right.
 > Fourth, watch how it is used: the access log is signed and chained, so an edited
-> or deleted row is found, and eight rules look for patterns such as night
+> or deleted row is found, and nine rules look for patterns such as night
 > exports. A prompt is a question, not a conclusion, and the person it is about
-> cannot be the one who clears it.
+> cannot be the one who clears it. And for what leaves the system: every exported file
+> carries marks nobody sees, so a few cells of a leaked table still say which export
+> it was, when and what for.
 
 ---
 
@@ -559,7 +565,46 @@ the auditor rather than force individual items.
   them together has not been reviewed. A firm should use a server with a key-management
   service.
 
-### 24. What I'd do next
+### 24. Tracing what was exported (V5.9)
+- **The gap V5.7 and V5.8 left:** they decide who can open an engagement. An export is an
+  ordinary file. The log said "lead exported 5,000 rows", and if a table turned up in a
+  chat group nobody could say which export it was.
+- **Audit evidence must not change:** the usual tricks are a digit in the amounts,
+  invisible characters in names, another order of rows. Each makes the file worthless as
+  evidence or breaks matching. I use the last two bits of the font colour, three steps out
+  of 255, and change no value.
+- **A mark for each cell, not one pattern over the sheet:** what leaks is a part, sorted and
+  pasted somewhere else. Six bits from a key of that export and the cell's own text, so every
+  cell speaks for itself.
+- **How sure is sure:** a cell of another file fits by accident in 1 of 64 cases. The export
+  is named only if that many fits are less likely than one in a million, with the number of
+  exports counted in. That is four or five cells. The result points at a person, so it needs
+  a number and not a feeling.
+- **When the colours are gone:** values only, CSV, typed off a screen. Then I compare which
+  texts stand together in a row, as keyed hashes. From three rows on that names the export
+  in all cases if nothing was altered, in 70% if only some columns are left. It is a clue
+  only, because the client has the same rows, and the page says so.
+- **The mistake I would tell about:** my first way of comparing rows passed all its tests. Then
+  I tried the group's other company: same days, same clerks, same suppliers. In the larger
+  exports 30 of its rows were taken for the export every single time. The tests had only asked
+  easy questions. The new version counts only what would hardly meet by accident and names
+  none of those rows.
+- **Look for the side door:** the export form was finished, and in the browser I selected a
+  table and copied it: all of it was in the clipboard, with no purpose, no entry and no mark.
+  Now tables cannot be copied. That costs something, a single value cannot be copied either.
+- **A protection can open a hole somewhere else:** to compare contents I have to keep something
+  about them beside the registry, where people who are no members can read it. Plain hashes
+  would let them test guesses: is this company in that engagement? So the hashes have a key,
+  and it lies in the engagement's own database.
+- **The file is not the person:** the result names an export. It may have been forwarded by
+  somebody who had it for good reasons. So a leak is a case for somebody else (DS-09), not a
+  verdict, and a file for the client has no names in it.
+- **Limits I'd raise myself:** whoever sets the font colour removes the marks; PDF and pictures
+  are not read; everybody in the workspace has the key for the marks, so a colleague who can
+  program could forge one; I tested sorting, copying and saving with a library, not in Excel or
+  WPS. A company would add a DLP gateway that reads the level from the file's properties.
+
+### 25. What I'd do next
 FastAPI + PostgreSQL backend with SSO, so that a server and not a shared file
 decides who gets which data; the key in a key-management service and
 the latest log signature kept outside the workspace; reminders by chat or
@@ -577,13 +622,15 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 1,083 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
+| How did you test it? | 1,180 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
 | What if someone clicks Save twice? | It is saved once. The page starts again at every click, so a second one used to save again, or change the next record of the list: 35 of 90 buttons. Each button now gets a new key once its work is done, so the late click finds nothing. The tests send it between the write and the note that it is done |
 | Can two people edit the same engagement? | Not at once: the first checks it out, others get a read-only copy; a save that would overwrite someone's work is refused and kept as a conflict copy |
 | Can everybody in the team see every client? | No. An engagement opens for its members only, in a role that can be lower than their own, up to a last day if one is set. Somebody else confirms each right every 90 days or takes it away, and an open window closes within half a minute |
 | Isn't the administrator a super user? | Not for client data. They manage accounts and members but have to be a member themself to work in an engagement. Without that they get a read-only copy for a few hours, with a reason, and somebody else checks each one. If the files are encrypted, that needs the recovery key as well, which two people can hold between them |
 | Why not BitLocker or SQLCipher? | BitLocker and FileVault protect a lost laptop: everybody the folder is shared with still sees plain files. SQLCipher encrypts a database with one key and leaves the real question open, who gets that key. In a team folder a file is only replaced as a whole, so I encrypt it as a whole and put the key in once per member |
 | Did you write your own cryptography? | No, the algorithms come from the `cryptography` library: X25519, Ed25519, HKDF, AES-256-GCM, scrypt. How they are put together is mine, and that is where mistakes happen. So I tried to break it. The holes were not in the encryption but around it: in the check of the member list, and in taking any file for a colleague's. I closed those, and I say that no specialist has reviewed it |
+| How do you find out who leaked a file? | I find out which export it was: who made it, when, for what. Every cell of an exported workbook has a mark in its font colour; four or five are enough. Who passed it on is a question for a person, so it becomes a case that somebody other than the exporter deals with |
+| Can't I just remove the watermark? | Yes: set the font colour, or paste the values only. Then the rows are compared, which gives a clue but no proof. It is there for the ordinary case, a table forwarded without a thought, and people who know that files are marked think twice |
 | Isn't ML a black box for audit? | Each flag lists its top factors in plain words, features are ones an auditor already uses, the model is seeded and reproducible, and a human clears or escalates every flag |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |
 | Why tokenise as well as encrypt? | Daily work needs to match and group accounts, not read them. Tokens allow that; the encrypted number is opened only for a stated reason |

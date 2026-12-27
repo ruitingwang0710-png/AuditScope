@@ -482,6 +482,24 @@ V5.7 的权限由程序检查，团队文件夹中的文件仍是普通数据库
 | 开启前就登录的窗口、旧版本、损坏或没有同步完的文件：说明原因，不丢失修改，不覆盖 | `app.py`、`pages_sealing.shut`、`teamfolder.py` | `test_the_window_from_before`、`test_work_from_before_is_not_lost`、`test_an_older_version_can_do_no_harm`、`test_a_file_that_is_damaged` |
 | 签入后删除本机的工作副本，退出时删除只读副本；冲突副本同样加密，成员可解密后下载比较 | `teamfolder.forget`、`pages_sealing.conflicts` | `test_nothing_readable_stays_after_signing_out`、`test_a_conflict_copy_can_be_read_by_its_members` |
 
+### 已完成（V5.9）：导出水印与溯源
+
+V5.7、V5.8 管的是谁能打开项目；导出后的文件是普通文件，谁都能转发，日志中只有文件名和行数。V5.9 让每次导出都有登记、编号和
+看不见的标记，外流的文件可以查到是哪一次导出。没有新增依赖。
+
+| 功能 | 位置 | 测试（`test_v59_exports.py`、`test_v59_exports_pages.py`） |
+|---|---|---|
+| 含数据的文件只有一个出口：先问用途，登记并写入操作日志，然后才有文件；登记不成功就不给文件 | `exports.hand_out`、`pages_exports.export_box` | `test_every_file_with_data_goes_through_the_register`、`test_the_purpose_is_asked_for`、`test_what_cannot_be_recorded_is_not_handed_out`、`test_every_file_is_recorded_before_it_is_offered`、`test_one_click_makes_one_file` |
+| 页面上的表格不能下载、不能复制（可编辑的除外），堵住绕过登记的出口 | `.streamlit/config.toml` 的 `disableDataExport`（Streamlit 1.60 起） | `test_a_table_on_a_page_is_no_way_out`；浏览器中全选后复制，得不到内容（手工检查） |
+| 编号写在文件名、页脚和“导出信息”工作表；发给客户、监管或检查人员的文件不写姓名、用途和级别 | `exports._stamp` | `test_a_file_says_who_when_and_what_for`、`test_a_file_that_leaves_the_team_names_nobody`、`test_the_sheets_keep_their_layout` |
+| Excel 每一格的字体颜色带有标记，由编号和内容算出；数值、文字、行序不变；不超过 Excel 的字体数量上限 | `tracing.put_marks`、`mark` | `test_marks_change_nothing_but_a_shade`、`test_a_theme_colour_is_left_alone`、`test_a_workbook_never_gets_more_fonts_than_excel_opens`、`test_text_stays_text` |
+| 按标记溯源：删行、排序、复制到别的工作簿、重新保存后仍能查出；两次导出相同数据也能分清；碰巧吻合的可能性不超过百万分之一才下结论 | `exports._by_marks`、`tracing.by_chance` | `test_marks_name_the_export`、`test_two_exports_of_the_same_data_are_told_apart`、`test_a_file_put_together_from_two_exports`、`test_how_many_cells_are_enough`、`test_marks_of_another_workspace_do_not_fit` |
+| 没有标记时按内容比对，结果写明是线索；含有同样几行的导出全部列出，占比最大的排在前面 | `tracing.fingerprint`、`compare`、`holders`、`exports._by_rows` | `test_rows_without_marks_are_a_clue`、`test_random_parts_name_the_right_export_and_no_other`、`test_every_export_with_these_rows_is_listed`、`test_how_much_of_an_export_is_in_the_file`、`test_of_a_large_file_a_part_is_compared` |
+| 不冤枉人：集团内另一家公司、其他月份、从未导出的内容不会认成某次导出；客户提供的原件直接说明 | `tracing.compare`、`exports.trace` | `test_another_company_of_the_group_is_not_taken_for_the_export`、`test_what_was_never_exported_is_not_found`、`test_the_clients_own_file_is_not_taken_for_an_export`、`test_the_clients_original_is_said_to_be_one`、`test_a_number_is_only_a_number` |
+| 内容指纹的钥匙在项目自己的数据库中，不是成员的人不能比对，也不能拿来猜内容；不参与的项目只告知有吻合 | `protect.trace_key`、`pages_exports._mine` | `test_a_fingerprint_says_nothing_without_the_engagement`、`test_a_copy_without_a_key_keeps_no_fingerprint`、`test_a_reviewer_sees_their_own_engagements_only`、`test_an_older_engagement_gets_its_key_with_the_first_export` |
+| 登记文件外流后生成 DS-09 提示，由导出人以外的人作为案件处理 | `exports.report`、`behaviour.ds09` | `test_a_leak_is_a_prompt_for_somebody_else`、`test_reporting_is_no_work_in_the_engagement`、`test_a_leak_is_looked_into_by_somebody_else` |
+| 导出登记与已签名的操作日志逐条核对，被修改、删除或同步丢失的列出编号 | `exports.check`、`security.open_items` | `test_the_entry_and_the_signed_log_belong_together`、`test_an_edit_of_the_register_shows`、`test_an_altered_register_is_shown`、`test_a_damaged_or_missing_fingerprint_is_said` |
+
 ### 未完成
 
 | 内容 | 阶段 | 说明 |

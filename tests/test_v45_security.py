@@ -253,7 +253,8 @@ def test_every_planted_case_is_found_and_nothing_else(demo_run):
     assert info["skipped"] == 0 and len(ev) > 2000
     got = sorted((f["rule"], f["user"], f["severity"]) for f in res["flags"])
     assert got == sorted(DS.EXPECTED)
-    assert [x["rule"] for x in res["coverage"] if not x["ran"]] == ["DS-08"]   # V5.7: no such event
+    assert [x["rule"] for x in res["coverage"] if not x["ran"]] == [
+        "DS-08", "DS-09"]                                  # V5.7, V5.9: no such events
     msg = {(f["rule"], f["user"]): f["message"] for f in res["flags"]}
     assert "9,600、9,850、9,990、9,720" in msg[("DS-04", "zhaolei")]
     assert "密码可能被猜中" in msg[("DS-01", "chenjing")]

@@ -34,6 +34,7 @@ import intake
 import pages_access
 import pages_agents
 import pages_cn
+import pages_exports
 import pages_p1
 import pages_bank
 import pages_einvoice
@@ -65,7 +66,7 @@ TPL = os.path.join(HERE, "data", "templates")
 
 st.set_page_config(page_title="AuditScope", page_icon=":material/fact_check:",
                    layout="wide")
-APP_VERSION = "5.8.0"
+APP_VERSION = "5.9.0"
 st.session_state["_run_at"] = time.monotonic()         # when this click came: pages_cn.Once
 
 # ============================================================ Language + display labels
@@ -507,10 +508,6 @@ if not st.session_state.get("user"):
 # V5.7: the account as it is now, at every click: a right taken away is gone with the next one.
 _account = REG.user(st.session_state["user"]["username"])
 USER = _account or st.session_state["user"]
-# V4.6: every table has a built-in "Download as CSV" that would pass the row limit and the
-# access log; Streamlit has no setting for it, so it is hidden (exports go through module 13)
-st.html('<style>[data-testid="stElementToolbar"] button[aria-label="Download as CSV"]'
-        '{display:none}</style>')
 ME = USER["display_name"]
 CAN_ADMIN = can(USER["role"], "admin")
 
@@ -866,14 +863,14 @@ def _open_module() -> None:
 
 
 def _detail_export(c, eid: int) -> None:
-    """V4.5: detail data, masked, at most the per-export row limit; each export logged."""
+    """V4.5: detail data, masked, at most the per-export row limit."""
     st.subheader(L("明细数据导出（受控）", "Detail data export (controlled)"))
     cap = int(REG.security_settings()["export_cap"])
     st.caption(L(f"银行账号只显示后四位；单次最多 {cap:,} 行（管理员可在“15 数据安全”中调整），"
-                 "超过时请按公司或日期缩小范围；每次导出的行数记入操作日志。",
+                 "超过时请按公司或日期缩小范围。",
                  f"Account numbers show the last four digits; at most {cap:,} rows per export "
                  f"(an Admin can change it on '15 Data Security'), narrow by company or date "
-                 f"above that; each export's rows go to the access log."))
+                 f"above that."))
     ents = {e["entity_id"]: e["entity_name"] for e in intake.entities(c, eid)}
     f = st.columns([2, 2, 1.3, 1.3])
     ds = f[0].selectbox(L("数据", "Data"), list(security.DETAIL_SETS),
@@ -892,12 +889,13 @@ def _detail_export(c, eid: int) -> None:
         st.warning(L(f"共 {len(df):,} 行，超过单次导出上限 {cap:,} 行：请缩小范围。",
                      f"{len(df):,} rows, above the {cap:,}-row limit: narrow it down."))
         return
-    name = f"AuditScope_{ds}_{ent or 'all'}.xlsx"
-    st.download_button(L(f"导出 {len(df):,} 行（.xlsx）", f"Export {len(df):,} rows (.xlsx)"),
-                       security.detail_export(df, cap, L(*security.DETAIL_SETS[ds])),
-                       file_name=name, key="dx_go",
-                       on_click=audit, args=("export", L(*security.DETAIL_SETS[ds])),
-                       kwargs={"obj": name, "rows": len(df), "cap": cap})
+    what = security.DETAIL_SETS[ds]
+    pages_exports.export_box(
+        base_ctx(), "detail", L(f"{what[0]}，{len(df):,} 行（.xlsx）",
+                                f"{what[1]}, {len(df):,} rows (.xlsx)"),
+        what[0], f"AuditScope_{ds}_{ent or 'all'}.xlsx",
+        lambda: (security.detail_export(df, cap, L(*what)), len(df)),
+        cap=cap, about=(ds, ent, start, end))
 
 
 st.sidebar.divider()
@@ -2798,13 +2796,12 @@ elif page == "13":
     eng = db.read_table(c, "engagements")
     fname = (f"AuditScope_WP_{eng.iloc[0]['group_name'].replace(' ', '_')}_"
              f"FY{eng.iloc[0]['financial_year']}.xlsx")
-    wp = build_workpaper(c, eid, ME)
-    st.download_button(L("下载审计底稿（.xlsx）", "Download working paper (.xlsx)"),
-                       wp, file_name=fname, type="primary",
-                       mime="application/vnd.openxmlformats-officedocument."
-                            "spreadsheetml.sheet",
-                       on_click=lambda: audit("export", "审计底稿", obj=fname,
-                                              rows=security.workbook_rows(wp)))
+
+    def _paper() -> tuple[bytes, int]:
+        wp = build_workpaper(c, eid, ME)
+        return wp, security.workbook_rows(wp)
+    pages_exports.export_box(base_ctx(), "paper", L("审计底稿（.xlsx）", "Working paper (.xlsx)"),
+                             "审计底稿", fname, _paper)
     _detail_export(c, eid)
     c.close()
 

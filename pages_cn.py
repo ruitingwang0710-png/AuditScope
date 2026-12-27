@@ -162,6 +162,7 @@ class Once:
         for g, (n, at, text, more, place) in list(kept.items()):
             if g != "eng":
                 kept[g] = n, at, [], None, place
+        _kept("_files").clear()              # V5.9: exports made and files traced
 
 
 STATUS_ZH = {"Passed": "通过", "Failed": "未通过", "Warning": "警告",

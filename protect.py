@@ -10,11 +10,12 @@ Keys
   AUDITSCOPE_MASTER_KEY (base64) or else the file auditscope.key in the
   workspace folder, created on first use with owner-only permissions. Once
   the workspace has used a key, a missing file is not replaced by a new one
-  without being asked (V5.7): it may be on its way through OneDrive. Three
+  without being asked (V5.7): it may be on its way through OneDrive. Its
   keys are derived from it with HKDF-SHA256: one for tokens (HMAC-SHA256),
-  one for encryption (AES-256-GCM), one that chains the access log. The key
-  never goes into a database; its fingerprint does, so a database is never
-  mixed with tokens from another key.
+  one for encryption (AES-256-GCM), one that chains the access log, and two
+  that tell exported files apart (V5.9, exports.py). The key never goes into
+  a database; its fingerprint does, so a database is never mixed with tokens
+  from another key.
   Losing the key loses the full numbers and the original files: back it up.
   With another key in use an engagement still opens; what needs its own key is
   refused with a reason (check_key), and the pages say so at the top (V5.6.3).
@@ -102,6 +103,8 @@ class Keys:
         self.token_key = _derive(master, b"auditscope/token")
         self.aead = AESGCM(_derive(master, b"auditscope/encrypt"))
         self.log_key = _derive(master, b"auditscope/access-log")
+        self.mark_key = _derive(master, b"auditscope/export-mark")            # V5.9
+        self.trace_key = _derive(master, b"auditscope/export-content")
         self.fingerprint = hmac.new(self.token_key, b"fingerprint",
                                     hashlib.sha256).hexdigest()[:16]
 
@@ -258,6 +261,20 @@ def check_key(c, k: Keys | None = None, bind: bool = False) -> None:
             "请先放回原来的 auditscope.key 或 AUDITSCOPE_MASTER_KEY")
     if bind and not own:
         c.execute("INSERT INTO protect_meta (k, v) VALUES ('fingerprint', ?)", (k.fingerprint,))
+
+
+def trace_key(c, create: bool = False) -> bytes | None:
+    """V5.9: for the fingerprints of what is exported from this engagement. They lie in the
+    workspace folder, where a colleague who is no member could try out guesses about a client's
+    figures if this key did not lie in here. create: not in a read-only copy, or each copy would
+    have a key that nobody finds again. New engagements have one from the start."""
+    row = c.execute("SELECT v FROM protect_meta WHERE k='trace_key'").fetchone()
+    if not row and create:
+        c.execute("INSERT OR IGNORE INTO protect_meta (k, v) VALUES ('trace_key', ?)",
+                  (secrets.token_hex(32),))
+        c.commit()
+        return trace_key(c)
+    return bytes.fromhex(row[0]) if row else None
 
 
 def key_file_for(fingerprint: str, home: str | None = None) -> str | None:

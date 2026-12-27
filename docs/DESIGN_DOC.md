@@ -911,6 +911,67 @@ pointed out. OneDrive keeps earlier, readable versions until somebody deletes th
 primitives are standard ones; their combination is this prototype's own and has not been
 reviewed.
 
+## 5q. Architecture (V5.9 - exports that can be traced)
+
+```
+UI          pages_exports.py  the form in front of every export; module 15, exports and
+                              tracing: a found file, reporting a leak, the register
+            app.py, pages_p1.py, pages_security.py, pages_access.py, pages_sealing.py
+                              say what is exported and how it is made, nothing more
+Service     exports.py        hand_out: number, marks, entry, signed log row, then the
+                              file; trace: a file against all exports; report; check
+            protect.py        the key for marks, from the master key; the key for
+                              contents, in each engagement's own database
+            registry.py       the table exports
+Engines     tracing.py        one form for a cell's text; marks; fingerprints of rows;
+                              how likely it is that so much fits by accident
+            behaviour.py      DS-09
+```
+
+The question was what can still be known about a file that has left the program. The
+person who passes it on decides what is left of it, so there are four answers, from the
+strongest to the weakest, and each says what it is worth: the same file, marks, the same
+rows, a number that is written in it.
+
+| Choice | Reason |
+|---|---|
+| The mark is in the font colour, never in a value, a text or the order of rows | an export is audit evidence. Amounts changed in the last digit, invisible characters in a name or rows in another order would carry a mark just as well and make it worthless |
+| Each cell has its own mark, from its own text | the usual case is not the file but a part of it: some sheets, rows sorted by amount, a block pasted into another workbook. A pattern over the whole sheet is lost with the first sort |
+| A key of its own for every export, derived from the workspace's key and the number | whoever has two exports can see that the colours differ, but can neither tell whose they are nor make those of a third |
+| Named only if such a fit is less likely than one in a million, the number of exports counted in | the result is held against somebody. With 500 exports in the register the fifth cell is needed, with four the fourth |
+| The entry before the file | a file with a number that nobody can look up would be worse than none |
+| Numbers are random | two computers may both export while OneDrive has not synced; the next number would be given twice |
+| A digest of the entry in the signed log row | the register is a table that whoever has the file can edit; the log's signatures cover it, too |
+| The key for contents lies in the engagement's own database | since V5.8 nobody but the members can read an engagement. Plain hashes of its rows beside the registry would undo that: anybody could try out whether a company or an amount is in it |
+| Two texts of a row are compared, not whole rows | columns are deleted, names cut, amounts rounded. What is left of the row still fits |
+| Only pairs that would hardly meet by accident are kept and counted | in a large export every clerk stands beside every account on every day. A row of the group's other company is made of the same texts |
+| All exports that hold the rows are listed, the ones that hold them for the most part first | the rows cannot tell a month's export from the year's. Leaving out the one with the weaker evidence hid the true source |
+| By rows it is a clue, and the page says so | the client has the same data. A file just as the client gave it is known by its hash and never listed |
+| A file for the client names nobody | the recipient has no need to know who in the team made it, and the firm can look it up by the number |
+| Tables on the pages can be neither downloaded nor copied | "select all" and "copy" took the whole table past the form: no purpose, no entry, no marks, no limit of rows. Streamlit has had a setting for it since 1.60 (`client.disableDataExport`); before, only its download button was hidden with a style. Copying a single value goes, too: the price of it |
+| DS-09 is for the person who exported it, and somebody else deals with it | as with the other prompts. It is a reason to ask, not a finding: the file may have gone through other hands |
+
+How the rows are compared. `fingerprint` keeps for every export how often each text occurs, as
+a power of two, and which pairs of texts stand in one row, if two texts as frequent as these
+would by accident meet in at most 1/4 of a row (x rows with the one, y with the other, n rows:
+x · y / n). `compare` asks of each row of the file: do at least half of its pairs stand in the
+export, also of those with its date, and three quarters of the rare ones? How likely that is by
+accident follows from the rarest pair with a date or an amount. `holders` names an export if at
+least 30% of the rows that can be told are in it and all of that has at most a 2% chance.
+
+What measuring changed. The first version kept some hashes of each row and passed every test:
+parts of the exports were found, other months were not. Then I tried the other company of the
+group: the same days, clerks, accounts and suppliers. In the larger ledgers 30 rows of it were
+taken for the export's every time. The tests had not asked that question. The version above
+names no such row, in ledgers of 60 to 100,000 rows, and says "not found" more often for a
+single row instead.
+
+Limits: marks go with the colours (values only, .xls, a colour set by hand); PDF, Word and
+pictures are not read; amounts in 10,000 yuan cannot be told by the rows in an export of
+100,000 rows for a year; a table that can be edited can still be copied; everybody in the
+workspace has the key for the marks, so they are no signature of a person; not tried in Excel
+or WPS after editing there.
+
 ## 6. V1 MVP implementation boundary
 
 **In:** Modules 1-7 + Module 9 lite dashboard; exact-match hash; SQLite

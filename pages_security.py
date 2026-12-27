@@ -1,7 +1,7 @@
 """
 pages_security.py - Module 15 数据安全 Data Security (V4.5)
 ===========================================================
-Six tabs for reviewers and administrators (by their account; without an open
+Seven tabs for reviewers and administrators (by their account; without an open
 engagement only what belongs to the workspace):
 
   概览        what is protected, the key, the log chain, prompts open
@@ -10,8 +10,10 @@ engagement only what belongs to the workspace):
   加密与密钥    the key, unprotected values, revealing a full number
   权限复核      who may open which engagement, looked at again (V5.7,
               pages_access.py)
+  导出与溯源    the register of exports, and which one a found file comes from
+              (V5.9, pages_exports.py)
   操作日志      the access log, its chain check, export
-  行为风险提示   DS-01..DS-08 on this workspace's log, the demo log or another
+  行为风险提示   DS-01..DS-09 on this workspace's log, the demo log or another
               system's log file. From V4.6 run as an operation: cases with
               owner, deadline, outcome and remediation; how each rule does;
               trying parameters before saving them; user-days a model finds;
@@ -31,6 +33,7 @@ import streamlit as st
 import access
 import demo_security
 import pages_access
+import pages_exports
 import pages_sealing
 import protect
 import registry
@@ -248,6 +251,7 @@ def page_security(ctx: dict) -> None:
              (L("敏感数据清单", "Sensitive data"), c and (lambda: _inventory(c, ctx))),
              (L("加密与密钥", "Encryption & key"), c and (lambda: _protection(c, ctx))),
              (L("权限复核", "Access review"), lambda: pages_access.review_tab(ctx)),
+             (L("导出与溯源", "Exports & tracing"), lambda: pages_exports.trace_tab(ctx)),
              (L("操作日志", "Access log"), lambda: _access_log(ctx)),
              (L("行为风险提示", "Behaviour prompts"), lambda: _behaviour(ctx))]
     parts = [p for p in parts if p[1]]
@@ -302,9 +306,10 @@ def _overview(c, ctx: dict) -> None:
         "团队文件夹中的项目文件可以整个加密，只有成员的钥匙能打开（在“14 系统管理”的“工作区”中开启）。\n"
         "- **使用**：项目只对成员开放，权限可以到期并定期复核；管理员临时进入为只读、限时，须写明理由。页面及"
         "底稿只显示后四位；查看完整号码须为本项目的复核人并写明理由，先记录后显示。\n"
-        "- **导出**：明细数据导出时脱敏，并受单次行数上限控制；每次导出记录行数。\n"
+        "- **导出**：明细数据导出时脱敏，并受单次行数上限控制；每次导出先填用途、登记，再给出文件。文件带有编号，"
+        "Excel 文件的每一格还带有看不见的标记，流到外面后可以查出是哪一次导出（见“导出与溯源”）。\n"
         "- **审计**：登录、查看、导出、查看完整号码、权限变更均写入操作日志，每条用密钥签名并与上一条相连，"
-        "任何改动可定位；DS-01 – DS-08 行为规则提示异常，建案后由他人限期处置，确认的问题跟踪到整改验证。",
+        "任何改动可定位；DS-01 – DS-09 行为规则提示异常，建案后由他人限期处置，确认的问题跟踪到整改验证。",
         "**Controls along the data lifecycle:**\n"
         "- **Collect**: only what the audit needs; original files kept with SHA-256 and "
         "encrypted with AES-256-GCM.\n"
@@ -317,10 +322,12 @@ def _overview(c, ctx: dict) -> None:
         "reviewed periodically; an administrator's emergency access is read-only, short and "
         "needs a reason. Screens and working papers show the last four digits; a full number "
         "needs a reviewer of the engagement and a reason, recorded before it is shown.\n"
-        "- **Export**: detail exports are masked and limited in rows per export; every "
-        "export's rows are logged.\n"
+        "- **Export**: detail exports are masked and limited in rows per export. What a file is "
+        "for is recorded before it is handed out; it has a number, and every cell of an Excel "
+        "file a mark that cannot be seen, so that a file found outside can be traced to its "
+        "export (see 'Exports & tracing').\n"
         "- **Audit**: sign-ins, views, exports, reveals and role changes go to an access log "
-        "whose rows are signed with the key and chained; DS-01 - DS-08 prompt unusual "
+        "whose rows are signed with the key and chained; DS-01 - DS-09 prompt unusual "
         "behaviour, handled as cases by someone else within a deadline and followed until "
         "the remediation is checked."))
     if ctx["team"] and sealing.is_on(reg):
@@ -412,11 +419,10 @@ def _inventory(c, ctx: dict) -> None:
     st.caption(L("L4（敏感个人信息）只能通过令牌化或加密满足要求，不能以“保留理由”代替。",
                  "L4 (sensitive personal information) is met only by tokens or encryption, "
                  "not by a reason to keep it."))
-    data = _xlsx({L("敏感数据清单", "Inventory"): view})
-    st.download_button(L("导出清单（.xlsx）", "Export the inventory (.xlsx)"), data,
-                       file_name="AuditScope_data_inventory.xlsx",
-                       on_click=ctx["audit"], args=("export", "敏感数据清单"),
-                       kwargs={"obj": "data_inventory.xlsx", "rows": len(view)})
+    pages_exports.export_box(
+        ctx, "inventory", L("敏感数据清单（.xlsx）", "The inventory (.xlsx)"), "敏感数据清单",
+        "AuditScope_data_inventory.xlsx",
+        lambda: (_xlsx({L("敏感数据清单", "Inventory"): view}), len(view)), level="L2")
     with st.expander(L("分级及依据", "Levels and basis")):
         st.dataframe(pd.DataFrame([{
             L("级别", "Level"): k, L("名称", "Name"): L(v["name"], v["name_en"]),
@@ -562,11 +568,10 @@ def _access_log(ctx: dict) -> None:
         "eng_key": L("项目", "Engagement"), "object": L("对象", "Object"),
         "rows": L("行数", "Rows"), "cap": L("上限", "Limit")}),
         hide_index=True, width="stretch")
-    st.download_button(L("导出所选记录（.csv）", "Export these rows (.csv)"),
-                       csv_bytes(v),
-                       file_name="AuditScope_access_log.csv",
-                       on_click=ctx["audit"], args=("export", "操作日志"),
-                       kwargs={"obj": "access_log.csv", "rows": len(v)})
+    pages_exports.export_box(
+        ctx, "log", L(f"所选的 {len(v):,} 条记录（.csv）", f"These {len(v):,} rows (.csv)"),
+        "操作日志", "AuditScope_access_log.csv", lambda: (csv_bytes(v), len(v)),
+        about=(users, events, days), eng=None)
 
 
 # ----------------------------------------------------------------- behaviour
@@ -972,11 +977,13 @@ def _report(ctx: dict, res: dict, cases: list[dict], src: str, st_: dict, day: d
                  height="content")
     st.markdown(L("**摘要（可直接粘贴）**", "**Summary (Chinese, to paste)**"))
     st.code(security.summary_text(fig, start, end, simulated), language=None, wrap_lines=True)
-    data = security.ops_report(ctx["reg"], res, cases, src, st_, start, end, simulated)
-    st.download_button(L("下载运营报告（.xlsx）", "Download the report (.xlsx)"), data,
-                       file_name=f"AuditScope_risk_report_{start}_{end}.xlsx", type="primary",
-                       on_click=ctx["audit"], args=("export", "数据安全运营报告"),
-                       kwargs={"obj": "risk_report.xlsx", "rows": security.workbook_rows(data)})
+
+    def make() -> tuple[bytes, int]:
+        data = security.ops_report(ctx["reg"], res, cases, src, st_, start, end, simulated)
+        return data, security.workbook_rows(data)
+    pages_exports.export_box(ctx, "ops", L("运营报告（.xlsx）", "The report (.xlsx)"), "数据安全运营报告",
+                             f"AuditScope_risk_report_{start}_{end}.xlsx", make,
+                             about=(src, simulated, start, end), eng=None)
 
 
 def _file_source():

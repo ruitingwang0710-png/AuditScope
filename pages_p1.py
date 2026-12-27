@@ -19,6 +19,7 @@ import streamlit as st
 import db
 import fieldwork
 import intake
+import pages_exports
 import planning
 from engines import group_scoping, journal_checks, misstatements, pbc, risk
 from engines import sampling, tb_checks
@@ -926,17 +927,14 @@ def _pbc_list(c, eid, ctx, df) -> None:
     st.dataframe(v[[k for k in planning.PBC_COLS]].rename(
         columns={k: L(*planning.PBC_HEAD[k]) for k in planning.PBC_COLS}),
         hide_index=True, width="stretch", height=360)
-    cc = st.columns(2)
-    audit = ctx.get("audit") or (lambda *a, **k: None)
-    cc[0].download_button(L("导出中文 Excel", "Export (Chinese)"), planning.pbc_excel(c, eid),
-                          "客户资料清单.xlsx", width="stretch", on_click=audit,
-                          args=("export", "客户资料清单"),
-                          kwargs={"obj": "客户资料清单.xlsx", "rows": len(df)})
-    cc[1].download_button(L("导出中英双语 Excel", "Export (bilingual)"),
-                          planning.pbc_excel(c, eid, bilingual=True),
-                          "客户资料清单_PBC_bilingual.xlsx", width="stretch", on_click=audit,
-                          args=("export", "客户资料清单（双语）"),
-                          kwargs={"obj": "客户资料清单_PBC_bilingual.xlsx", "rows": len(df)})
+    both = st.radio(L("导出的语言", "Language of the export"), [False, True], horizontal=True,
+                    format_func=lambda b: L("中英双语", "Chinese and English") if b
+                    else L("中文", "Chinese"), key="pbc_both")
+    pages_exports.export_box(
+        ctx, "pbc", L("客户资料清单（.xlsx）", "Client request list (.xlsx)"),
+        "客户资料清单（双语）" if both else "客户资料清单",
+        "客户资料清单_PBC_bilingual.xlsx" if both else "客户资料清单.xlsx",
+        lambda: (planning.pbc_excel(c, eid, bilingual=both), len(df)), level="L2", about=both)
     ids = list(df["request_id"])
     rid = st.selectbox(L("更新资料需求", "Update a request"), ids,
                        format_func=lambda r: f"{r} {df.set_index('request_id').loc[r, 'item']}",

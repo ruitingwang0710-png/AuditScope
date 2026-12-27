@@ -674,7 +674,7 @@ AES-256-GCM ciphertext.
 | Table | Key | Columns | Notes |
 |---|---|---|---|
 | vault | token | kind (account / person_id / certificate), ciphertext (nonce + AES-256-GCM, the token as associated data), created_at | the full numbers; read only by `protect.reveal` |
-| protect_meta | k | v | `fingerprint` of the key that made the tokens (another key is refused); `migrated` when a database from before V4.5 was converted |
+| protect_meta | k | v | `fingerprint` of the key that made the tokens (another key is refused); `migrated` when a database from before V4.5 was converted; `trace_key` (V5.9): 32 random bytes for the fingerprints of this engagement's exports, in a new engagement from the start, in an older one from its first export on |
 | data_inventory_reviews | item (table.column) | decision (keep / remediate), reason, decided_by, decided_at | the auditor's decision on a column holding personal data; also written to `review_logs` (object_type `data_inventory`) |
 
 A database from before V4.5 is converted when first opened
@@ -828,13 +828,35 @@ two files that were downloaded.
 | public / parts | TEXT / INTEGER | 1 or 2 files; of two, each alone is random |
 | created_by, created_at, replaced_by, replaced_at | TEXT | |
 
+### exports (V5.9)
+
+One row for every file that was handed out (`exports.py`). Rows are only added.
+
+| Field | Type | Notes |
+|---|---|---|
+| number | TEXT PK | `EX-K7M2-9QXD`: 8 random characters out of 32, none of which is read as another one |
+| at / username | TEXT | UTC; who exported it |
+| eng_key | INTEGER | null for what belongs to the workspace (log, access list, operations report) |
+| content / file | TEXT | as the log names it; the file name, which has the number in it |
+| rows / level | INTEGER / TEXT | rows of data; L2 to L4 as in `data/classification.json` |
+| purpose / note | TEXT | papers / review / analysis / client / authority / other; for whom and what, required for the last three |
+| cells | INTEGER | cells with a mark; 0 for CSV and databases |
+| file_hash | TEXT | SHA-256 of the file as it was handed out |
+| print_hash | TEXT | SHA-256 of `fingerprints/<number>.fp`; null if there is none (a list without dates or figures, a read-only copy without a key) |
+| trace_id / key_id | TEXT | which key made the fingerprint, and which one the marks; neither gives the key away |
+
+The log row of an export ends with `; <number>; <purpose>; <digest>`, the digest being the
+first 32 hex digits of the SHA-256 of the row above as JSON. As the log is signed, an entry that
+was changed or deleted is found by comparing the two (`exports.check`).
+
 ### access_log
 
 Sign-ins, failed sign-ins, sign-outs, user and engagement changes
 (username, event, detail, at - UTC). From V4.5 also module views, exports,
 reveals, settings changes and prompt reviews, from V5.7 every access given,
 changed, reviewed or ended, from V5.8 every key made, file encrypted or given a new key,
-older or readable file accepted, key handed out and use of the recovery key, with:
+older or readable file accepted, key handed out and use of the recovery key, from V5.9 every
+file traced (`file traced`) and every leak (`leak reported`), with:
 
 | Field | Type | Notes |
 |---|---|---|
@@ -852,7 +874,7 @@ review keeps its status and has no outcome.
 | Field | Type | Notes |
 |---|---|---|
 | flag_key | TEXT PK | source \| rule \| user \| start (`live`, `demo` or `file`); also the `object` of the case's rows in access_log |
-| subject / rule | TEXT | who the prompt is about; DS-01..DS-08, or DS-ML for a user-day the model found |
+| subject / rule | TEXT | who the prompt is about; DS-01..DS-09, or DS-ML for a user-day the model found |
 | status | TEXT | Open / Under review / Cleared / Escalated (action not yet checked) / Closed |
 | rationale / reviewed_by / reviewed_at | TEXT | the decision; never by the subject |
 | severity, message, message_en, at, until, events | TEXT / INTEGER | snapshot of the prompt (`at`, `until` local time) |
@@ -887,6 +909,8 @@ OneDrive - Contoso Audit/AuditScope/      (the shared team folder)
                                           for its members, if encryption is on
   engagements/eng_0001 (conflict r.wang 2026-12-04 090000).db   kept, never merged
   locks/eng_0001.json                     who has the engagement checked out
+  fingerprints/EX-K7M2-9QXD.fp            V5.9: keyed hashes of an export's rows, to find it
+                                          by its content (see below)
 
 ~/.auditscope/                            (each computer, not synced)
   config.json                             {"home": <workspace folder>, "team": true}
@@ -930,6 +954,26 @@ from earlier ones. A file with a higher number must be signed by a key in `to` o
 line leads there over links with this number or a later one; one with the same number or a lower
 one, by a key that was in the engagement at some time. Without the note, on the first look, the
 signer's key and the recovery key must have a valid signed row in the log.
+
+### The fingerprint of an export (V5.9)
+
+```
+"ASFP1"                        5 bytes
+limit                          1 byte: the pairs that are kept, see below
+rows                           4 bytes, little-endian: rows of the export that can be compared
+texts                          4 bytes: how many different texts they have
+for each text                  4 bytes: 28 bits of its hash, and 4 bits for how often it occurs
+                               (n stands for 2^n rows up to twice as many), sorted
+for each pair                  4 bytes: 32 bits of the sum of two texts' hashes, sorted
+```
+
+A text's hash is BLAKE2b with the engagement's `trace_key` (for what belongs to the workspace,
+with a key derived from the master key), of the text in one form: "1,265,100.00", 1265100 and
+-1265100.0 are the same, and so are 2026/1/9 and 2026年1月9日. A pair is two texts of one row, at
+least one of them telling (an amount with four significant figures or more, or six characters). It is kept if
+two texts that occur as often as these two would by accident meet in at most a quarter of a row
+of this export. All others stand together in some row anyway and say nothing. 20 to 100 bytes for
+a row; a repeated row, a heading and line numbers are left out.
 
 ### locks/eng_NNNN.json
 

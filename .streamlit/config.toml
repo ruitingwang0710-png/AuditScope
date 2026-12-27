@@ -9,6 +9,9 @@ fastReruns = false
 
 [client]
 toolbarMode = "viewer"
+# no "Download as CSV" on a table and no copying out of it ("select all" took the whole of it):
+# what leaves goes through exports.py. No lock: who sees a table can still take a picture of it.
+disableDataExport = true
 
 [browser]
 gatherUsageStats = false

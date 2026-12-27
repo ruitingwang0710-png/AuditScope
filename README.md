@@ -4,7 +4,7 @@
 
 `Python` · `Pandas` · `scikit-learn` · `RapidFuzz` · `cryptography` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
-> **中文说明** - AuditScope V5.8 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
+> **中文说明** - AuditScope V5.9 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
 > 金蝶、NC、SAP 等财务软件导出的科目余额表（多行中文表头、万元、借贷方向、多级科目），完成标准化、
 > 14 项勾稽检查、中国会计科目映射、财务报表项目映射、集团架构（法律实体与审计组成部分分离）、
 > 外币报表折算、抵销前汇总和数据版本管理；在此基础上完成跨资料勾稽、初步分析程序、重大错报风险评估、
@@ -34,7 +34,9 @@
 > 用过密钥的工作区找不到密钥文件时停下来提醒，不再自动新建；
 > V5.8 增加项目文件加密：团队文件夹中的每个项目单独加密，成员用自己的密码才能解开，每次保存都换新钥匙，
 > 被移出的成员打不开之后保存的文件；管理员决定名单，但自己没有项目的钥匙；文件由保存的成员签名，被人换掉时不会打开；
-> 恢复密钥可以分成两份由两人保管。界面默认中文。
+> 恢复密钥可以分成两份由两人保管；
+> V5.9 增加导出水印与溯源：每次导出先写明用途并登记，文件带有编号，Excel 文件的每一格还带有看不见的标记；以后发现外流的文件，
+> 哪怕只剩几行，也能查出来自哪一次导出，并作为案件由其他人处理（DS-09）。界面默认中文。
 > 使用指南：[`docs/USER_GUIDE_CN.md`](docs/USER_GUIDE_CN.md) · 业务规则：
 > [`docs/AUDIT_RULES_CN.md`](docs/AUDIT_RULES_CN.md) · 审查结果与准则对应：
 > [`docs/CN_REFACTOR_REVIEW.md`](docs/CN_REFACTOR_REVIEW.md)
@@ -160,7 +162,13 @@ feeds the existing materiality and scoping engines. On top of that it:
     administrators decide who is on the list but hold no key to an engagement; every
     file is **signed** by the member who saved it, so one that somebody has made is not
     opened in its place; a **recovery key**, if you like in two parts with two people,
-    is the last resort.
+    is the last resort,
+20. (**V5.9**) **traces what was exported**: a file with data is handed out only after
+    somebody has said what it is for and the export is in the register and the signed
+    log. The file has a number, and every cell of a workbook a **mark out of sight** in
+    its font colour. A file found outside, or a few rows of it, is traced to its
+    export; where the colours are gone its rows are compared with keyed fingerprints,
+    which is a clue and no proof. A leak that is reported becomes a case (**DS-09**).
 
 > The core idea: **not just finding anomalous transactions, but systematising the
 > audit workflow** - every scope, sample, reuse and alert decision carries a reason.
@@ -208,7 +216,7 @@ python pipeline.py --export auditscope_wp.xlsx
 The app opens on the dashboard; open any module directly with `?page=ID`,
 e.g. `http://localhost:8501/?page=2` or `?page=10.2`.
 
-Run the tests (1,083):
+Run the tests (1,180):
 
 ```bash
 python -m pytest -q
@@ -230,16 +238,16 @@ The sidebar follows the PRC group-audit workflow (modules 0-14), with data secur
 | **5 重要性水平 Materiality** | Candidate benchmarks from the mapped trial balances (group pre-elimination and each entity, with source); percentages labelled as example parameters, not CSA 1221 requirements; PM = benchmark x % x adjustment; TE and SAD as % of PM; every revision kept as a version, one active; **preview a revision's impact** before saving; **compare any two versions** (inputs, PM drivers, account scope and samples); version history chart; switch the active version (Reviewer, reason logged) |
 | **6 重大错报风险评估 Risk Assessment** (V4.1) | Understanding of the entity (8 topics, group and each company); prompts the auditor turns into risks or dismisses with a reason; risk register (FS / assertion level, assertions, inherent and control risk, significant and fraud risks, response); CSA 1141 presumptions (override cannot be closed; rebuttal needs reasons) |
 | **7 集团审计范围 Group Scoping** | (V4.1) **CSA 1401 significant components**: shares and a pointer at an example %, significant risks from the register, financial significance and significant risk judged separately with a rationale, type of work, component materiality (below group PM), versioned decisions with change reasons, coverage as an indicator, component auditors; below it the V3 line-level testing scope (15% / 5% labelled as example parameters), **audit adjustments and re-scope**, scoping-run history |
-| **8 客户资料清单 Client Request List** (V4.1) | Suggested requests, each with its reason (missing documents, failed checks, large lines in detailed scope, risks); manual items by cycle; status and follow-up log, overdue, linked files; Chinese or bilingual Excel |
+| **8 客户资料清单 Client Request List** (V4.1) | Suggested requests, each with its reason (missing documents, failed checks, large lines in detailed scope, risks); manual items by cycle; status and follow-up log, overdue, linked files; Chinese or bilingual Excel, with a number to trace it by (V5.9) |
 | **9 明细数据接收 Detailed Data Intake** | (V4.1) the client's own **journal** (序时账): fields recognised, date and voucher number carried down a voucher, file rows kept, versions for the period and the subsequent period; J-01..J-07 and **reconciliation to TB movements (X-02)** by first-level account; (V4.3) **e-invoices (数电票)** read from XML or a ZIP of XML (no OCR; XML with entity declarations refused), each revenue voucher matched to the output invoices (**X-11**, all revenue, not a sample); (V4.4) **bank statements** from the online-banking export or the CICPA XML: statement checks B-01..B-04, every bank line matched to the journal (**X-12**), draft **bank reconciliation**, fund-flow prompts BF-01..BF-03 with reviews; account numbers shown as the last four digits; the V3 CSV templates in an expander |
 | **10.1 审计抽样 Sampling** | (V4.1) **population definition** from the journal (line, side, sampling unit, exclusions recorded) **reconciled to the TB before sampling**; specific items (not sampling) + seeded NSS **or MUS** from the remainder, each sample labelled with its selection kind; MUS evaluation (UML vs TE); **sampling history** with run-to-run comparison; (V4.3 / V4.4) each journal sample shows its voucher's X-11 and X-12 outcome |
 | **10.2 异常交易提示 Unusual Transactions** | (V4.1) **journal-entry testing** JE-01..JE-14 by voucher (period-end, reversed after year end, weekend, round, no reviewer, preparer = reviewer, unusual revenue counterpart, splits, intercompany, duplicates...), rules lacking fields shown as not run, reviewed outcomes kept across re-runs; (V4.3) **leading-digit test (Benford's law)** per account and side with a chart, per-digit z, MAD and the MAD expected from noise alone (JE-14); V3: 8 rules with score, severity, description and recommended action; configurable thresholds; **ML anomaly ranking** with reasons and a rules-vs-model comparison; **review workflow** (Open / Under review / Cleared / Escalated, rationale required, logged); red flag -> target sample linkage |
 | **10.3 模糊匹配 Fuzzy Matching** | Candidate pairs of differently-keyed postings that are probably the same transaction, with score and reasons; confirm or reject; confirmed links feed evidence reuse |
 | **11 审计证据及复用 Evidence & Reuse** | Reusable / Partially reusable / Not reusable per sample, the assertions still to perform, a test-recording form (V4.3 / V4.4: the invoice or bank line prefilled as evidence), editable assertion requirements, and estimated time saved |
 | **12 审计错报管理 Misstatements** (V4.1) | Factual / judgemental / projected; AJE / RJE / disclosure; effects on PBT, assets, liabilities; uncorrected evaluated individually and in aggregate (net and gross), disclosure items separately, qualitative flags; review by someone other than the preparer; **adjusted trial balance** beside the unchanged client TB |
-| **13 审计底稿及导出 Working Papers & Export** | Key figures and the **Excel working paper** download (V4.0 adds data versions, TB checks, mappings and the pre-elimination aggregate; V4.1 adds 16 draft sheets: cross checks, analytics, risks, scope, component materiality, PBC, journals, populations, JE testing, AJE / RJE, SUM, adjusted TB, open items; V4.2-V4.4 add the consolidation, leading-digit, revenue vs invoice, bank matching, bank reconciliation and fund-flow sheets, account numbers masked) |
+| **13 审计底稿及导出 Working Papers & Export** | Key figures and the **Excel working paper** download (V4.0 adds data versions, TB checks, mappings and the pre-elimination aggregate; V4.1 adds 16 draft sheets: cross checks, analytics, risks, scope, component materiality, PBC, journals, populations, JE testing, AJE / RJE, SUM, adjusted TB, open items; V4.2-V4.4 add the consolidation, leading-digit, revenue vs invoice, bank matching, bank reconciliation and fund-flow sheets, account numbers masked); (V5.9) the purpose is asked for and recorded before a file is made |
 | **14 系统管理 Administration** | Create, rename and archive engagements; (V5.7) **members** of each engagement with role, last day and reason, emergency access; (V5.8) in a team folder **encryption**: switch it on, recovery key, state of each engagement, handing a member the key; change one's own password; add users, set roles, deactivate, reset passwords; access log; **standards registry** (CSA / CAS versions, effective dates by entity type, status, source, and each rule's basis and tests) |
-| **15 数据安全 Data Security** (V4.5, Reviewer / Admin) | Overview of the controls along the data lifecycle; **sensitive-data inventory** (column, type, level, basis, protection, masked examples; keep personal data with a reason or mark it to fix; export); **encryption and key** (key source and fingerprint, plaintext left, protect now, reveal a full number with a reason); (V5.8) who can open the engagement's file; (V5.7) **access review** (keep or remove, members against the log, list to export); **access log** (filters, chain check, export); **behaviour prompts DS-01..DS-08** on this workspace's log, the demo log or another system's log file (columns and event names mapped), with coverage; (V4.6) **cases**, **rule results**, **trying parameters**, **days found by the model** and the **operations report**. Module 13 adds a **controlled detail export** (masked, row limit, logged) |
+| **15 数据安全 Data Security** (V4.5, Reviewer / Admin) | Overview of the controls along the data lifecycle; **sensitive-data inventory** (column, type, level, basis, protection, masked examples; keep personal data with a reason or mark it to fix; export); **encryption and key** (key source and fingerprint, plaintext left, protect now, reveal a full number with a reason); (V5.8) who can open the engagement's file; (V5.7) **access review** (keep or remove, members against the log, list to export); **access log** (filters, chain check, export); (V5.9) **exports and tracing** (which export a file or a few rows come from, reporting a leak, the register); **behaviour prompts DS-01..DS-09** on this workspace's log, the demo log or another system's log file (columns and event names mapped), with coverage; (V4.6) **cases**, **rule results**, **trying parameters**, **days found by the model** and the **operations report**. Module 13 adds a **controlled detail export** (masked, row limit, logged) |
 | **16 智能体协作 Agent Team** (V5.0) | Choose a model installed on this computer and the specialists; watch the steps, stop at any time; **findings** with the evidence cited, the reviewer's comparison and a possible ordinary explanation; adopt (note only, into the risk register, or as a client request) or reject with a reason; the **record** of every prompt, look-up and reply with its chain check. (V5.1) **What no finding covers**, listed by code; **test papers** with marks, case by case, and two tests compared. Off until someone starts it |
 
 ### Screenshots
@@ -552,6 +560,71 @@ cannot open the files.
 The building blocks are standard ones from the `cryptography` package; how they are put
 together is this prototype's own and has not been reviewed by a specialist.
 
+### Exports that can be traced (V5.9)
+V5.7 and V5.8 decide who can open an engagement. What is exported from it is an ordinary
+file that anybody can pass on, and the log had no more than its name and its rows. Now
+there is one way out for every file with data (working paper, detail, request list,
+inventory, access list, log, operations report, decrypted conflict copy):
+
+| Step | What happens |
+|---|---|
+| Ask | what the file is for. If it goes to the client or to an inspector, or for "other", also to whom and why |
+| Record | an entry in the register (number, time, person, content, rows, level, purpose), and a row of the signed log with a digest of that entry, so an edited or deleted entry shows. If this fails there is no file |
+| Mark | in sight: the number in the file name, at the foot of each printed page and on a sheet of its own, with who, when and what for. A file for the client or an inspector names nobody: number, time and content only. Out of sight: the last two bits of red, green and blue of every cell's font colour. No value, no text and no order of rows is changed |
+| Hand out | only then the button to download |
+
+The tables on the pages were a way past all this. Each could be copied as a whole ("select
+all", "copy"), without a purpose, an entry or marks. Streamlit has a setting against it
+since version 1.60, `client.disableDataExport`, and it is on. Tables that can be edited still
+allow it, and nothing stops a photo of the screen.
+
+Module 15, "Exports and tracing", takes a file that was found, a few lines of text, or a
+number read off a print:
+
+| What is left of the file | What it is traced by | What that is worth |
+|---|---|---|
+| The very file | its SHA-256 | certain |
+| Some sheets, rows or cells with their colours, in any order, also in another workbook | the marks. Six bits for each cell, from a key of that export and the cell's text; the cells of another file fit in 1 of 64 cases | the export is named if such a fit is less likely than one in a million, which takes four or five cells |
+| Values only, a CSV file, copied or typed text | the rows: keyed hashes of its texts, how often each occurs and which two stand in one row. A row on its day with its amount hardly fits by accident, a clerk on a day does | a clue. All exports that hold the rows are listed, as the rows cannot tell them apart, and the client has the same data |
+| A print or a photo | the number | anybody can write a number |
+
+A file just as the client gave it is recognised and not taken for an export. Reporting that
+a file was found outside is a DS-09 prompt: a case that somebody other than the person who
+exported it deals with. The result names the export, not who passed the file on.
+
+How well the rows do without any colour, on simulated data: parts of 68 exports of the demo
+engagement (5 to 1,453 rows), 20 of them in the register, in percent of the cases in which
+the right export was named:
+
+| Rows left | as they were | 4 to 7 of the columns | amounts in 10,000 yuan | names cut to 4 characters | without the date |
+|---|---|---|---|---|---|
+| 1 | 72 | 29 | 24 | 30 | 68 |
+| 3 | 100 | 70 | 91 | 88 | 100 |
+| 10 | 100 | 79 | 98 | 97 | 100 |
+| 30 | 100 | 93 | 100 | 100 | 100 |
+
+Whenever an export was named, the right one was on the list. Rows of the client that had
+never been exported were not named as they were; with some of the columns only, or without
+the date, up to 18% and 26% of the parts were, because entries that recur every month then
+look the same as those that were exported. In made-up ledgers of 60 to 100,000 rows neither
+other months nor the group's other company, with the same days, clerks, accounts and
+suppliers, was ever named. A first version of the comparison did name it, in up to all of
+the cases; the tests that had passed before had no such rows.
+
+The fingerprints (20 to 100 bytes for a row) are files in the folder `fingerprints`. They are
+made with a key from the engagement's own database, so whoever is no member can neither
+compare contents nor try out guesses. Without it they show how many different texts an
+export has and how often each occurs, not what they are.
+
+What it does not do: the marks are gone when somebody sets the font colour or copies the
+values only, or saves the file as .xls. PDF, Word and pictures are not read. In an export of
+100,000 rows for a year, amounts turned into 10,000 yuan could not be told by the rows.
+Everybody who works in the workspace has its key, so a colleague who can program could make
+up a mark or a number: it is no signature. Exports from before V5.9 have no number, nor has
+what `pipeline.py --export` writes. The marks were tested after sorting, copying and saving
+with openpyxl, not in Excel or WPS. Files for the client carry marks as well, though no
+names; whether recipients are told is for the firm to decide.
+
 ### OneDrive team folder (V3)
 An engagement team shares one OneDrive folder holding the registry and the
 engagement databases. A synced folder is not a database server - if two
@@ -718,7 +791,7 @@ row, a deleted row or an unsigned inserted row is located by the chain check;
 deleting the newest rows is not visible from the chain alone (keep the head
 signature elsewhere). Rows from before V4.5 are counted, not failed.
 
-**Behaviour prompts.** Eight example rules (parameters editable by an Admin):
+**Behaviour prompts.** Nine example rules (parameters editable by an Admin):
 **DS-01** at least 5 failed sign-ins for one name within 15 minutes (High when
 a sign-in succeeds within 30 minutes); **DS-02** exports or reveals between
 22:00 and 07:00; **DS-03** a day's exported rows at least 3 times the
@@ -732,14 +805,14 @@ and exports or reveals within 24 hours, or a change of one's own role;
 **DS-07** 10 or more reveals in a day; **DS-08** (V5.7) every emergency access,
 with what was opened and exported meanwhile (High with an export or a reveal),
 access given to oneself (High), and (V5.8) an engagement's key handed out with the
-recovery key (High). Each rule says whether the log had the
-data it needs. A prompt is reviewed (Open / Under review / Cleared /
-Escalated, a reason to clear or escalate) by someone other than the person it
-is about. The same rules run on another system's log: CSV or Excel with the
-time, user and event columns mapped (Chinese and English names recognised) -
-the user-access review of IT general controls. The demo log (60 days, 8
-fictional users, 2,673 events, written as another system's log) has 9
-planted cases; the tests require exactly those 9.
+recovery key (High); **DS-09** (V5.9) an exported file that was found outside (High).
+Each rule says whether the log had the data it needs. A prompt is reviewed
+(Open / Under review / Cleared / Escalated, a reason to clear or escalate) by
+someone other than the person it is about. The same rules run on another
+system's log: CSV or Excel with the time, user and event columns mapped
+(Chinese and English names recognised) - the user-access review of IT general
+controls. The demo log (60 days, 8 fictional users, 2,673 events, written as
+another system's log) has 9 planted cases; the tests require exactly those 9.
 
 This is a prototype's protection: in a OneDrive team folder the key file sits
 beside the databases unless `AUDITSCOPE_MASTER_KEY` is set on each computer,
@@ -788,8 +861,8 @@ never stored.
 **Exports.** Text starting with `=` in a client's descriptions or a name typed
 at a failed sign-in no longer becomes a formula in any exported workbook, and
 the CSV of the access log is escaped. Streamlit's own "Download as CSV" on
-every table passed the row limit and the log; it is hidden. That is a limit of
-the interface, not a security boundary: cells can still be copied.
+every table passed the row limit and the log; it is hidden, and since V5.9 a table
+cannot be copied either. That is a limit of the interface, not a security boundary.
 
 ### Agent team (V5.0)
 
@@ -1179,8 +1252,10 @@ Access (access.py)             who may open which engagement: members, emergency
                                access, review, members against the log (V5.7)
 Encryption (sealing.py)        engagement files of a team folder, encrypted for
                                their members; recovery key (V5.8)
+Exports (exports.py)           the one way out for files with data: purpose, number,
+                               marks, register; tracing a file that was found (V5.9)
 Data protection (protect.py,   keys, tokens, vault, encrypted files, migration;
-  security.py)                 inventory, log sources, DS-01..DS-08 (V4.5)
+  security.py)                 inventory, log sources, DS-01..DS-09 (V4.5)
 Risk operations                cases, trying parameters, the report (V4.6)
   (security_cases.py)
 Agent team (agents.py,         coordinator, specialists, reviewer; read-only look-ups;
@@ -1226,6 +1301,7 @@ AuditScope/
 ├── pages_security.py         # module 15: inventory, key, reveal, access log, DS prompts (V4.5); page for a missing key (V5.7)
 ├── pages_access.py           # members (module 14), access review (module 15), access in the sidebar (V5.7)
 ├── pages_sealing.py          # encryption: own password, waiting for a key, handing it out, recovery key (V5.8)
+├── pages_exports.py          # the form in front of every export; tracing and the register (module 15) (V5.9)
 ├── intake.py                 # client data intake service (V4)
 ├── planning.py               # FX, cross checks, analytics, risks, CSA 1401 scope, PBC (V4.1)
 ├── fieldwork.py              # journals, JE testing, populations, misstatements (V4.1)
@@ -1249,6 +1325,7 @@ AuditScope/
 ├── ingest/                   # reader / header / amounts / trial_balance (V4), journal (V4.1), consolidation (V4.2), einvoice XML (V4.3), bank statements (V4.4)
 ├── access.py                 # who may open which engagement: members, emergency access, review (V5.7)
 ├── sealing.py                # engagement files of a team folder, encrypted for their members (V5.8)
+├── exports.py                # every file that is handed out: register, number, marks; where a found one came from (V5.9)
 ├── registry.py               # users, roles, engagements, members, signed access log, security reviews
 ├── workspace.py              # where the data lives; OneDrive detection, publish
 ├── teamfolder.py             # check-out / check-in for a shared OneDrive folder
@@ -1291,7 +1368,8 @@ AuditScope/
 │   ├── bank_checks.py        #   V4.4: B-01..B-04, X-12, reconciliation, BF-01..BF-03
 │   ├── tokens.py             #   V4.5: token format and masking
 │   ├── sensitive_scan.py     #   V4.5: personal / sensitive data detectors, levels
-│   ├── behaviour.py          #   V4.5: DS-01..DS-07; V5.7: DS-08
+│   ├── behaviour.py          #   V4.5: DS-01..DS-07; V5.7: DS-08; V5.9: DS-09
+│   ├── tracing.py            #   V5.9: marks in cells, fingerprints of rows, how likely a fit is by accident
 │   ├── risk_ops.py           #   V4.6: case status, rule results, comparing parameters
 │   ├── user_days.py          #   V4.6: unusual user-days (Isolation Forest)
 │   ├── safe_export.py        #   V4.6: text stays text in exported files
@@ -1300,7 +1378,7 @@ AuditScope/
 │   ├── agent_score.py        #   V5.1: the answer key and the marking
 │   ├── rating.py             #   V5.2: how strong a finding may sound, from the records it cites
 │   └── reading.py            #   V5.3: is a figure called what the record calls it?
-├── tests/                    # 1,083 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
+├── tests/                    # 1,180 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
 ├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
@@ -1372,8 +1450,9 @@ third group as the unseen test, two repairs; V5.6.1: what is on screen is what i
 saved, after a switch of language or engagement too; V5.6.2: a click does its work
 once and says so; V5.6.3: a key that does not fit is explained), **V5.7** (an
 engagement opens for its members only; emergency access, access review; a missing key
-file is not replaced unasked) and **V5.8** (the engagement files of a team folder
-encrypted for their members; a recovery key) are delivered.
+file is not replaced unasked), **V5.8** (the engagement files of a team folder
+encrypted for their members; a recovery key) and **V5.9** (every export is recorded, numbered
+and marked; a file that was found is traced to its export) are delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,
@@ -1384,8 +1463,9 @@ accounts, cross-file matching, evidence model,
 reviewer workflow, the 2026 CAS 30 formats; for data security: reminders by
 e-mail or chat, public holidays in deadlines, the log head kept outside the
 workspace, the key in the operating system's keychain, encryption of the registry and
-of the working copy on a computer; for the agents: a sheet in the working paper, questions to an agent about
-a finding, measuring on real engagements.
+of the working copy on a computer, PDF and Word files when an export is traced; for the
+agents: a sheet in the working paper, questions to an agent about a finding, measuring on
+real engagements.
 See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
 [`docs/TIMELINE.md`](docs/TIMELINE.md).
 

@@ -322,6 +322,19 @@ Agents over the results of modules 1-12, on a model that runs on this computer.
 | 7 | A readable copy of an encrypted conflict copy, for the members | 14 | done |
 | 8 | Each file is numbered and signed by the member who saved it, each hand-out by whoever made it. A computer remembers the file it saw last: one that no member has saved is not opened, nor a readable one in the place of an encrypted one; an older one opens with a notice and brings back its content, not its list | all | done |
 
+### V5.9 - exports that can be traced (done)
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | One way out for every file with data: what it is for is asked, the export is entered in a register and the signed log, and only then there is a file | 8, 13, 14, 15 | done |
+| 2 | A number in the file name, at the foot of each page and on a sheet with who, when and what for; a file for the client or an inspector names nobody | 8, 13, 14, 15 | done |
+| 3 | A mark out of sight in the font colour of every cell of a workbook; no value, text or order of rows is changed | 8, 13, 14, 15 | done |
+| 4 | Tracing a file that was found, some lines of text or a number: by the file itself, by its marks (four or five cells are enough), or without colours by its rows, as a clue. The client's own file is recognised as such | 15 | done |
+| 5 | Contents are compared with a key from the engagement's own database: whoever is no member cannot try out guesses, and learns only that there is a match | 15 | done |
+| 6 | Reporting a leak: a case for somebody other than the person who exported the file (DS-09) | 0, 15 | done |
+| 7 | Tables on the pages can be neither downloaded nor copied: that went past the form, the register and the marks (Streamlit 1.60 or later) | all | done |
+| 8 | The register is compared with the signed log; entries that were changed, deleted or lost in syncing are named | 0, 15 | done |
+
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at
 acquisition and goodwill, dividends and investment income, opening retained

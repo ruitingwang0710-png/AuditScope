@@ -24,6 +24,7 @@ import pandas as pd
 import streamlit as st
 
 import access
+import pages_exports
 import sealing
 import teamfolder
 from pages_cn import L, Once, pick_record
@@ -717,12 +718,11 @@ def conflicts(ctx: dict, paths: list[str]) -> None:
     p = st.selectbox(L("已加密的冲突副本，解密后下载", "Encrypted conflict copy, to download decrypted"),
                      list(able), index=None, placeholder=L("请选择", "Choose"), key="enc_conflict")
     if p:
-        with open(os.path.join(ctx["home"], p), "rb") as f:
-            data = ctx["box"](able[p]).open(f.read())[0]
-        name = os.path.basename(p)
-        st.download_button(L("下载解密后的副本", "Download the decrypted copy"), data, file_name=name,
-                           key="enc_conflict_go", on_click=reg.log,
-                           args=(ctx["username"], "export", L("冲突副本", "conflict copy")),
-                           kwargs={"eng_key": able[p], "obj": name})
+        def make() -> tuple[bytes, None]:
+            with open(os.path.join(ctx["home"], p), "rb") as f:
+                return ctx["box"](able[p]).open(f.read())[0], None
+        pages_exports.export_box(
+            ctx, "conflict", L("解密后的冲突副本（.db）", "The decrypted conflict copy (.db)"),
+            "冲突副本", os.path.basename(p), make, level="L4", about=p, eng=able[p])
         st.caption(L("下载的文件没有加密，比较后请删除。", "The downloaded file is not encrypted: delete it "
                                              "after comparing."))

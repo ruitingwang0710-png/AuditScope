@@ -174,6 +174,9 @@ def publish(src_home: str, dst_home: str, by: str = "system") -> int:
     tmp = os.path.join(dst_home, f"{REGISTRY_FILE}.{uuid.uuid4().hex[:8]}.tmp")
     shutil.copyfile(src_reg, tmp)
     try:
+        prints = os.path.join(src_home, "fingerprints")          # V5.9: exports.py
+        if os.path.isdir(prints):
+            shutil.copytree(prints, os.path.join(dst_home, "fingerprints"), dirs_exist_ok=True)
         with sqlite3.connect(tmp) as c:
             rows = c.execute("SELECT eng_key, db_file FROM engagements").fetchall()
             for key, f in rows:

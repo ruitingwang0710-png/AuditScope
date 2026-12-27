@@ -10,7 +10,7 @@ Reads the databases and logs and feeds the pure engines:
   events      the workspace's own access log, the simulated demo log
               (demo_security.py) or another system's log file (CSV / Excel)
               with its columns and event names mapped, as events for
-              engines/behaviour.py (DS-01..DS-08)
+              engines/behaviour.py (DS-01..DS-09)
   exports     detail data (journal lines, bank transactions) for export,
               masked, refused above the per-export row limit
   operation   (V4.6) prompts with their cases (security_cases.py), what other
@@ -221,7 +221,7 @@ LIVE_KIND = {"sign-in": "login", "failed sign-in": "login_failed", "sign-out": "
                               "check-out released", "key given", "file encrypted",
                               "file key replaced", "older file continued", "readable file accepted",
                               "opened with the recovery key"), "admin"),
-             "recovery key used": "recovery"}
+             "recovery key used": "recovery", "leak reported": "leak"}
 
 
 def workspace_events(reg, settings: dict) -> list[dict]:
@@ -259,6 +259,8 @@ def live_events(log_rows: list[dict], tz: str = "Asia/Shanghai") -> list[dict]:
             e["target"] = d.strip()
         elif kind in ("archive", "unarchive"):
             e["target"] = d.strip()
+        elif kind == "leak":
+            e["target"], e["detail"] = (*d.split(": ", 1), "")[:2]
         out.append(e)
     return out
 
@@ -373,7 +375,7 @@ def demo_events() -> tuple[list[dict], dict]:
 # ----------------------------------------------------------------- rules
 def run_rules(events: list[dict], source: str, settings: dict | None = None,
               known_users: set[str] | None = None) -> dict:
-    """DS-01..DS-08; flag keys carry the source so reviews of the demo never mix with real ones."""
+    """DS-01..DS-09; flag keys carry the source so reviews of the demo never mix with real ones."""
     params = dict((settings or {}).get("rule_params") or {})
     res = B.run(events, params, known_users)
     for f in res["flags"]:
@@ -660,6 +662,11 @@ def open_items(c, reg, settings: dict | None = None, me: str | None = None) -> l
         n = len(v["unchecked"])
         item("Medium", f"操作日志有 {n} 条由另一把密钥签名，无法校验",
              f"Access log rows signed with another key, cannot be checked: {n}")
+    import exports                               # it needs this module as well
+    wrong = exports.check(reg)
+    if wrong:
+        item("High", f"{len(wrong)} 次导出的登记与操作日志不一致",
+             f"Exports whose entry differs from the access log: {len(wrong)}")
     st_ = settings or reg.security_settings()
     res = run_rules(workspace_events(reg, st_), "live", st_,
                     {u["username"] for u in reg.list_users()})

@@ -9,9 +9,10 @@ Pure functions over a list of events. Each event is a dict:
              role_change | deactivate | activate | archive | unarchive |
              emergency | own_access | admin | other (V5.7: an administrator's
              temporary access, access given to oneself, managing members) |
-             recovery (V5.8: an engagement's key handed out with the recovery key)
+             recovery (V5.8: an engagement's key handed out with the recovery key) |
+             leak (V5.9: an exported file was found outside)
     target   the user or engagement the event is about (role changes,
-             deactivation, archiving)
+             deactivation, archiving; for a leak, who had exported the file)
     role     the new role (role_change)
     engagement  the engagement the event happened in, if any
     member   could the person open that engagement then? None if not known
@@ -19,7 +20,8 @@ Pure functions over a list of events. Each event is a dict:
     detail   the reason given (emergency, own_access, recovery)
     rows     rows exported (export)
     cap      the per-export row limit in force (export), if any
-    object   what was exported or revealed (a file name, a token)
+    object   what was exported or revealed (a file name, a token); for a leak,
+             the number of the export, which its file name contains
     ref      the event's id in its source (log_id or file row)
 
 Each rule returns prompts, not conclusions: someone other than the person a
@@ -42,6 +44,8 @@ prompt is about reviews it (security_cases.py).
          somebody gave themself (V5.7) and each use of the recovery key to hand
          out an engagement's key (V5.8): not an anomaly but a control, somebody
          else looks at it every time
+  DS-09  an exported file was found outside (V5.9, exports.py): a prompt for the
+         person who had exported it, not a finding against them
 
 Thresholds are example parameters (DEFAULTS), not a standard.
 """
@@ -62,6 +66,7 @@ RULES = {
     "DS-07": ("频繁查看完整号码", "Frequent full-number reveals", "Medium"),
     "DS-08": ("临时进入项目、给自己授权或使用恢复密钥", "Emergency access, access given to oneself or "
               "use of the recovery key", "Medium"),
+    "DS-09": ("导出的文件在外部被发现", "An exported file was found outside", "High"),
 }
 DEFAULTS = {
     "fail_count": 5, "fail_window_min": 15, "success_after_min": 30,
@@ -245,7 +250,7 @@ def ds05(events: list[dict], p: dict) -> list[dict]:
         elif k != "login_failed":
             if e["user"] in off:
                 after_off[(e["user"], off[e["user"]])].append(e)
-            elif k in ("admin", "own_access"):      # managing an engagement is not work in it
+            elif k in ("admin", "own_access", "leak"):      # not work in the engagement
                 continue
             elif e.get("member") is False and k in ("view", *SENSITIVE):
                 outside[e["user"]].append(e)
@@ -362,6 +367,30 @@ def ds08(events: list[dict], p: dict) -> list[dict]:
     return out
 
 
+def ds09(events: list[dict], p: dict) -> list[dict]:
+    """One prompt per export: a second report on it is new activity in the same matter."""
+    out, told = [], defaultdict(list)
+    for e in sorted(events, key=lambda x: x["at"]):
+        if e["kind"] == "leak" and e.get("object"):
+            told[e["object"]].append(e)
+    for number, evs in told.items():
+        made = next((x for x in events if x["kind"] == "export"
+                     and number in (x.get("object") or "")), None)
+        who = made["user"] if made else evs[0].get("target")
+        where = "；".join(dict.fromkeys(e.get("detail") or "" for e in evs))
+        out.append(_flag(
+            "DS-09", who, evs[0]["at"], evs,
+            f"{evs[0]['at']:%m-%d %H:%M} 登记：导出 {number}"
+            + (f"（{made['at']:%Y-%m-%d %H:%M}，{made.get('rows') or 0:,} 行）" if made else "")
+            + f"在外部被发现：{where}。请核实文件是怎样流出的，经手的不一定是导出人",
+            msg_en=f"{evs[0]['at']:%m-%d %H:%M} reported: export {number}"
+                   + (f" ({made['at']:%Y-%m-%d %H:%M}, {made.get('rows') or 0:,} rows)"
+                      if made else "")
+                   + f" was found outside: {where}. Find out how it got there; it need not have "
+                     f"been the person who exported it"))
+    return out
+
+
 # ----------------------------------------------------------------- all
 def run(events: list[dict], params: dict | None = None,
         known_users: set[str] | None = None) -> dict:
@@ -416,6 +445,9 @@ def run(events: list[dict], params: dict | None = None,
     note("DS-08", bool(own), f"临时进入项目 {kinds['emergency']} 次，给自己授权 {kinds['own_access']} 次"
          f"，使用恢复密钥 {kinds['recovery']} 次" if own else
          "日志中没有临时进入项目、给自己授权或使用恢复密钥的记录")
+    flags += ds09(evs, p)
+    note("DS-09", bool(kinds["leak"]), f"登记外流 {kinds['leak']} 次" if kinds["leak"]
+         else "日志中没有外流登记")
     flags.sort(key=lambda f: ({"High": 0, "Medium": 1, "Low": 2}[f["severity"]], f["at"]))
     return {"flags": flags, "coverage": cov, "events": len(evs),
             "period": (evs[0]["at"], evs[-1]["at"]) if evs else None}

@@ -17,6 +17,8 @@ engagement databases:
                when (V5.7 - access.py)
   user_keys, engagement_keys, recovery_keys  the keys that open the encrypted
                engagement files of a team folder (V5.8 - sealing.py)
+  exports      every file handed out: its number, by whom, when and what for
+               (V5.9 - exports.py)
 
 Roles (cumulative). They say what a person may do at most; in an engagement
 the lower of this role and the one given there counts:
@@ -94,6 +96,11 @@ CREATE TABLE IF NOT EXISTS engagement_keys (
 CREATE TABLE IF NOT EXISTS recovery_keys (
     key_id INTEGER PRIMARY KEY AUTOINCREMENT, public TEXT, parts INTEGER, created_by TEXT,
     created_at TEXT, replaced_by TEXT, replaced_at TEXT
+);
+CREATE TABLE IF NOT EXISTS exports (
+    number TEXT PRIMARY KEY, at TEXT, username TEXT, eng_key INTEGER, content TEXT, file TEXT,
+    rows INTEGER, level TEXT, purpose TEXT, note TEXT, cells INTEGER, file_hash TEXT,
+    print_hash TEXT, trace_id TEXT, key_id TEXT
 );
 """
 # V5.7. Not in SCHEMA: the table comes together with its first rows (_give_members), or the
@@ -301,8 +308,8 @@ class Registry:
             have = {r[0] for r in c.execute("SELECT name FROM sqlite_master "
                                             "WHERE type='table'")}
             return {"users", "engagements", "access_log", "security_reviews",
-                    "security_settings", "user_keys", "engagement_keys", "recovery_keys"
-                    } <= have and not _missing(c) and not _without_members(c)
+                    "security_settings", "user_keys", "engagement_keys", "recovery_keys",
+                    "exports"} <= have and not _missing(c) and not _without_members(c)
 
     @contextmanager
     def _con(self, write: bool = False):
@@ -594,6 +601,8 @@ class Registry:
         path = os.path.join(self.home, rel)
         tmp = f"{path}.{uuid.uuid4().hex[:8]}.tmp"      # appears complete or not at all
         db.init_db(tmp)
+        with closing(db.connect(tmp)) as c:
+            protect.trace_key(c, create=True)           # V5.9
         os.replace(tmp, path)
         return key
 

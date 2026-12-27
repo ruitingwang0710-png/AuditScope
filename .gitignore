@@ -27,5 +27,6 @@ Thumbs.db
 .pytest_cache/
 .ipynb_checkpoints/
 
-# Engagement databases (V3.7)
+# Engagement databases (V3.7) and fingerprints of exported files (V5.9)
 engagements/
+fingerprints/
