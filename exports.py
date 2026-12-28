@@ -8,14 +8,18 @@ hand_out   the one way out for data. It asks what the file is for, gives it a nu
            marks it, enters it in the register and in the signed log, and only then
            returns it: no file without its entry.
 trace      a file found somewhere against all exports. The same file, its marks or its
-           rows (engines/tracing.py) say which export it comes from.
-report     it was found outside: prompt DS-09, which somebody other than the person who
-           exported it deals with as a case (security_cases.py).
+           rows (engines/tracing.py) say which export it comes from. What has to be done
+           about it is in incidents.py (V6.0).
 
 What a file carries. In sight: the number in the file name, at the foot of each printed page
 and on a sheet of its own with who, when and what for (a file for the client only has its number,
 time and content). Out of sight: a mark in the font colour of every cell. No value, no text and
-no order of rows is changed. A CSV file has no colours; there the rows have to do.
+no order of rows is changed. A CSV file has no colours; there the rows have to do. A Word file has
+its number only.
+
+Since V6.0 the entry also says whom the file concerns: how many people, with how many numbers in
+full, illnesses and wages (engines/exposure.py). Figures only: no name goes into the registry,
+which everybody can read who has the workspace folder.
 
 The register is a table beside the access log. The log row of an export holds a digest of its
 entry, so the log's signatures cover the register, too (check). The fingerprint of the rows is a
@@ -41,6 +45,7 @@ import sqlite3
 import uuid
 import zipfile
 from collections import Counter
+from contextlib import closing
 
 import numpy as np
 
@@ -48,6 +53,7 @@ import access
 import protect
 import registry
 import security
+from engines import docx, exposure
 from engines import tracing as T
 from engines.safe_export import text_only
 from ingest import reader
@@ -55,7 +61,7 @@ from ingest import reader
 FOLDER = "fingerprints"
 LETTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"              # none that is read as another one
 NUMBER = re.compile(rf"EX-[{LETTERS}]{{4}}-[{LETTERS}]{{4}}")
-_LOGGED = re.compile(rf"; ({NUMBER.pattern}); \w+; ([0-9a-f]{{32}})$")
+_LOGGED = re.compile(rf"(?:; (\{{[^{{}}]*\}}))?; ({NUMBER.pattern}); \w+; ([0-9a-f]{{32}})$")
 PURPOSES = {  # purpose: (label, label_en)
     "papers": ("编入审计底稿", "For the audit file"),
     "review": ("项目组内复核", "Review within the team"),
@@ -67,6 +73,8 @@ OUTSIDE = {"client", "authority"}                         # leaves the team: no 
 SAY_MORE = {*OUTSIDE, "other"}
 COLS = ["number", "at", "username", "eng_key", "content", "file", "rows", "level", "purpose",
         "note", "cells", "file_hash", "print_hash", "trace_id", "key_id"]
+SCOPE = "scope"                                           # V6.0, NULL in an entry from before
+INFO = "导出信息"                                          # the sheet that hand_out adds
 MAX_BYTES = 300 * 1024 * 1024                             # a found file, unpacked
 SAMPLE = 3000                                             # cells and rows compared per sheet,
 FIRST = 600                                               # and cells at a first look
@@ -77,12 +85,21 @@ ALL = 0.98                                                # of a sheet: no other
 # ----------------------------------------------------------------- the register
 def register(reg) -> list[dict]:
     """All exports, the newest first."""
+    cols = [*COLS, SCOPE]
     with reg._con() as c:
-        rows = c.execute(f"SELECT {', '.join(COLS)} FROM exports ORDER BY at DESC, rowid DESC")
-        return [dict(zip(COLS, r)) for r in rows]
+        rows = c.execute(f"SELECT {', '.join(cols)} FROM exports ORDER BY at DESC, rowid DESC")
+        return [dict(zip(cols, r)) for r in rows]
+
+
+def scope(row: dict) -> dict | None:
+    """Whom an export concerns, as exposure.counts gives it, without what is 0; None if nobody has
+    looked (before V6.0, or a file that cannot be read)."""
+    return json.loads(row[SCOPE]) if row[SCOPE] else None
 
 
 def _digest(row: dict) -> str:
+    """Without the scope: a colleague's V5.9 on the same folder does not know it, and would take
+    the entry for an altered one. The log has it in the clear."""
     text = json.dumps([row[k] for k in COLS], ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
 
@@ -92,13 +109,14 @@ def check(reg, rows: list[dict] | None = None) -> list[tuple[str, str]]:
     are edits past the program; "lost" has a fingerprint but no entry: OneDrive put another
     computer's registry in place of the one it was entered in."""
     rows = register(reg) if rows is None else rows
-    said = {m[1]: m[2] for r in reg.access_log(limit=None) if r["event"] == "export"
+    said = {m[2]: (m[3], m[1]) for r in reg.access_log(limit=None) if r["event"] == "export"
             and (m := _LOGGED.search(r["detail"] or ""))}
     have = {r["number"] for r in rows}
     folder = os.path.join(reg.home, FOLDER)
     kept = {f[:-3] for f in os.listdir(folder) if f.endswith(".fp")} \
         if os.path.isdir(folder) else set()
-    return ([(r["number"], "changed") for r in rows if said.get(r["number"]) != _digest(r)]
+    return ([(r["number"], "changed") for r in rows
+             if said.get(r["number"]) != (_digest(r), r[SCOPE])]
             + [(n, "missing") for n in sorted(said.keys() - have)]
             + [(n, "lost") for n in sorted(kept - have - said.keys())])
 
@@ -139,13 +157,13 @@ def _new_number(reg) -> str:
 
 
 def _stamp(data: bytes, row: dict, name: str, engagement: str, tz: str, key: bytes) -> tuple:
-    """The workbook with its number and marks, its entries as they were, and the cells marked."""
+    """The workbook with its number and marks, its texts as they were, and the cells marked."""
     from openpyxl import load_workbook
     from openpyxl.packaging.custom import StringProperty
     from openpyxl.styles import Alignment, Font
     wb = load_workbook(io.BytesIO(data))
-    entries = T.entries([T.plain(v) for v in r] for ws in wb.worksheets
-                        for r in ws.iter_rows(values_only=True))
+    texts = [[[T.written(v) for v in r] for r in ws.iter_rows(values_only=True)]
+             for ws in wb.worksheets]
     number, at = row["number"], f"{access.local(row['at'], tz):%Y-%m-%d %H:%M}"
     level = security.policy()["levels"][row["level"]]
     said = [("导出编号 / Export number", number), ("导出时间 / Time", at),
@@ -164,7 +182,7 @@ def _stamp(data: bytes, row: dict, name: str, engagement: str, tz: str, key: byt
                   "请只交给有权查看的人，用完删除。\nThis file carries a number and marks out of "
                   "sight: from a part of it, the export can be found. Pass it on only to people "
                   "who may see it, and delete it after use.")
-    ws = wb.create_sheet("导出信息")
+    ws = wb.create_sheet(INFO)
     for r in [*((k, v) for k, v in said if v not in ("", None)), (notice,)]:
         ws.append(r)
     for r in ws.iter_rows():
@@ -184,7 +202,23 @@ def _stamp(data: bytes, row: dict, name: str, engagement: str, tz: str, key: byt
     cells = T.put_marks(wb, T.export_key(key, number))
     buf = io.BytesIO()
     wb.save(buf)
-    return buf.getvalue(), entries, cells
+    return buf.getvalue(), texts, cells
+
+
+def _tables(data: bytes) -> list[list] | None:
+    """The texts of an engagement's database, each table with its headings; None if it is none."""
+    out = []
+    with closing(sqlite3.connect(":memory:")) as c:
+        try:
+            c.deserialize(data)
+            for (name,) in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name "
+                                     "NOT LIKE 'sqlite_%'").fetchall():
+                rows = c.execute(f'SELECT * FROM "{name}"')
+                out.append([[d[0] for d in rows.description], *([
+                    "" if isinstance(v, bytes) else T.written(v) for v in r] for r in rows)])
+        except sqlite3.Error:
+            return None
+    return out
 
 
 def ask(purpose: str | None, note: str) -> str:
@@ -197,16 +231,28 @@ def ask(purpose: str | None, note: str) -> str:
     return note
 
 
+def on_hold(reg, by: str, eng_key: int | None) -> None:
+    """Refuses an export that is stopped while a leak is dealt with (V6.0)."""
+    import incidents                                      # it needs this module as well
+    if held := incidents.hold_on(reg, by, eng_key):
+        raise ValueError(f"导出已暂停：正在处置外流事件 {held['number']}，"
+                         f"{'你' if held['user'] else '这个项目'}的导出要等解除后才能继续。"
+                         f"设置人：{held['by']}")
+
+
 def hand_out(reg, *, by: str, name: str, content: str, file: str, data: bytes,
              rows: int | None, purpose: str | None, note: str = "", level: str = "L3",
              cap: int | None = None, eng_key: int | None = None, engagement: str = "",
-             key: bytes | None = None) -> dict:
+             key: bytes | None = None, concerns: dict | None = None) -> dict:
     """
     The file as it may leave: its entry with "data". content: what it is, as the log names it;
     key: protect.trace_key of the engagement, None in a copy that has none (then no fingerprint
-    is kept, and only the marks tell where the file came from). Raises ValueError if anything is
+    is kept, and only the marks tell where the file came from). concerns: whom a letter about a
+    leak concerns; it may leave while other exports are stopped. Raises ValueError if anything is
     missing or cannot be recorded: then there is no file.
     """
+    if concerns is None:
+        on_hold(reg, by, eng_key)
     note, k = ask(purpose, note), protect.keys()
     number = _new_number(reg)
     stem, ext = os.path.splitext(file)
@@ -214,12 +260,21 @@ def hand_out(reg, *, by: str, name: str, content: str, file: str, data: bytes,
            "content": content, "file": f"{stem}_{number}{ext}", "rows": rows, "level": level,
            "purpose": purpose, "note": note, "cells": 0, "file_hash": None, "print_hash": None,
            "trace_id": None, "key_id": k.fingerprint}
-    entries: list = []
+    texts, entries, tz = None, [], reg.security_settings()["timezone"]
     if ext == ".xlsx":
-        tz = reg.security_settings()["timezone"]
-        data, entries, row["cells"] = _stamp(data, row, name, engagement, tz, k.mark_key)
+        data, texts, row["cells"] = _stamp(data, row, name, engagement, tz, k.mark_key)
     elif ext == ".csv":
-        entries = [r for s in _read(data, file)[0] for r in s["rows"]]
+        texts = [s["texts"] for s in _read(data, file)[0]]
+    elif ext == ".docx":
+        data = docx.with_foot(data, f"{number}  {access.local(row['at'], tz):%Y-%m-%d %H:%M}")
+    elif ext == ".db":
+        texts = _tables(data)
+    if ext in (".xlsx", ".csv"):
+        entries = T.entries(r for some in texts for r in some)
+    if concerns is None and texts is not None:
+        concerns = exposure.counts(exposure.concerns(texts))
+    row[SCOPE] = None if concerns is None else json.dumps(
+        {x: n for x, n in concerns.items() if n and x != "rows"})
     row["file_hash"] = hashlib.sha256(data).hexdigest()
     key = key if eng_key is not None else k.trace_key
     kept = T.fingerprint(T.Hashes(key).rows(entries)) if key and entries else None
@@ -234,10 +289,11 @@ def hand_out(reg, *, by: str, name: str, content: str, file: str, data: bytes,
                 f.write(kept)
             os.replace(part, path)
         with reg.write() as c:
-            c.execute(f"INSERT INTO exports ({', '.join(COLS)}) VALUES "
-                      f"({', '.join('?' * len(COLS))})", [row[x] for x in COLS])
-            registry.append_log(c, by, "export", f"{content}; {number}; {purpose}; {_digest(row)}",
-                                eng_key=eng_key, obj=row["file"], rows=rows, cap=cap)
+            c.execute(f"INSERT INTO exports ({', '.join(row)}) VALUES "
+                      f"({', '.join('?' * len(row))})", [*row.values()])
+            registry.append_log(c, by, "export", "; ".join(
+                [content, *([row[SCOPE]] if row[SCOPE] else []), number, purpose, _digest(row)]),
+                eng_key=eng_key, obj=row["file"], rows=rows, cap=cap)
     except (OSError, sqlite3.Error) as e:
         if os.path.exists(path):
             os.remove(path)
@@ -246,28 +302,29 @@ def hand_out(reg, *, by: str, name: str, content: str, file: str, data: bytes,
 
 
 # ----------------------------------------------------------------- a file that was found
-def _pasted(text: str) -> list[tuple[str, ...]]:
+def _pasted(text: str) -> list[list[str]]:
     """Lines somebody copied or typed: cells apart by tabs, or else by commas or wider gaps."""
     out = []
     for line in text.splitlines():
         if "\t" not in line:
             line = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", line)            # 1,265,100.00
             line = re.sub(r"\s*[,;|，；]\s*|\s{2,}", "\t", line.strip())
-        out.append([T.plain(v) for v in line.split("\t")])
-    return T.entries(out)
+        out.append([T.written(v) for v in line.split("\t")])
+    return out
 
 
 def _read(content: bytes, name: str) -> tuple[list[dict], set[str]]:
-    """The sheets of a file, each with its entries and what its cells carry, and the numbers written
-    anywhere in it: in a cell, at the foot of a page, in the properties or in the file name."""
+    """The sheets of a file, each with its texts, its entries and what its cells carry, and the
+    numbers written anywhere in it: in a cell, at the foot of a page, in the properties or in the
+    file name. A Word file has no sheets."""
     numbers = set(NUMBER.findall(name.upper()))
     pattern = NUMBER.pattern.encode()
     if not content.startswith(b"PK"):
         numbers |= {n.decode() for n in re.findall(pattern, content)}
         ext = os.path.splitext(name)[1].lower()
         book = reader.read_workbook(content, name if ext in (".xls", ".csv") else name + ".txt")
-        return [{"name": s.name, "rows": T.entries([T.plain(v) for v in r] for r in s.rows),
-                 "seen": set()} for s in book.sheets], numbers
+        return [_sheet(s.name, [[T.written(v) for v in r] for r in s.rows])
+                for s in book.sheets], numbers
     from openpyxl import load_workbook
     with zipfile.ZipFile(io.BytesIO(content)) as z:
         if sum(i.file_size for i in z.infolist()) > MAX_BYTES:
@@ -275,6 +332,8 @@ def _read(content: bytes, name: str) -> tuple[list[dict], set[str]]:
         for i in z.infolist():
             if i.filename.endswith(".xml"):
                 numbers |= {n.decode() for n in re.findall(pattern, z.read(i))}
+        if docx.BODY in z.namelist():
+            return [], numbers
     wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
     sheets = []
     try:
@@ -282,14 +341,38 @@ def _read(content: bytes, name: str) -> tuple[list[dict], set[str]]:
             ws.reset_dimensions()                         # other programs write wrong ones
             texts, seen = [], set()
             for r in ws.iter_rows(max_row=reader.MAX_ROWS):
-                texts.append([T.plain(cell.value) for cell in r])
+                texts.append([T.written(cell.value) for cell in r])
                 for cell, text in zip(r, texts[-1]):
                     if text and (bits := T.seen_bits(cell.font.color)):
-                        seen.add((text, bits))
-            sheets.append({"name": ws.title, "rows": T.entries(texts), "seen": seen})
+                        seen.add((text.lower(), bits))
+            sheets.append(_sheet(ws.title, texts, seen))
     finally:
         wb.close()
     return sheets, numbers
+
+
+def _sheet(name: str, texts: list[list[str]], seen=()) -> dict:
+    return {"name": name, "texts": texts, "rows": T.entries(texts), "seen": set(seen)}
+
+
+def _found(content: bytes | str, name: str) -> tuple[list[dict], set[str]]:
+    """As _read, also for text that somebody has pasted."""
+    if isinstance(content, str):
+        return [_sheet(name, _pasted(content))], set(NUMBER.findall(content.upper()))
+    try:
+        return _read(content, name)
+    except Exception as e:                                # noqa: BLE001 - a file from anywhere
+        raise ValueError(f"无法读取这个文件（{e}）：文件可能已损坏或设有密码") from e
+
+
+def concerns(content: bytes | str, name: str) -> dict:
+    """Whom and what a file concerns that was found, with names (engines/exposure.py). They are
+    shown to whoever deals with the leak, and nowhere kept."""
+    return _concerns(_found(content, name)[0])
+
+
+def _concerns(sheets: list[dict]) -> dict:
+    return exposure.concerns(s["texts"] for s in sheets if s["name"] != INFO)
 
 
 def _even(items: list, n: int) -> list:
@@ -386,21 +469,17 @@ def trace(reg, content: bytes | str, name: str, by: str, keys: list[bytes],
     a hit is the export's entry with
       how     file: the very same file; marks; rows: a clue; number: only its number is written
       fits/of cells or rows; sheets; whole; group; chance
-    Each search is logged before its result is returned.
+    and, if there are any, "concerns": whom the file concerns. Each search is logged before its
+    result is returned.
     """
     k, exps, skipped = protect.keys(), register(reg), Counter()
     entry = {e["number"]: e for e in exps}
+    sheets, numbers = _found(content, name)
     if isinstance(content, str):
-        numbers, typed = set(NUMBER.findall(content.upper())), number_in(content)
+        typed = number_in(content)
         if typed in entry or typed and "EX" in content.upper():      # not each date typed alone
             numbers.add(typed)
-        sheets = [{"name": name, "rows": _pasted(content), "seen": set()}]
         content = content.encode("utf-8")
-    else:
-        try:
-            sheets, numbers = _read(content, name)
-        except Exception as e:                            # noqa: BLE001 - a file from anywhere
-            raise ValueError(f"无法读取这个文件（{e}）：文件可能已损坏或设有密码") from e
     sha = hashlib.sha256(content).hexdigest()
     hits = {e["number"]: {"how": "file", "fits": 1, "of": 1, "sheets": []} for e in exps
             if e["file_hash"] == sha}
@@ -419,15 +498,5 @@ def trace(reg, content: bytes | str, name: str, by: str, keys: list[bytes],
         for h in found[:5]) or ("a file of the client's" if given else "no match"), obj=name)
     return {"hits": found, "received": given, "unknown": unknown, "skipped": +skipped, "hash": sha,
             "rows": sum(len(s["rows"]) for s in sheets),
-            "marked": sum(len(s["seen"]) for s in sheets)}
-
-
-def report(reg, number: str, where: str, by: str) -> None:
-    """The export was found outside: prompt DS-09 for the person who made it."""
-    where = " ".join((where or "").split())
-    row = next((r for r in register(reg) if r["number"] == number), None)
-    if not row:
-        raise ValueError("登记中没有这个导出编号")
-    if len(where) < protect.MIN_REASON:
-        raise ValueError(f"请说明在哪里、怎样发现的（至少 {protect.MIN_REASON} 个字）")
-    reg.log(by, "leak reported", f"{row['username']}: {where}", eng_key=row["eng_key"], obj=number)
+            "marked": sum(len(s["seen"]) for s in sheets),
+            "concerns": _concerns(sheets) if found and sheets else None}

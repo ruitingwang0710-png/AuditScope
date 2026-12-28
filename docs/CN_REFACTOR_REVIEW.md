@@ -500,6 +500,37 @@ V5.7、V5.8 管的是谁能打开项目；导出后的文件是普通文件，�
 | 登记文件外流后生成 DS-09 提示，由导出人以外的人作为案件处理 | `exports.report`、`behaviour.ds09` | `test_a_leak_is_a_prompt_for_somebody_else`、`test_reporting_is_no_work_in_the_engagement`、`test_a_leak_is_looked_into_by_somebody_else` |
 | 导出登记与已签名的操作日志逐条核对，被修改、删除或同步丢失的列出编号 | `exports.check`、`security.open_items` | `test_the_entry_and_the_signed_log_belong_together`、`test_an_edit_of_the_register_shows`、`test_an_altered_register_is_shown`、`test_a_damaged_or_missing_fingerprint_is_said` |
 
+### 已完成（V6.0）：泄露事件处置
+
+V5.9 能查出外流的是哪一次导出，查到之后要告诉谁、什么时限、谁来决定，系统里没有。V6.0 先核实法规原文，再做成可以逐项办理的流程。
+没有新增依赖。
+
+核实的法规（条文大意、施行起止日期和官方网址见 `data/incident_rules.json`，核实日期 2026-12-27）：
+
+| 法规 | 施行 | 用到的条文 |
+|---|---|---|
+| 《个人信息保护法》 | 2021-11-01 | 第二十八条、第五十七条、第五十九条 |
+| 《网络数据安全管理条例》（国务院令第790号） | 2025-01-01 | 第十一条 |
+| 《国家网络安全事件报告管理办法》 | 2025-11-01 | 第四条、第七条、第八条、附件 |
+| 《会计师事务所数据安全管理暂行办法》（财会〔2024〕6号） | 2024-10-01 | 第二条、第八条、第十七条 |
+| 《注册会计师法》 | 现行；修改决定 2027-01-01 起施行 | 第十九条，2027 年起为第二十一条 |
+| 《小型个人信息处理者个人信息保护简化措施规定》 | 2026-09-01 | 第十六条 |
+
+| 功能 | 位置 | 测试（`test_v60_scope.py`、`test_v60_incidents.py`、`test_v60_incidents_pages.py`） |
+|---|---|---|
+| 算出文件涉及多少人：人员列、摘要中的姓名、完整的证件号和账号、与医疗和收入有关的人；只保存数字，不保存姓名 | `exposure.concerns`、`counts`、`people.named_in` | `test_the_people_in_a_ledger`、`test_a_person_named_in_a_summary`、`test_words_and_places_are_no_persons`、`test_only_figures_are_kept`、`test_no_name_of_a_person_concerned_is_kept` |
+| 每次导出时统计并登记，写入已签名的日志；同事的 V5.9 不会因此误报登记被改动 | `exports.hand_out`、`scope`、`check` | `test_what_is_found_counts_as_what_was_exported`、`test_the_scope_is_in_the_signed_log`、`test_a_colleagues_v59_on_the_same_folder_raises_no_alarm` |
+| 九项义务，按发现之日施行的版本引用条文；只有法规写明小时数或天数的才列为法定时限 | `duties.duties`、`cite`、`deadline` | `test_what_has_to_be_done`、`test_the_version_in_force_when_it_was_found`、`test_every_rule_can_be_looked_up`、`test_until_when`、`test_four_hours_for_a_large_leak` |
+| 不知道的显示“待判断”；没有认出个人信息的，须由人确认 | `duties.duties`、`incidents.figures` | `test_that_nobody_is_concerned_is_for_a_person_to_say`、`test_an_export_from_before_nobody_has_counted`、`test_a_number_off_a_print_counts_nobody` |
+| 不办理的须由另一人同意，事实有变化时作废；导出人不参与处置，结案由没有参与处置的人办理 | `incidents.skip`、`agree`、`close`、`able` | `test_two_people_leave_something_out`、`test_new_facts_undo_it`、`test_whoever_exported_it_takes_no_part`、`test_who_closes_it` |
+| 时限从最早一次发现起算；再次发现归入同一事件 | `incidents.report`、`_apply` | `test_found_again`、`test_after_closing_it_is_a_new_incident`、`test_the_times_are_those_of_the_workspace` |
+| 暂停导出人或整个项目的导出，解除后恢复；处置用的文稿不受影响 | `incidents.hold`、`hold_on`、`exports.on_hold` | `test_exports_are_stopped`、`test_nobody_lifts_their_own_stop`、`test_the_letters_leave_while_exports_are_stopped` |
+| 四种文稿（Word）：不知道的内容标黄；对外的文稿不写本所人员姓名 | `notices.py`、`docx.build` | `test_the_letter_to_the_client`、`test_the_report_to_the_authority`、`test_a_letter_that_leaves_the_firm_names_nobody_of_the_team`、`test_a_word_file` |
+| 每一步与已签名的操作日志核对；写坏的记录不影响其他功能 | `incidents.check`、`_sum` | `test_an_altered_step_is_found`、`test_a_damaged_step_stops_nothing`、`test_an_altered_step_is_shown` |
+| 演练：流程相同，不提示、不真的暂停 | `incidents.report`、`hold_on` | `test_a_drill_stops_and_prompts_nothing`、`test_a_drill_on_the_page` |
+| 项目概览列出处置中的事件和超期事项；运营报告增加“外流事件” | `security.open_items`、`_leaks` | `test_what_is_open_is_on_the_overview`、`test_the_operations_report_has_them` |
+| 更正：以日期开头的单据号曾可能被当作银行卡号 | `sensitive_scan._SERIAL` | `test_a_number_that_begins_with_a_date_is_no_card` |
+
 ### 未完成
 
 | 内容 | 阶段 | 说明 |

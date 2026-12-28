@@ -18,11 +18,14 @@ import streamlit as st
 from openpyxl.styles import Font
 from openpyxl.styles.colors import Color
 
+import access
 import db
 import demo_cn as D
 import exports as X
+import incidents
 import planning
 import protect
+import registry
 import security
 import security_cases as SC
 import workspace
@@ -277,10 +280,10 @@ def test_numbers_do_not_follow_each_other(desk):
 def test_the_entry_and_the_signed_log_belong_together(desk):
     r = desk.table(note="抽查", cap=10_000)
     log, entry = desk.reg.access_log(1)[0], X.register(desk.reg)[0]
-    assert {k: r[k] for k in X.COLS} == entry
+    assert {k: r[k] for k in [*X.COLS, X.SCOPE]} == entry
     assert (log["event"], log["object"], log["rows"], log["cap"], log["eng_key"]) == (
         "export", r["file"], 1, 10_000, 1)
-    assert log["detail"].startswith(f"{JOURNAL}; {r['number']}; review; ")
+    assert log["detail"].startswith(f"{JOURNAL}; {r[X.SCOPE]}; {r['number']}; review; ")
     assert "抽查" not in log["detail"] and desk.reg.verify_log()["ok"]
     assert X.check(desk.reg) == []
 
@@ -814,6 +817,12 @@ def prompts(reg) -> list[dict]:
     return [f for f in flags if f["rule"] == "DS-09"]
 
 
+def leak(reg, number: str, where: str, by: str) -> str:
+    """Found just now."""
+    now = access.local(registry._utc_now(), reg.security_settings()["timezone"])
+    return incidents.report(reg, number, now, where, by)
+
+
 def test_a_leak_is_a_prompt_for_somebody_else(desk):
     for u in ("rev", "prep"):
         desk.reg.create_user(u, u.title(), "Reviewer", "only-for-this-test", by="lead")
@@ -821,8 +830,8 @@ def test_a_leak_is_a_prompt_for_somebody_else(desk):
     assert prompts(desk.reg) == []
     for where, number in (("", r["number"]), ("网盘上看到的", "EX-0000-0000")):
         with pytest.raises(ValueError):
-            X.report(desk.reg, number, where, "rev")
-    X.report(desk.reg, r["number"], "客户说在网盘上看到了这份表", "rev")
+            leak(desk.reg, number, where, "rev")
+    leak(desk.reg, r["number"], "客户说在网盘上看到了这份表", "rev")
     f, = prompts(desk.reg)
     assert (f["user"], f["severity"], f["events"]) == ("prep", "High", 1)
     assert r["number"] in f["message"] and "网盘" in f["message"] and "网盘" in f["message_en"]
@@ -830,7 +839,7 @@ def test_a_leak_is_a_prompt_for_somebody_else(desk):
     with pytest.raises(ValueError):                        # not the person it is about
         SC.file(desk.reg, f, "prep", st)
     SC.file(desk.reg, f, "rev", st)
-    X.report(desk.reg, r["number"], "又在一个聊天群里出现", "rev")
+    leak(desk.reg, r["number"], "又在一个聊天群里出现", "rev")
     g, = prompts(desk.reg)                                 # the same matter
     assert (g["flag_key"], g["events"]) == (f["flag_key"], 2) and "聊天群" in g["message"]
 
@@ -840,7 +849,7 @@ def test_reporting_is_no_work_in_the_engagement(desk):
     desk.reg.create_user("boss", "Boss", "Admin", "only-for-this-test", by="lead")
     r = desk.table()
     desk.reg.set_engagement_status(1, "Archived", by="lead")
-    X.report(desk.reg, r["number"], "在网盘上看到", "boss")
+    leak(desk.reg, r["number"], "在网盘上看到", "boss")
     desk.trace(r["data"])
     st = desk.reg.security_settings()
     flags = security.run_rules(security.workspace_events(desk.reg, st), "live", st)["flags"]

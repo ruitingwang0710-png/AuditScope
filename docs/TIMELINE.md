@@ -314,6 +314,33 @@ Deliverables:
       reviewer that rejected everything, and look-ups that missed the recorded
       misstatements
 
+### V6.0 - dealing with a leak (done)
+- [x] V5.9 names the export that a leaked file comes from, and stopped there. Whom it concerns,
+      who has to be told, by when and who decides that was left to memory. Module 15 has a tab
+      "Incidents" for it now
+- [x] The rules were read at their source first. Each duty cites its articles in the version in
+      force on the day of discovery. A time is called a legal one only where a rule gives hours
+      or days (4 hours, 30 days); where it says "promptly" the firm's own target is shown as such
+- [x] Whom a file concerns: people in columns and in summaries, ID card, bank card and phone
+      numbers, and what a ledger gives away in passing ("工伤赔偿 王芳"). Every export is counted
+      before it leaves. Only figures are kept: everybody who has the folder can read the registry
+- [x] Names in summaries are told by the words beside them, without a new package. On the last set
+      of made-up ledgers, written after the rules were final: 92% of the people found, 99% of the
+      names right. So the page says "at least", and a person looks through the list
+- [x] Nine duties: to be done, to be judged, or not applicable, and what is not known is asked.
+      Leaving one out takes a second person, and new facts undo it. Whoever exported the file
+      takes no part, and somebody who has not worked on it closes the case
+- [x] The exports of a person or from an engagement can be stopped meanwhile. Drafts of the letters
+      to the client, the authority and the people concerned and of the internal report, in Word,
+      without a library for it. Drills, which prompt and stop nothing
+- [x] Found by the tests: a draft made before the first measure was recorded crashed the page; the
+      time ran from the last time the file was seen, not from the first; masked card numbers with
+      blanks were overlooked. Found in the browser: a name in Latin letters lost its capitals on
+      the way into the letter
+- [x] 167 new tests (1,347 in total); 143 faults put into the code one at a time, 19 of which
+      the tests did not notice at first. Recording a leak, its facts, a letter and a drill were tried
+      in the browser as well
+
 ### V5.9 - exports that can be traced (done)
 - [x] V5.7 and V5.8 decide who opens an engagement; what was exported from it could be passed on
       and nothing told one file from another. Now every file with data leaves through one door,

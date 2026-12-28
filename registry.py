@@ -18,7 +18,9 @@ engagement databases:
   user_keys, engagement_keys, recovery_keys  the keys that open the encrypted
                engagement files of a team folder (V5.8 - sealing.py)
   exports      every file handed out: its number, by whom, when and what for
-               (V5.9 - exports.py)
+               (V5.9 - exports.py); from V6.0 also how many people it concerns
+  incident_steps  what was done about a file that got out, step by step (V6.0 -
+               incidents.py)
 
 Roles (cumulative). They say what a person may do at most; in an engagement
 the lower of this role and the one given there counts:
@@ -102,6 +104,10 @@ CREATE TABLE IF NOT EXISTS exports (
     rows INTEGER, level TEXT, purpose TEXT, note TEXT, cells INTEGER, file_hash TEXT,
     print_hash TEXT, trace_id TEXT, key_id TEXT
 );
+CREATE TABLE IF NOT EXISTS incident_steps (
+    step_id INTEGER PRIMARY KEY AUTOINCREMENT, number TEXT, at TEXT, username TEXT, step TEXT,
+    data TEXT
+);
 """
 # V5.7. Not in SCHEMA: the table comes together with its first rows (_give_members), or the
 # engagements of an earlier version would be closed to everybody for a moment.
@@ -130,16 +136,18 @@ CASE_COLUMNS = [
 # V5.8: the salt of the password that the person chose themself. When somebody else sets another
 # one it is emptied, or by an older version left as it was: then it does not fit the salt.
 USER_COLUMNS = [("chosen", "TEXT")]
+EXPORT_COLUMNS = [("scope", "TEXT")]                                                     # V6.0
 SECURITY_DEFAULTS = {"export_cap": 10_000, "timezone": "Asia/Shanghai", "rule_params": {},
                      "case_sla_days": {"High": 1, "Medium": 3, "Low": 5},
-                     "access_review_days": 90, "unused_access_days": 60}
+                     "access_review_days": 90, "unused_access_days": 60,
+                     "incident_hours": 24}
 
 
 def _missing(c) -> list[tuple[str, str, str]]:
     """(table, column, type) still to be added to a registry from an earlier version."""
     out = []
     for table, cols in (("access_log", LOG_COLUMNS), ("security_reviews", CASE_COLUMNS),
-                        ("users", USER_COLUMNS)):
+                        ("users", USER_COLUMNS), ("exports", EXPORT_COLUMNS)):
         have = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
         out += [(table, n, t) for n, t in cols if n not in have]
     return out
@@ -309,7 +317,8 @@ class Registry:
                                             "WHERE type='table'")}
             return {"users", "engagements", "access_log", "security_reviews",
                     "security_settings", "user_keys", "engagement_keys", "recovery_keys",
-                    "exports"} <= have and not _missing(c) and not _without_members(c)
+                    "exports", "incident_steps"} <= have and not _missing(c) \
+                and not _without_members(c)
 
     @contextmanager
     def _con(self, write: bool = False):
@@ -442,6 +451,8 @@ class Registry:
         if key in ("access_review_days", "unused_access_days") and not (
                 isinstance(value, int) and 7 <= value <= 366):
             raise ValueError("天数须为 7 – 366 天")
+        if key == "incident_hours" and not (isinstance(value, int) and 1 <= value <= 168):
+            raise ValueError("内部目标须为 1 – 168 小时")
         old = self.security_settings().get(key)
         with self._con(write=True) as c:
             if not self.team:

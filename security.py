@@ -14,7 +14,8 @@ Reads the databases and logs and feeds the pure engines:
   exports     detail data (journal lines, bank transactions) for export,
               masked, refused above the per-export row limit
   operation   (V4.6) prompts with their cases (security_cases.py), what other
-              parameters would have prompted, the report for a period
+              parameters would have prompted, the report for a period, with the
+              files that got out (V6.0, incidents.py)
 """
 from __future__ import annotations
 
@@ -220,7 +221,7 @@ LIVE_KIND = {"sign-in": "login", "failed sign-in": "login_failed", "sign-out": "
                               "member removed", "emergency access ended", "access reviewed",
                               "check-out released", "key given", "file encrypted",
                               "file key replaced", "older file continued", "readable file accepted",
-                              "opened with the recovery key"), "admin"),
+                              "opened with the recovery key", "incident step"), "admin"),
              "recovery key used": "recovery", "leak reported": "leak"}
 
 
@@ -516,9 +517,15 @@ def ops_report(reg, res: dict, cases: list[dict], source: str, settings: dict, s
     head += [(zh, fig[k]) for k, zh, _ in FIGURES]
     state = [f"{len(chain['problems'])} 处问题"] * bool(chain["problems"]) + [
         f"{len(chain['unchecked'])} 条由另一把密钥签名，无法校验"] * bool(chain["unchecked"])
+    leaks = _leaks(reg, settings, start, end) if source == "live" else []
+    if leaks:
+        real = [x for x in leaks if not x[0]["演练"]]
+        head += [("外流事件", f"本期 {sum(new for _x, new, _o in real)} 件，期末未结案 "
+                          f"{sum(left for _x, _n, left in real)} 件"),
+                 ("外流事件演练", f"本期 {sum(new for x, new, _o in leaks if x['演练'])} 次")]
     head += [("操作日志校验", "；".join(state) or "完整"),
              ("最新一条日志的签名", chain["head"] or "")]
-    head += [("说明", "概览为期末时点的数字；案件清单、规则效果和整改跟踪为导出时的状态。提示不是结论。误报率只在已处置满 "
+    head += [("说明", "概览为期末时点的数字；案件清单、规则效果、整改跟踪和外流事件为导出时的状态。提示不是结论。误报率只在已处置满 "
               f"{R.MIN_DECIDED} 件时计算；期限按周一至周五计，未考虑法定节假日。")]
     listed = [x for x in cases if not x.get("opened_at") or x["opened_at"].date() <= end]
     case_rows = [{
@@ -559,6 +566,7 @@ def ops_report(reg, res: dict, cases: list[dict], source: str, settings: dict, s
         for name, rows, cols in (
                 ("概览", head, ["项目", "内容"]), ("案件清单", case_rows, None),
                 ("规则效果", rule_rows, None), ("整改跟踪", act_rows, None),
+                *([("外流事件", [x for x, *_ in leaks], None)] if leaks else []),
                 ("规则覆盖", cov, None), ("参数", par_rows, None), ("参数变更", chg, None)):
             df = pd.DataFrame(rows, columns=cols) if rows else pd.DataFrame({"说明": ["本期没有记录"]})
             df.to_excel(w, sheet_name=name, index=False)
@@ -570,6 +578,35 @@ def ops_report(reg, res: dict, cases: list[dict], source: str, settings: dict, s
                 ws.column_dimensions[col[0].column_letter].width = min(max(width + 2, 8), 60)
         text_only(w.book)
     return buf.getvalue()
+
+
+def _leaks(reg, settings: dict, start: dt.date, end: dt.date) -> list[tuple[dict, bool, bool]]:
+    """(its row, reported in the period?, open at its end?) for each incident that was reported by
+    then. The row has it as it stands now."""
+    import exports
+    import incidents                             # both need this module as well
+    made, tz, out = {r["number"]: r for r in exports.register(reg)}, settings["timezone"], []
+
+    def when(at):
+        return f"{access.local(at, tz):%Y-%m-%d %H:%M}" if at else ""
+
+    for x in incidents.listing(reg):
+        opened = access.local(x["opened_at"], tz)
+        if opened.date() > end:
+            continue
+        ds = incidents.duties(x, made.get(x["export"]), settings)
+        far = incidents.progress(ds)
+        most = incidents.figures(x, made.get(x["export"]))["most"]
+        ended = x["closed"] or {}
+        out.append(({
+            "事件": x["number"], "演练": "是" if x["drill"] else "", "导出编号": x["export"],
+            "导出人": x["exporter"], "发现时间": when(x["found_at"]), "登记时间": when(x["opened_at"]),
+            "整份文件涉及人数": "未知" if most is None else most, "负责人": x["handler"] or "",
+            "已办理的义务": f"{far['all'] - far['left']}/{far['all']}",
+            "超期": sum(d["late"] for d in ds), "结案时间": when(ended.get("at")),
+            "原因": ended.get("cause", ""), "教训和改进": ended.get("lessons", "")},
+            _on(opened, start, end), not ended or access.local(ended["at"], tz).date() > end))
+    return out
 
 
 # ----------------------------------------------------------------- controlled exports
@@ -668,6 +705,18 @@ def open_items(c, reg, settings: dict | None = None, me: str | None = None) -> l
         item("High", f"{len(wrong)} 次导出的登记与操作日志不一致",
              f"Exports whose entry differs from the access log: {len(wrong)}")
     st_ = settings or reg.security_settings()
+    import incidents
+    if odd := incidents.check(reg):
+        item("High", f"{len(odd)} 起外流事件的记录与操作日志不一致",
+             f"Incidents whose steps differ from the access log: {len(odd)}")
+    for x in incidents.pending(reg, st_, me) if me else ():
+        says = [("未指定负责人", "nobody assigned")] * (not x["handler"]) + [
+            (f"超期 {x['late']} 项", f"{x['late']} overdue")] * bool(x["late"]) + [
+            (f"{x['waits']} 项等第二人同意", f"{x['waits']} to be agreed")] * bool(x["waits"])
+        if x["next"]:
+            says.append((f"下一个时限 {x['next']:%m-%d %H:%M}", f"next due {x['next']:%m-%d %H:%M}"))
+        item("High", f"外流事件 {x['number']} 处置中：" + "，".join(zh for zh, _en in says),
+             f"Leak {x['number']} being dealt with: " + ", ".join(en for _zh, en in says))
     res = run_rules(workspace_events(reg, st_), "live", st_,
                     {u["username"] for u in reg.list_users()})
     cases, _ = case_views(reg, res["flags"], "live", st_)

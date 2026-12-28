@@ -66,7 +66,7 @@ TPL = os.path.join(HERE, "data", "templates")
 
 st.set_page_config(page_title="AuditScope", page_icon=":material/fact_check:",
                    layout="wide")
-APP_VERSION = "5.9.0"
+APP_VERSION = "6.0.0"
 st.session_state["_run_at"] = time.monotonic()         # when this click came: pages_cn.Once
 
 # ============================================================ Language + display labels

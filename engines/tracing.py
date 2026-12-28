@@ -35,7 +35,7 @@ from typing import NamedTuple
 import numpy as np
 
 _DATE = re.compile(r"(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?"
-                   r"(?:[ t](\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?)?")
+                   r"(?:[ Tt](\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?)?")
 _NUMBER = re.compile(r"[(]?[-+]?[¥$]?\s*[-+]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?%?[)]?")
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _WHEN = re.compile(_DAY.pattern + r"( \d{2}:\d{2})?")
@@ -64,12 +64,12 @@ def _time(year, month, day, hour=0, minute=0) -> str:
     return f"{day} {hour:02d}:{minute:02d}" if hour or minute else day
 
 
-def plain(v) -> str:
+def written(v) -> str:
     """A cell's text without what a change of program or format alters; "" for an empty one."""
     if v is None:
         return ""
     if isinstance(v, bool):
-        return str(v).lower()
+        return str(v)
     if isinstance(v, (dt.datetime, dt.date)):
         return "" if v != v else _time(*v.timetuple()[:5])            # pandas' NaT
     if isinstance(v, (int, np.integer)):
@@ -78,7 +78,7 @@ def plain(v) -> str:
         return _number(float(v)) if math.isfinite(v) else ""
     s = unicodedata.normalize("NFKC", str(v))
     s = "".join(ch for ch in s if unicodedata.category(ch) != "Cf")
-    s = " ".join(s.split()).lower()
+    s = " ".join(s.split())
     if m := _DATE.fullmatch(s):
         return _time(*m.groups())
     if m := _NUMBER.fullmatch(s):
@@ -87,6 +87,11 @@ def plain(v) -> str:
             return t.lstrip("0") or "0"
         return _number(float(t) / 100 if s.rstrip(")").endswith("%") else float(t))
     return s
+
+
+def plain(v) -> str:
+    """The same as it is compared: capitals do not count."""
+    return written(v).lower()
 
 
 def figure(text: str) -> bool:
@@ -174,9 +179,10 @@ def by_chance(fits: int, of: int, each: float = 1 / 64) -> float:
 def entries(texts) -> list[tuple[str, ...]]:
     """What is compared of a table: each row once, without line numbers and other short ones.
     Nothing of a heading or a sentence, which have no figure or date, and nothing of a row in
-    which no text is rare."""
+    which no text is rare. texts: as written() gives them."""
     out = {}
     for row in texts:
+        row = [t.lower() for t in row]
         some = tuple(t for t in dict.fromkeys(row) if len(t) > 3 or t and not figure(t))[:WIDE]
         if (len(some) > 1 and any(map(telling, some))
                 and any(figure(t) or _WHEN.fullmatch(t) for t in row)):

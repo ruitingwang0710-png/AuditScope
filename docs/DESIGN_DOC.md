@@ -966,11 +966,79 @@ taken for the export's every time. The tests had not asked that question. The ve
 names no such row, in ledgers of 60 to 100,000 rows, and says "not found" more often for a
 single row instead.
 
-Limits: marks go with the colours (values only, .xls, a colour set by hand); PDF, Word and
-pictures are not read; amounts in 10,000 yuan cannot be told by the rows in an export of
+Limits: marks go with the colours (values only, .xls, a colour set by hand); PDF and pictures are
+not read, and of a Word file only its number (V6.0); amounts in 10,000 yuan cannot be told by the rows in an export of
 100,000 rows for a year; a table that can be edited can still be copied; everybody in the
 workspace has the key for the marks, so they are no signature of a person; not tried in Excel
 or WPS after editing there.
+
+## 5r. Architecture (V6.0 - dealing with a leak)
+
+```
+UI          pages_incidents.py  module 15, incidents: facts, duties, stopped exports,
+                                drafts, history and closing
+            pages_exports.py    recording a leak opens one; whom an export concerns
+Service     incidents.py        the steps, who may take them, what is left to do, the
+                                facts for the drafts
+            exports.py          counts whom a file concerns before it leaves; refuses
+                                while exports are stopped
+            security.py         overview, operations report
+            registry.py         the table incident_steps
+Engines     exposure.py         whom and what the cells of a file concern
+            people.py           names in bookkeeping summaries
+            duties.py           what has to be done, for whom, by when
+            notices.py, docx.py the drafts, and a Word file made of them
+Data        incident_rules.json the articles, when each is in force, where it was read
+```
+
+The question was what somebody needs in the first hours after a file was found: not the text of
+the law, but what to do now, what has to be asked first, whom to tell by when, and who decides.
+
+| Choice | Reason |
+|---|---|
+| A time is called a legal one only where a rule gives hours or days | the brief for this system: no rule of the firm is passed off as a legal one. Most rules say "at once" or "promptly". The 72 hours that people expect are from the GDPR |
+| Each article has the days it is in force, and the day of discovery counts | the duty of secrecy moves from article 19 to article 21 of the CPA law on 1 January 2027, with another wording. What was found in December is judged by the rules of December, also when it is looked at in March |
+| What is not known is "to be judged", never "does not apply" | in the first hour hardly anything is known. A missing answer must not look like the all-clear, and "no name was recognised" is not "nobody is concerned": a person has to confirm it |
+| The whole export counts for the duties, not only the part that was found | the rest may be outside as well. Both figures are shown |
+| Only figures in the registry, names in the session of whoever has the file | everybody who has the folder can read the registry, also since V5.8. A list of the people hurt by one leak would be the next one |
+| Every export is counted when it is made | when it is found outside, the file of that day may be gone. The figures are still there |
+| A name in a summary is told by its place | 安装 and 安娜 look alike; "付…差旅费" tells them apart. A list of names would miss the rare ones, a language model could not say why, and either is more to install |
+| Steps are added, nothing is changed | who knew what at which time is what an inspector asks. The incident is the sum of its steps, and each of them is in the signed log, too |
+| A second person for what is left out, none for what is done | leaving something out is what does harm if it is wrong |
+| New facts undo it | the consent was given on other facts |
+| Whoever exported the file can report it, and no more | they are often the first to know. They are also the one whose work is looked into |
+| The time runs from the first time the file was seen | somebody may report later that they had seen it before |
+| Exports are stopped at the one way out that V5.9 has made | one place to check, on every page. The drafts may pass: they are part of the work |
+| A drill is an incident that prompts nothing and stops nothing | a plan that was never tried fails on the day. Whoever exported the file may take part in it |
+| The figures of an export are not in the digest of its entry, but in the clear in the signed log row | a colleague's V5.9 on the same folder does not know them and would report every new entry as altered |
+| The Word files are made by hand | a letter is edited before it is sent. Headings, paragraphs and tables need a few small parts of XML and no new package |
+
+How a name is told in a summary. A name is a surname and one or two more characters, and so are
+many words. `people.named_in` looks at what stands before and after it: a verb or a role before it
+(付, 报销, 司机), a purpose or the end after it (差旅费, 工资), and it is on no list of words and
+places. Where three or more names stand in one place of a summary and hardly anything else does,
+whoever else stands there is a person as well, also with a rare surname. On made-up ledgers, 40
+for each set:
+
+| Set | Of the people found | Of what was found are people |
+|---|---|---|
+| the one the rules were written on | 100% | 100% |
+| four that showed what was missing | 90 to 96% | 92 to 99.8% |
+| the last one, written after the rules were final | 92% | 99% |
+
+What the tests found. A draft that was made before the first measure was recorded crashed the
+page. The time ran from the last report, so somebody who had seen the file earlier made no
+difference. A masked card number with blanks was not seen as one. The browser showed another one:
+whom a file concerns was read from the text that V5.9 compares, which has no capitals, so
+"John Smith" stood in small letters in the list for the client, and the tokens of accounts were
+not counted. Putting 143 faults into the code one at a time showed 19 that the tests had not
+noticed. There are tests for them now, and a line that did nothing is gone.
+
+Limits: a list to work through and no legal advice; the rules are gists, read on the day the file
+says; names were only measured on made-up ledgers, and in a summary only Chinese ones are told; two
+people of one name count once; the drafts are in Chinese only and were not opened in Word or WPS; a
+computer with V5.9 does not honour stopped exports; reminders reach only those who open the
+program.
 
 ## 6. V1 MVP implementation boundary
 

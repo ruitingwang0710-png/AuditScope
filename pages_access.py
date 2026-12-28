@@ -50,7 +50,7 @@ EVENTS = {   # as the signed log has it: how the Chinese pages show it
     "case opened": "建案", "case assigned": "指派案件", "case decided": "处理案件",
     "case action done": "整改完成", "case action rejected": "整改未通过", "case closed": "结案",
     "case reopened": "重新打开案件", "file traced": "溯源文件",
-    "leak reported": "登记文件外流"}
+    "leak reported": "登记文件外流", "incident step": "处置外流事件"}
 ENDED = {"changed": ("已修改", "Changed"), "expired": ("到期", "Expired"),
          "review": ("定期复核时移除", "Removed in a review"), "left": ("提前结束", "Ended early"),
          "became a member": ("已成为成员", "Became a member")}

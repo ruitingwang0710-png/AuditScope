@@ -335,6 +335,18 @@ Agents over the results of modules 1-12, on a model that runs on this computer.
 | 7 | Tables on the pages can be neither downloaded nor copied: that went past the form, the register and the marks (Streamlit 1.60 or later) | all | done |
 | 8 | The register is compared with the signed log; entries that were changed, deleted or lost in syncing are named | 0, 15 | done |
 
+### V6.0 - dealing with a leak (done)
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | How many people an export or a found file concerns, from its columns and its summaries, with ID card and card numbers, illness and pay; figures only are kept, never a name | 8, 13, 14, 15 | done |
+| 2 | An incident for each leak: who deals with it, what is known, and nine duties, each with its articles in the version of the day and a time; legal times are kept apart from the firm's own target | 15 | done |
+| 3 | A duty is left out with a reason and a second person's consent, which new facts undo; the case is closed by somebody who has not worked on it; whoever exported the file takes no part | 15 | done |
+| 4 | The exports of a person or from an engagement are stopped until somebody releases them | 8, 13, 14, 15 | done |
+| 5 | Drafts in Word: letter to the client with the list of the people, report to the authority, letter to the individuals, internal report. What the program does not know is yellow. Each has an export number | 15 | done |
+| 6 | Drills: the same steps, but no prompt and nothing is really stopped | 15 | done |
+| 7 | Open incidents and overdue duties on the overview and in the operations report; every step is compared with the signed log | 0, 15 | done |
+
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at
 acquisition and goodwill, dividends and investment income, opening retained

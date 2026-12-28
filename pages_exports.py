@@ -3,21 +3,26 @@ pages_exports.py - Handing out files, and tracing one that was found (V5.9)
 ===========================================================================
 export_box   the form in front of every file with data: what it is for, then its entry
              in the register, and only then the button that hands it out
-trace_tab    module 15, 导出与溯源: which export a file or a few lines come from, noting
-             that a file was found outside (prompt DS-09), and the register
+trace_tab    module 15, 导出与溯源: which export a file or a few lines come from and whom it
+             concerns, noting that a file was found outside (prompt DS-09, and from V6.0 an
+             incident: pages_incidents.py), and the register
 
 exports.py does the work.
 """
 from __future__ import annotations
 
+import datetime as dt
 from contextlib import closing
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
 
 import access
 import exports as X
+import incidents
 import protect
+from engines import exposure
 from pages_cn import L, Once, _kept
 
 OPEN = object()                              # the engagement that is open
@@ -63,28 +68,37 @@ def _open_engagement(ctx: dict) -> tuple[list[bytes], dict[str, str]]:
 
 
 def export_box(ctx: dict, key: str, title: str, content: str, file: str, make, *,
-               level: str = "L3", cap: int | None = None, about=(), eng=OPEN) -> None:
+               level: str = "L3", cap: int | None = None, about=(), eng=OPEN,
+               letter: tuple[str, tuple[str, str], dict] | None = None) -> None:
     """
     content: what is exported, as the log names it. make() -> (bytes, rows), after the click.
     about: what the file holds, such as the filters: with other ones, the file made before is no
-    longer offered. eng: None for what belongs to the workspace.
+    longer offered. eng: None for what belongs to the workspace. letter: (purpose, (note, note_en),
+    whom it concerns) of a letter about a leak, where nothing is asked (V6.0).
     """
     eng = ctx["eng_key"] if eng is OPEN else eng
     once, files = Once(f"export_{key}"), _kept("_files")          # both before the work, see Once
     once.copy = False                        # it goes into the registry, also from a copy
     with st.form(once.key):
         st.markdown(f"**{title}**")
-        a = st.columns([1, 2])
-        purpose = a[0].selectbox(L("用途", "Purpose"), list(X.PURPOSES), index=None,
-                                 format_func=lambda p: _t(X.PURPOSES[p]),
-                                 placeholder=L("请选择", "Choose"))
-        note = a[1].text_input(L("给谁、做什么（发到项目组以外时必填）",
-                                 "For whom and what (required if it leaves the team)"),
-                               max_chars=200)
+        if letter:
+            purpose, (note, note_en), concerns = letter
+            st.caption(L(f"用途：{X.PURPOSES[purpose][0]}。{note}",
+                         f"Purpose: {X.PURPOSES[purpose][1]}. {note_en}"))
+        else:
+            concerns, a = None, st.columns([1, 2])
+            purpose = a[0].selectbox(L("用途", "Purpose"), list(X.PURPOSES), index=None,
+                                     format_func=lambda p: _t(X.PURPOSES[p]),
+                                     placeholder=L("请选择", "Choose"))
+            note = a[1].text_input(L("给谁、做什么（发到项目组以外时必填）",
+                                     "For whom and what (required if it leaves the team)"),
+                                   max_chars=200)
         go = st.form_submit_button(L("登记并生成文件", "Record it and make the file"))
     if once(go):
         try:
             X.ask(purpose, note)             # before the work of making it
+            if not letter:
+                X.on_hold(ctx["reg"], ctx["username"], eng)
             with st.spinner(L("正在生成文件…", "Making the file…")):
                 data, rows = make()
                 name = next((e["name"] for e in ctx["reg"].list_engagements(True)
@@ -92,11 +106,15 @@ def export_box(ctx: dict, key: str, title: str, content: str, file: str, make, *
                 done = X.hand_out(
                     ctx["reg"], by=ctx["username"], name=ctx["me"], content=content, file=file,
                     data=data, rows=rows, purpose=purpose, note=note, level=level, cap=cap,
-                    eng_key=eng, engagement=name,
+                    eng_key=eng, engagement=name, concerns=concerns,
                     key=_trace_key(ctx, create=True) if eng == ctx["eng_key"] else None)
                 files[key] = about, done
-                once.noted(f"已登记，导出编号 {done['number']}。请点下面的按钮下载。",
-                           f"Recorded, export number {done['number']}. Download it below.")
+                n = exposure.everybody(X.scope(done) or {})
+                once.noted(f"已登记，导出编号 {done['number']}"
+                           + (f"，文件至少涉及 {n:,} 人" if n else "") + "。请点下面的按钮下载。",
+                           f"Recorded, export number {done['number']}"
+                           + (f"; it concerns at least {n:,} people" if n else "")
+                           + ". Download it below.")
             st.rerun()                       # a second click may cut in where the spinner ends
         except ValueError as e:
             st.error(str(e))
@@ -137,7 +155,7 @@ def _trace(ctx: dict) -> None:
                     else L("文字或编号", "Text or a number"))
     if kind == "file":
         up = st.file_uploader(L("发现的文件", "The file that was found"), key="trace_file",
-                              type=["xlsx", "xlsm", "xls", "csv", "txt"])
+                              type=["xlsx", "xlsm", "xls", "csv", "txt", "docx"])
         found, name = (up.getvalue(), up.name) if up else (None, "")
     else:
         found, name = st.text_area(
@@ -180,7 +198,7 @@ def _result(ctx: dict, name: str, res: dict) -> None:
     if sure:
         st.success(L(f"{what}来自 {len(sure)} 次导出：",
                      f"{what}comes from {len(sure)} export(s): ")
-                   + "、".join(h["number"] for h in sure)
+                   + L("、", ", ").join(h["number"] for h in sure)
                    + (L("。标记碰巧吻合的可能性不到百万分之一。",
                         ". The chance of such marks fitting by accident is below one in a "
                         "million.") if any(h["how"] == "marks" for h in sure) else ""),
@@ -238,7 +256,7 @@ def _result(ctx: dict, name: str, res: dict) -> None:
         st.caption(L("结果说的是来自哪一次导出，不是谁传出去的：文件可能经过别人的手。",
                      "This names the export, not the person who passed the file on: it may have "
                      "gone through other hands."))
-        _report(ctx, hits)
+        _report(ctx, name, res, hits)
 
 
 def _fits(h: dict) -> str:
@@ -256,21 +274,75 @@ def _by_rows(h: dict, several: bool) -> dict:
                 "" if not part else "<1%" if part < .01 else f"{part:.0%}"}
 
 
-def _report(ctx: dict, hits: list[dict]) -> None:
+def whom(n: dict) -> str:
+    """exposure.counts in words."""
+    def said(*kinds) -> list[str]:
+        return [L(zh, en).format(n=f"{n[k]:,}") for k, zh, en in kinds if n.get(k)]
+
+    all_ = exposure.everybody(n)
+    of = said(("unsure", "其中 {n} 人的姓名从摘要中认出，须核对",
+               "{n} of them named in summaries, to be checked"),
+              ("team", "本所人员 {n} 人", "{n} of the firm's own staff"))
+    return L("，", ", ").join([
+        (L(f"至少 {all_:,} 人", f"at least {all_:,} people")
+         + (L(f"（{'；'.join(of)}）", f" ({'; '.join(of)})") if of else ""))
+        if all_ else L("没有认出个人", "nobody recognised"),
+        *said(("health", "{n} 人与医疗、工伤、产假有关", "{n} with an illness or a leave"),
+              ("pay", "{n} 人与工资、奖金、劳务报酬有关", "{n} with their pay"),
+              ("cn_id", "{n} 个完整的身份证号码", "{n} full ID card numbers"),
+              ("bank_card", "{n} 个完整的银行卡号", "{n} full bank card numbers"),
+              ("bank_account", "{n} 个完整的银行账号", "{n} full bank account numbers"),
+              ("mobile", "{n} 个手机号码", "{n} mobile numbers"),
+              ("parties", "{n} 家往来单位", "{n} companies"))])
+
+
+def by_clock(tz: str) -> str:
+    """In which time zone a time is entered: this computer may stand in another one."""
+    now = dt.datetime.now(dt.timezone.utc)
+    ahead = (now.astimezone().utcoffset() - now.astimezone(ZoneInfo(tz)).utcoffset()
+             ) / dt.timedelta(hours=1)
+    return L(f"时间按工作区的时区（{tz}）填写", f"Times are those of the workspace ({tz})") + (L(
+        f"：比这台电脑的时钟{'慢' if ahead > 0 else '快'} {abs(ahead):g} 小时。",
+        f", {abs(ahead):g} hours {'behind' if ahead > 0 else 'ahead of'} this computer's clock.")
+        if ahead else L("。", "."))
+
+
+def _report(ctx: dict, name: str, res: dict, hits: list[dict]) -> None:
+    found = res["concerns"] and exposure.counts(res["concerns"])
+    if found and exposure.everybody(found):
+        st.markdown(L("**发现的内容涉及**：", "**It concerns** ") + whom(found) + L("。", "."))
     once = Once("leak")
     once.copy = False
     with st.form(once.key):
-        a = st.columns([1, 2])
+        a = st.columns([1, 1, 2])
         number = a[0].selectbox(L("在外部发现的是", "Found outside was"),
                                 [h["number"] for h in hits])
-        where = a[1].text_input(L("在哪里、怎样发现的", "Where and how it was found"), max_chars=300)
+        at = a[1].datetime_input(L("发现时间", "Found at"), None, step=60, help=L(
+            "报告的时限从发现时起算，请按实际时间填写。",
+            "The time for reporting runs from here: enter when it was really found."))
+        where = a[2].text_input(L("在哪里、怎样发现的", "Where and how it was found"), max_chars=300)
+        st.caption(by_clock(ctx["reg"].security_settings()["timezone"]))
+        drill = st.checkbox(L("这是演练（不产生行为风险提示，暂停导出也不真的生效）",
+                              "This is a drill (no behaviour prompt, and exports are not really "
+                              "stopped)"))
         go = st.form_submit_button(L("登记文件外流", "Record the leak"))
     if once(go):
         try:
-            X.report(ctx["reg"], number, where, ctx["username"])
-            once.done("已登记。“行为风险提示”中有一条新提示（DS-09），由导出人以外的人处理。",
-                      "Recorded. 'Behaviour prompts' has a new prompt (DS-09), for somebody other "
-                      "than the person who exported it.")
+            how = next(h["how"] for h in hits if h["number"] == number)
+            if how == "number" and not (found and exposure.everybody(found)):
+                found = None                 # a number off a print: nobody has seen the rest
+            file = "" if name == "text" else name
+            n = incidents.report(ctx["reg"], number, at, where, ctx["username"], part=found,
+                                 file=file, file_hash=res["hash"] if file or found else "",
+                                 drill=drill)
+            once.done(f"已登记为演练 {n}。请到“泄露处置”办理。" if drill else
+                      f"已登记为事件 {n}。请到“泄露处置”逐项办理：报告和告知有时限。“行为风险提示”中另有一条"
+                      "提示（DS-09），由导出人以外的人查明文件怎样流出。",
+                      f"Recorded as drill {n}: go on under 'Incidents'." if drill else
+                      f"Recorded as incident {n}. Go on under 'Incidents': reports and notices are "
+                      "due by a time. 'Behaviour prompts' has a new prompt, too (DS-09): somebody "
+                      "other than the person who exported the file finds out how it got out.",
+                      choose=("incident", n))
         except ValueError as e:
             st.error(str(e))
     once.said()
@@ -289,6 +361,8 @@ def _entry(r: dict, tz: str, names: dict) -> dict:
             L("项目", "Engagement"): names.get(r["eng_key"], ""),
             L("内容", "Content"): r["content"], L("用途", "Purpose"): _t(X.PURPOSES[r["purpose"]]),
             L("给谁、做什么", "For whom and what"): r["note"], L("行数", "Rows"): r["rows"],
+            L("涉及人数", "People"): "" if (n := X.scope(r)) is None
+            else f"{exposure.everybody(n):,}",
             L("级别", "Level"): r["level"]}
 
 

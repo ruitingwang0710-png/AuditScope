@@ -31,11 +31,13 @@ import re
 
 from . import tokens
 from .bank_checks import is_individual
+from .people import COMPOUND, SURNAMES
 
 _ID = re.compile(r"^\d{17}[\dX]$")
 _ID_IN = re.compile(r"(?<![0-9A-Za-z])\d{17}[\dXx](?![0-9A-Za-z])")
 _DIGITS = re.compile(r"^\d+$")
 _CARD_IN = re.compile(r"(?<!\d)\d{16,19}(?!\d)")
+_SERIAL = re.compile(r"20\d\d(0[1-9]|1[0-2])([0-2]\d|3[01])")  # it begins with a date: no card does
 _MOBILE = re.compile(r"^1[3-9]\d{9}$")
 _MOBILE_IN = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
 _EMAIL = re.compile(r"^[\w.+-]+@[\w-]+(\.[\w-]+)+$")
@@ -58,16 +60,6 @@ HINTS = [
 ]
 FREE_TEXT = re.compile(r"(^|_)(summary|remark|description|note|detail|memo|message|cause|"
                        r"reason|rationale)$|摘要|备注|说明", re.I)
-# common surnames (single and compound): a 2-4 character name without one is not
-# taken for a person's (应收账款 and 研发科技 are four characters too)
-SURNAMES = set("王李张刘陈杨黄赵吴周徐孙马朱胡郭何高林罗郑梁谢宋唐许韩冯邓曹彭曾肖田董袁潘于蒋蔡余杜叶程"
-               "苏魏吕丁任沈姚卢姜崔钟谭陆汪范金石廖贾夏韦付方白邹孟熊秦邱江尹薛闫段雷侯龙史陶黎贺顾"
-               "毛郝龚邵万钱严覃武戴莫孔向汤常温康施文牛樊葛邢安齐易乔伍庞颜倪庄聂章鲁岳翟殷詹申欧耿"
-               "关兰焦俞左柳甘祝包宁尚符舒阮柯纪梅童凌毕单季裴霍涂成苗谷盛曲翁冉骆蓝路游辛靳管柴蒙鲍"
-               "华喻祁蒲房滕屈饶解牟艾尤阳时穆农司卓古吉缪简车项连芦麦褚娄窦戚岑景党宫费卜冷晏席卫米"
-               "柏宗瞿桂全佟应臧闵苟邬边卞姬师和仇栾隋商刁沙荣巫寇桑郎甄丛仲虞敖巩明佘池查麻苑迟邝")
-COMPOUND = {"欧阳", "司马", "上官", "诸葛", "东方", "皇甫", "尉迟", "公孙", "慕容", "长孙",
-            "宇文", "司徒", "夏侯", "令狐", "端木", "南宫"}
 _NOT_NAME = re.compile(r"(账款|存款|资金|资产|负债|收入|成本|费用|税|利润|商品|物资|材料|科技|"
                        r"服务|销售|制造|研发|集团|合伙人|项目|准备|折旧|摊销|往来|股本|权益)")
 TYPES = ["cn_id", "bank_card", "bank_account", "mobile", "uscc", "email", "person_name"]
@@ -110,6 +102,7 @@ def valid_uscc(s: str) -> bool:
 
 
 def looks_like_person(name: str) -> bool:
+    """By its surname: 应收账款 and 研发科技 are four characters, too."""
     n = re.sub(r"[\s·•．.]", "", name or "")
     if not is_individual(n) or _NOT_NAME.search(n):
         return False
@@ -128,43 +121,47 @@ def is_free_text(column: str) -> bool:
 
 
 # ----------------------------------------------------------------- one value
-def detect(value, column_hint: str | None = None, free_text: bool = False) -> set[str]:
-    """The types one value holds (token_<kind> for a protect.py token)."""
+def identifiers(value, column_hint: str | None = None, free_text: bool = False
+                ) -> set[tuple[str, str]]:
+    """(type, the identifier as it is compared) for each one that a value holds; the type is
+    token_<kind> for a protect.py token."""
     if value is None or isinstance(value, (int, float, bytes, bytearray, memoryview)):
         return set()
     s = str(value).strip()
     if not s:
         return set()
     if tokens.is_token(s):
-        return {"token_" + TOKEN_TYPES[tokens.kind(s)]}
-    found: set[str] = set()
-    c = re.sub(r"[\s\-]", "", s)
+        return {("token_" + TOKEN_TYPES[tokens.kind(s)], s)}
+    found: set[tuple[str, str]] = set()
+    c = re.sub(r"[\s\-]", "", s).upper()
     if valid_cn_id(c):
-        found.add("cn_id")
+        found.add(("cn_id", c))
     elif valid_uscc(c):
-        found.add("uscc")
+        found.add(("uscc", c))
     elif _MOBILE.match(c):
-        found.add("mobile")
-    elif _DIGITS.match(c) and 16 <= len(c) <= 19 and luhn(c):
-        found.add("bank_card")
+        found.add(("mobile", c))
+    elif _DIGITS.match(c) and 16 <= len(c) <= 19 and luhn(c) and not _SERIAL.match(c):
+        found.add(("bank_card", c))
     elif column_hint == "bank_account" and _DIGITS.match(c) and 8 <= len(c) <= 30:
-        found.add("bank_account")
+        found.add(("bank_account", c))
     if _EMAIL.match(s):
-        found.add("email")
+        found.add(("email", s.lower()))
     if column_hint == "person_name" and not found:
         names = [x for x in re.split(r"[、,，;；/\s]+", s) if x]
         if names and all(looks_like_person(x) for x in names):
-            found.add("person_name")
+            found |= {("person_name", x) for x in names}
     if free_text and not found:
-        if any(valid_cn_id(m.upper()) for m in _ID_IN.findall(s)):
-            found.add("cn_id")
-        if _MOBILE_IN.search(s):
-            found.add("mobile")
-        if any(luhn(m) for m in _CARD_IN.findall(s)):
-            found.add("bank_card")
-        if _EMAIL_IN.search(s):
-            found.add("email")
+        found |= {("cn_id", m.upper()) for m in _ID_IN.findall(s) if valid_cn_id(m)}
+        found |= {("mobile", m) for m in _MOBILE_IN.findall(s)}
+        found |= {("bank_card", m) for m in _CARD_IN.findall(s)
+                  if luhn(m) and not _SERIAL.match(m)}
+        found |= {("email", m.lower()) for m in _EMAIL_IN.findall(s)}
     return found
+
+
+def detect(value, column_hint: str | None = None, free_text: bool = False) -> set[str]:
+    """The types one value holds."""
+    return {t for t, _x in identifiers(value, column_hint, free_text)}
 
 
 # ----------------------------------------------------------------- one column

@@ -4,7 +4,7 @@
 
 `Python` · `Pandas` · `scikit-learn` · `RapidFuzz` · `cryptography` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
-> **中文说明** - AuditScope V5.9 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
+> **中文说明** - AuditScope V6.0 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
 > 金蝶、NC、SAP 等财务软件导出的科目余额表（多行中文表头、万元、借贷方向、多级科目），完成标准化、
 > 14 项勾稽检查、中国会计科目映射、财务报表项目映射、集团架构（法律实体与审计组成部分分离）、
 > 外币报表折算、抵销前汇总和数据版本管理；在此基础上完成跨资料勾稽、初步分析程序、重大错报风险评估、
@@ -36,7 +36,9 @@
 > 被移出的成员打不开之后保存的文件；管理员决定名单，但自己没有项目的钥匙；文件由保存的成员签名，被人换掉时不会打开；
 > 恢复密钥可以分成两份由两人保管；
 > V5.9 增加导出水印与溯源：每次导出先写明用途并登记，文件带有编号，Excel 文件的每一格还带有看不见的标记；以后发现外流的文件，
-> 哪怕只剩几行，也能查出来自哪一次导出，并作为案件由其他人处理（DS-09）。界面默认中文。
+> 哪怕只剩几行，也能查出来自哪一次导出，并作为案件由其他人处理（DS-09）；
+> V6.0 增加泄露事件处置：算出外流的文件涉及多少人、哪些敏感信息，按发现之日施行的法规逐项列出要告诉谁、什么时限，
+> 可以先停止有关的导出，生成告知函和报告的草稿；决定不办理的须由另一人同意，由没有参与处置的人结案。界面默认中文。
 > 使用指南：[`docs/USER_GUIDE_CN.md`](docs/USER_GUIDE_CN.md) · 业务规则：
 > [`docs/AUDIT_RULES_CN.md`](docs/AUDIT_RULES_CN.md) · 审查结果与准则对应：
 > [`docs/CN_REFACTOR_REVIEW.md`](docs/CN_REFACTOR_REVIEW.md)
@@ -168,7 +170,12 @@ feeds the existing materiality and scoping engines. On top of that it:
     log. The file has a number, and every cell of a workbook a **mark out of sight** in
     its font colour. A file found outside, or a few rows of it, is traced to its
     export; where the colours are gone its rows are compared with keyed fingerprints,
-    which is a clue and no proof. A leak that is reported becomes a case (**DS-09**).
+    which is a clue and no proof. A leak that is reported becomes a case (**DS-09**),
+21. (**V6.0**) **deals with the leak**: how many people the file concerns; nine duties, each
+    with its articles as they stood on the day of discovery and a time, a legal one only
+    where a rule gives hours or days; exports that are stopped meanwhile; drafts of the
+    letters to the client, the authority and the people concerned. Leaving a duty out takes
+    a second person, and somebody who has not worked on it closes the case.
 
 > The core idea: **not just finding anomalous transactions, but systematising the
 > audit workflow** - every scope, sample, reuse and alert decision carries a reason.
@@ -216,7 +223,7 @@ python pipeline.py --export auditscope_wp.xlsx
 The app opens on the dashboard; open any module directly with `?page=ID`,
 e.g. `http://localhost:8501/?page=2` or `?page=10.2`.
 
-Run the tests (1,180):
+Run the tests (1,347):
 
 ```bash
 python -m pytest -q
@@ -247,7 +254,7 @@ The sidebar follows the PRC group-audit workflow (modules 0-14), with data secur
 | **12 审计错报管理 Misstatements** (V4.1) | Factual / judgemental / projected; AJE / RJE / disclosure; effects on PBT, assets, liabilities; uncorrected evaluated individually and in aggregate (net and gross), disclosure items separately, qualitative flags; review by someone other than the preparer; **adjusted trial balance** beside the unchanged client TB |
 | **13 审计底稿及导出 Working Papers & Export** | Key figures and the **Excel working paper** download (V4.0 adds data versions, TB checks, mappings and the pre-elimination aggregate; V4.1 adds 16 draft sheets: cross checks, analytics, risks, scope, component materiality, PBC, journals, populations, JE testing, AJE / RJE, SUM, adjusted TB, open items; V4.2-V4.4 add the consolidation, leading-digit, revenue vs invoice, bank matching, bank reconciliation and fund-flow sheets, account numbers masked); (V5.9) the purpose is asked for and recorded before a file is made |
 | **14 系统管理 Administration** | Create, rename and archive engagements; (V5.7) **members** of each engagement with role, last day and reason, emergency access; (V5.8) in a team folder **encryption**: switch it on, recovery key, state of each engagement, handing a member the key; change one's own password; add users, set roles, deactivate, reset passwords; access log; **standards registry** (CSA / CAS versions, effective dates by entity type, status, source, and each rule's basis and tests) |
-| **15 数据安全 Data Security** (V4.5, Reviewer / Admin) | Overview of the controls along the data lifecycle; **sensitive-data inventory** (column, type, level, basis, protection, masked examples; keep personal data with a reason or mark it to fix; export); **encryption and key** (key source and fingerprint, plaintext left, protect now, reveal a full number with a reason); (V5.8) who can open the engagement's file; (V5.7) **access review** (keep or remove, members against the log, list to export); **access log** (filters, chain check, export); (V5.9) **exports and tracing** (which export a file or a few rows come from, reporting a leak, the register); **behaviour prompts DS-01..DS-09** on this workspace's log, the demo log or another system's log file (columns and event names mapped), with coverage; (V4.6) **cases**, **rule results**, **trying parameters**, **days found by the model** and the **operations report**. Module 13 adds a **controlled detail export** (masked, row limit, logged) |
+| **15 数据安全 Data Security** (V4.5, Reviewer / Admin) | Overview of the controls along the data lifecycle; **sensitive-data inventory** (column, type, level, basis, protection, masked examples; keep personal data with a reason or mark it to fix; export); **encryption and key** (key source and fingerprint, plaintext left, protect now, reveal a full number with a reason); (V5.8) who can open the engagement's file; (V5.7) **access review** (keep or remove, members against the log, list to export); **access log** (filters, chain check, export); (V5.9) **exports and tracing** (which export a file or a few rows come from, reporting a leak, the register); (V6.0) **incidents** (whom a leaked file concerns, who has to be told and by when, stopped exports, drafts of the letters, drills); **behaviour prompts DS-01..DS-09** on this workspace's log, the demo log or another system's log file (columns and event names mapped), with coverage; (V4.6) **cases**, **rule results**, **trying parameters**, **days found by the model** and the **operations report**. Module 13 adds a **controlled detail export** (masked, row limit, logged) |
 | **16 智能体协作 Agent Team** (V5.0) | Choose a model installed on this computer and the specialists; watch the steps, stop at any time; **findings** with the evidence cited, the reviewer's comparison and a possible ordinary explanation; adopt (note only, into the risk register, or as a client request) or reject with a reason; the **record** of every prompt, look-up and reply with its chain check. (V5.1) **What no finding covers**, listed by code; **test papers** with marks, case by case, and two tests compared. Off until someone starts it |
 
 ### Screenshots
@@ -617,13 +624,69 @@ compare contents nor try out guesses. Without it they show how many different te
 export has and how often each occurs, not what they are.
 
 What it does not do: the marks are gone when somebody sets the font colour or copies the
-values only, or saves the file as .xls. PDF, Word and pictures are not read. In an export of
+values only, or saves the file as .xls. PDF and pictures are not read, and of a Word file only
+its number (V6.0). In an export of
 100,000 rows for a year, amounts turned into 10,000 yuan could not be told by the rows.
 Everybody who works in the workspace has its key, so a colleague who can program could make
 up a mark or a number: it is no signature. Exports from before V5.9 have no number, nor has
 what `pipeline.py --export` writes. The marks were tested after sorting, copying and saving
 with openpyxl, not in Excel or WPS. Files for the client carry marks as well, though no
 names; whether recipients are told is for the firm to decide.
+
+### Dealing with a leak (V6.0)
+V5.9 names the export that a leaked file comes from. From the moment of discovery the time runs,
+and nothing in the program said what for. Now a leak that is recorded opens an **incident** in
+module 15: who deals with it, whom it concerns, who has to be told and by when, how it ended.
+
+**Whom it concerns.** Every export is counted before it leaves, and so is a file that was found:
+people from columns that are about people (preparers, payees) and from summaries ("报销差旅费 赵磊"),
+ID card, bank card and phone numbers in full, and what a ledger gives away in passing, such as
+"工伤赔偿 王芳" or a wage beside a name. The register keeps the figures and never a name, because
+everybody who has the folder can read it. Whoever deals with the incident sees the names, read
+again from the file, and strikes out what is none.
+
+In a summary a name is told by the words beside it, without another package. On the last set of
+made-up ledgers, written after the rules were final, 92% of the people were found, and 99% of what
+was found were people (on four earlier sets 90 to 96%, and 92% or more). It has not been tried on a
+real ledger, and names in Latin letters are only read from columns. So the page says "at least",
+and that nobody is concerned has to be confirmed by a person.
+
+**What has to be done.** Nine duties, each with its articles in the version in force on the day of
+discovery. They stand in `data/incident_rules.json`, with their dates and where they were read:
+
+| Duty | When it applies | Time |
+|---|---|---|
+| Take remedial measures | always | own target |
+| Tell the firm's data security officer, the managing partner | always (this firm's practice: the rule only says who that is) | own target |
+| Tell the client | if the firm is only entrusted with the personal information, as the client then has to notify, or if anybody but one known recipient may have seen the file; else to be judged | own target |
+| Notify the personal information authority | any personal information, whatever the number of people, if the firm is its processor | own target |
+| Notify the individuals | the same, unless the measures effectively avoid harm | own target |
+| Report as a network security incident | from 1 million people or a loss of 5 million yuan; with important data to be judged | **4 hours** |
+| Report to the finance and other authorities | important or core data | own target |
+| Report to the police | signs of a crime | own target |
+| Summary report | after a report as a network security incident | **30 days** after the rest is settled |
+
+The rules mostly say "at once" or "promptly". No hours are made up for that: the page shows the
+firm's own target (24 hours, an example that an administrator can change) and calls it that. What
+is not known yet stays open, and a duty that depends on it says what is missing.
+
+**Who decides.** Reviewers and administrators who can see the export, but not the person who made
+it. To leave a duty out takes a reason and a second person who agrees. If a fact changes or the
+file turns up again, that decision is void. Somebody who has neither handled the case nor recorded
+a duty closes it, with the cause and what will change, once nothing is left to do. Every step is a
+signed row of the access log, and steps that somebody has altered or deleted are named.
+
+**Meanwhile** the exports of that person or from that engagement can be stopped. The **drafts** are
+Word files: the letter to the client with the list of the people, the report to the authority, the
+letter to the individuals and the internal report. What the program does not know is yellow. They
+leave through the same door as every export, with a number, and are the only ones that may while
+exports are stopped. A **drill** goes the same way, but prompts nothing and stops nothing.
+
+What it does not do: it is a list to work through and no legal advice. The rules are given in
+short; contracts and the rules of an industry may ask for more, and a rule that changes has to be
+entered in the file. The drafts are in Chinese only; they were checked as files, not opened in Word
+or WPS. A computer that still has V5.9 does not honour stopped exports. A leak that was recorded
+with V5.9 has a DS-09 case but no incident: it has to be recorded once more.
 
 ### OneDrive team folder (V3)
 An engagement team shares one OneDrive folder holding the registry and the
@@ -805,7 +868,9 @@ and exports or reveals within 24 hours, or a change of one's own role;
 **DS-07** 10 or more reveals in a day; **DS-08** (V5.7) every emergency access,
 with what was opened and exported meanwhile (High with an export or a reveal),
 access given to oneself (High), and (V5.8) an engagement's key handed out with the
-recovery key (High); **DS-09** (V5.9) an exported file that was found outside (High).
+recovery key (High); **DS-09** (V5.9) an exported file that was found outside (High):
+how it got out is looked into as a case, what follows from it as an
+[incident](#dealing-with-a-leak-v60) (V6.0).
 Each rule says whether the log had the data it needs. A prompt is reviewed
 (Open / Under review / Cleared / Escalated, a reason to clear or escalate) by
 someone other than the person it is about. The same rules run on another
@@ -1254,6 +1319,8 @@ Encryption (sealing.py)        engagement files of a team folder, encrypted for
                                their members; recovery key (V5.8)
 Exports (exports.py)           the one way out for files with data: purpose, number,
                                marks, register; tracing a file that was found (V5.9)
+Incidents (incidents.py)       a file that got out: people concerned, duties and times,
+                               stopped exports, drafts, every step signed (V6.0)
 Data protection (protect.py,   keys, tokens, vault, encrypted files, migration;
   security.py)                 inventory, log sources, DS-01..DS-09 (V4.5)
 Risk operations                cases, trying parameters, the report (V4.6)
@@ -1302,6 +1369,7 @@ AuditScope/
 ├── pages_access.py           # members (module 14), access review (module 15), access in the sidebar (V5.7)
 ├── pages_sealing.py          # encryption: own password, waiting for a key, handing it out, recovery key (V5.8)
 ├── pages_exports.py          # the form in front of every export; tracing and the register (module 15) (V5.9)
+├── pages_incidents.py        # module 15, incidents: facts, duties, stopped exports, drafts, history (V6.0)
 ├── intake.py                 # client data intake service (V4)
 ├── planning.py               # FX, cross checks, analytics, risks, CSA 1401 scope, PBC (V4.1)
 ├── fieldwork.py              # journals, JE testing, populations, misstatements (V4.1)
@@ -1326,6 +1394,7 @@ AuditScope/
 ├── access.py                 # who may open which engagement: members, emergency access, review (V5.7)
 ├── sealing.py                # engagement files of a team folder, encrypted for their members (V5.8)
 ├── exports.py                # every file that is handed out: register, number, marks; where a found one came from (V5.9)
+├── incidents.py              # what is done about a file that got out, step by step (V6.0)
 ├── registry.py               # users, roles, engagements, members, signed access log, security reviews
 ├── workspace.py              # where the data lives; OneDrive detection, publish
 ├── teamfolder.py             # check-out / check-in for a shared OneDrive folder
@@ -1370,6 +1439,11 @@ AuditScope/
 │   ├── sensitive_scan.py     #   V4.5: personal / sensitive data detectors, levels
 │   ├── behaviour.py          #   V4.5: DS-01..DS-07; V5.7: DS-08; V5.9: DS-09
 │   ├── tracing.py            #   V5.9: marks in cells, fingerprints of rows, how likely a fit is by accident
+│   ├── exposure.py           #   V6.0: whom and what a file concerns
+│   ├── people.py             #   V6.0: people named in bookkeeping summaries
+│   ├── duties.py             #   V6.0: what has to be done after a leak, for whom, by when
+│   ├── notices.py            #   V6.0: drafts of the letters and of the internal report
+│   ├── docx.py               #   V6.0: a plain Word file
 │   ├── risk_ops.py           #   V4.6: case status, rule results, comparing parameters
 │   ├── user_days.py          #   V4.6: unusual user-days (Isolation Forest)
 │   ├── safe_export.py        #   V4.6: text stays text in exported files
@@ -1378,12 +1452,13 @@ AuditScope/
 │   ├── agent_score.py        #   V5.1: the answer key and the marking
 │   ├── rating.py             #   V5.2: how strong a finding may sound, from the records it cites
 │   └── reading.py            #   V5.3: is a figure called what the record calls it?
-├── tests/                    # 1,180 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
+├── tests/                    # 1,347 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
 ├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
 ├── data/standards/           # cn_standards.json - standards registry and rules
 ├── data/classification.json  # V4.5: example data levels, types and their legal basis
+├── data/incident_rules.json  # V6.0: the articles on leaks, when each is in force, where it was read
 ├── docs/
 │   ├── CN_REFACTOR_REVIEW.md # V4 review, Standards-to-Feature Mapping, done / not done
 │   ├── AUDIT_RULES_CN.md     # audit business rules (Chinese)
@@ -1451,8 +1526,10 @@ saved, after a switch of language or engagement too; V5.6.2: a click does its wo
 once and says so; V5.6.3: a key that does not fit is explained), **V5.7** (an
 engagement opens for its members only; emergency access, access review; a missing key
 file is not replaced unasked), **V5.8** (the engagement files of a team folder
-encrypted for their members; a recovery key) and **V5.9** (every export is recorded, numbered
-and marked; a file that was found is traced to its export) are delivered.
+encrypted for their members; a recovery key), **V5.9** (every export is recorded, numbered
+and marked; a file that was found is traced to its export) and **V6.0** (a leak is dealt with:
+whom it concerns, who has to be told and by when, stopped exports, drafts of the letters) are
+delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,
@@ -1463,7 +1540,8 @@ accounts, cross-file matching, evidence model,
 reviewer workflow, the 2026 CAS 30 formats; for data security: reminders by
 e-mail or chat, public holidays in deadlines, the log head kept outside the
 workspace, the key in the operating system's keychain, encryption of the registry and
-of the working copy on a computer, PDF and Word files when an export is traced; for the
+of the working copy on a computer, PDF files when an export is traced, keeping and destroying
+client data by its term, letters in English; for the
 agents: a sheet in the working paper, questions to an agent about a finding, measuring on
 real engagements.
 See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and

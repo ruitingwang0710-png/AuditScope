@@ -1,4 +1,5 @@
 """V5.9: exports and tracing on the pages. The rules are in test_v59_exports.py."""
+import datetime as dt
 import io
 import re
 import sqlite3
@@ -8,9 +9,11 @@ import openpyxl
 import pytest
 from streamlit.testing.v1.element_tree import Widget
 
+import access
 import db
 import exports as X
 import intake
+import registry
 import security
 from registry import Registry
 from test_v561_choices import _open
@@ -53,6 +56,11 @@ def request_list(home: str):
     field(b, "其他资料名称").set_value("盘点表")
     press(b, "新增")
     return b
+
+
+def now(reg) -> dt.datetime:
+    """On the clock of the workspace: this computer may stand in another time zone."""
+    return access.local(registry._utc_now(), reg.security_settings()["timezone"]).replace(second=0)
 
 
 def register(home: str) -> list[dict]:
@@ -272,7 +280,10 @@ def test_a_leak_is_looked_into_by_somebody_else(people, twice):  # noqa: F811
     press(b, "登记文件外流")
     assert "请说明在哪里、怎样发现的" in errors(b)[0]
     field(b, "在哪里、怎样发现的").set_value("客户在一个网盘链接里看到")
-    assert "已登记" in twice(b, "登记文件外流")
+    press(b, "登记文件外流")
+    assert errors(b) == ["请填写发现时间"]                   # what was typed is still there
+    field(b, "发现时间").set_value(now(people))
+    assert "已登记为事件 IN-" in twice(b, "登记文件外流")
     e, = [x for x in people.access_log(None) if x["event"] == "leak reported"]
     assert (e["username"], e["object"], e["eng_key"], e["detail"]) == (
         "boss", number, 1, "lead: 客户在一个网盘链接里看到")

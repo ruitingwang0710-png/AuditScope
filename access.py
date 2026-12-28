@@ -438,6 +438,15 @@ def visible(log: list[dict], username: str, role: str, keys) -> list[dict]:
         role == "Reviewer" and (_about(x) is None or _about(x) in keys))]
 
 
+def overseers(c, eng_key: int | None) -> list[str]:
+    """By the same rule, who can look into what somebody else did in this engagement (V6.0)."""
+    inside = {r["username"] for r in _rows(c, "WHERE m.eng_key=? AND m.ended_at IS NULL",
+                                           (eng_key,)) if r["in_force"]}
+    return [u for u, role in c.execute("SELECT username, role FROM users WHERE active=1 "
+                                       "ORDER BY username").fetchall()
+            if role == "Admin" or role == "Reviewer" and (eng_key is None or u in inside)]
+
+
 # ----------------------------------------------------------------- the list to keep
 KINDS = {"creator": ("创建人", "Creator"), "member": ("成员", "Member"),
          "carried": ("升级前已有", "From before V5.7"),

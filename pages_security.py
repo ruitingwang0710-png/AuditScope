@@ -1,7 +1,7 @@
 """
 pages_security.py - Module 15 数据安全 Data Security (V4.5)
 ===========================================================
-Seven tabs for reviewers and administrators (by their account; without an open
+Eight tabs for reviewers and administrators (by their account; without an open
 engagement only what belongs to the workspace):
 
   概览        what is protected, the key, the log chain, prompts open
@@ -12,6 +12,8 @@ engagement only what belongs to the workspace):
               pages_access.py)
   导出与溯源    the register of exports, and which one a found file comes from
               (V5.9, pages_exports.py)
+  泄露处置      what is done about a file that got out: who has to be told, by when,
+              and by which article (V6.0, pages_incidents.py)
   操作日志      the access log, its chain check, export
   行为风险提示   DS-01..DS-09 on this workspace's log, the demo log or another
               system's log file. From V4.6 run as an operation: cases with
@@ -34,6 +36,7 @@ import access
 import demo_security
 import pages_access
 import pages_exports
+import pages_incidents
 import pages_sealing
 import protect
 import registry
@@ -252,6 +255,7 @@ def page_security(ctx: dict) -> None:
              (L("加密与密钥", "Encryption & key"), c and (lambda: _protection(c, ctx))),
              (L("权限复核", "Access review"), lambda: pages_access.review_tab(ctx)),
              (L("导出与溯源", "Exports & tracing"), lambda: pages_exports.trace_tab(ctx)),
+             (L("泄露处置", "Incidents"), lambda: pages_incidents.incident_tab(ctx)),
              (L("操作日志", "Access log"), lambda: _access_log(ctx)),
              (L("行为风险提示", "Behaviour prompts"), lambda: _behaviour(ctx))]
     parts = [p for p in parts if p[1]]
@@ -308,6 +312,8 @@ def _overview(c, ctx: dict) -> None:
         "底稿只显示后四位；查看完整号码须为本项目的复核人并写明理由，先记录后显示。\n"
         "- **导出**：明细数据导出时脱敏，并受单次行数上限控制；每次导出先填用途、登记，再给出文件。文件带有编号，"
         "Excel 文件的每一格还带有看不见的标记，流到外面后可以查出是哪一次导出（见“导出与溯源”）。\n"
+        "- **应急**：文件流到外面后，在“泄露处置”中逐项办理：涉及多少人、要告诉谁、什么时限，附依据的条文；"
+        "可以先停止有关导出；决定不办理的须由另一人同意，由没有参与处置的人结案。\n"
         "- **审计**：登录、查看、导出、查看完整号码、权限变更均写入操作日志，每条用密钥签名并与上一条相连，"
         "任何改动可定位；DS-01 – DS-09 行为规则提示异常，建案后由他人限期处置，确认的问题跟踪到整改验证。",
         "**Controls along the data lifecycle:**\n"
@@ -326,6 +332,10 @@ def _overview(c, ctx: dict) -> None:
         "for is recorded before it is handed out; it has a number, and every cell of an Excel "
         "file a mark that cannot be seen, so that a file found outside can be traced to its "
         "export (see 'Exports & tracing').\n"
+        "- **Respond**: what has to be done about a file that got out is worked through under "
+        "'Incidents': how many people it concerns, who has to be told and by when, with the "
+        "articles. Exports can be stopped meanwhile; leaving something out needs a second "
+        "person's consent, and somebody who has not worked on it closes the case.\n"
         "- **Audit**: sign-ins, views, exports, reveals and role changes go to an access log "
         "whose rows are signed with the key and chained; DS-01 - DS-09 prompt unusual "
         "behaviour, handled as cases by someone else within a deadline and followed until "

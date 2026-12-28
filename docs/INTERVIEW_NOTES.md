@@ -37,6 +37,10 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
   colour of each cell (no value changed), and keyed row fingerprints for copies without
   colours. Four or five cells of a leaked workbook name its export, with the chance of a
   wrong match below one in a million; a reported leak becomes a case for somebody else.
+- Built the response to a leak: counts the people in a file, also those named only in ledger
+  summaries (92% found, 99% right on unseen made-up ledgers), derives nine duties from six Chinese
+  laws and regulations in the version of the day, with legal deadlines kept apart from internal
+  targets, stops exports, drafts the notices, and takes two people to leave a duty out.
 - Added an explainable ML anomaly model (Isolation Forest) that ranks every
   transaction, states why each is unusual, and feeds the same review and
   target-sampling workflow as the rules - surfacing items no rule caught.
@@ -68,7 +72,7 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
   evidence, a signed step log and human approval of each finding; it found 30 of 35
   planted mistakes (86%) on a simulated group never used for tuning.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 1,180 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 1,347 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -78,10 +82,11 @@ Shorter (2 lines) version:
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
   feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
-  Excel export and OneDrive team sharing (1,180 tests).
+  Excel export and OneDrive team sharing (1,347 tests).
 - Added data security controls: sensitive-data classification, tokenisation, engagement files
   encrypted for their members only, periodic access review, exports that can be traced after
-  a leak, a tamper-evident access log and 9 rules for risky user behaviour.
+  a leak, a leak response with the duties and deadlines of Chinese law, a tamper-evident access
+  log and 9 rules for risky user behaviour.
 ```
 
 ---
@@ -117,7 +122,8 @@ Shorter (2 lines) version:
 > exports. A prompt is a question, not a conclusion, and the person it is about
 > cannot be the one who clears it. And for what leaves the system: every exported file
 > carries marks nobody sees, so a few cells of a leaked table still say which export
-> it was, when and what for.
+> it was, when and what for. Then it counts the people in it and lists who has to be told,
+> under which article and by when.
 
 ---
 
@@ -604,11 +610,48 @@ the auditor rather than force individual items.
   program could forge one; I tested sorting, copying and saving with a library, not in Excel or
   WPS. A company would add a DLP gateway that reads the level from the file's properties.
 
-### 25. What I'd do next
+### 25. Dealing with a leak (V6.0)
+- **The gap V5.9 left:** it says which export is outside. The next question is who has to be told
+  and by when, and the answer was nowhere in the program.
+- **I read the rules first, at their source:** six laws and regulations. The law on personal
+  information says "at once" and gives no hours. The 72 hours that everybody quotes are the
+  GDPR's. The Chinese measures on reporting network security incidents do have hours, 4 for an
+  ordinary operator, but only from the grade "fairly serious" on, for example the data of 1 million
+  people. The ledger of one client is far below that.
+- **So nothing is made up:** a time is called a legal one only where a rule has one (4 hours, 30
+  days). Everywhere else the page shows the firm's own target and says so. Each duty links to its
+  article, in the version of the day of discovery: one of them changes on 1 January 2027.
+- **Processor or entrusted** is the question that decides who notifies. An audit firm decides itself
+  what it looks at and how, so in my reading it is usually a processor and notifies itself. If it
+  only does what the client says, the client notifies and the firm helps. The program asks for the
+  answer and shows what follows from it; the lawyer decides.
+- **How many people are in a ledger?** The preparers have a column. The others stand in the
+  summaries: "报销差旅费 赵磊", or "工伤赔偿 王芳", which is health information in an ordinary journal.
+  安装 and 安娜 look alike, so I look at the words beside a name. On ledgers I had not tuned on: 92%
+  found, 99% right. So it says "at least", and a person looks through the list.
+- **Do not build the next leak:** a list of all the people concerned, in a folder that the whole
+  office can read, would be one. The registry keeps figures; the names are read from the file again
+  by somebody who has it.
+- **"Not known" is not "no":** in the first hour most answers are open. A duty that depends on one
+  says so and does not turn green, and "no name recognised" has to be confirmed by a person.
+- **Doing takes one person, leaving out takes two.** New facts undo that decision. Whoever exported
+  the file may report it and takes no further part, and somebody who has not worked on the case
+  closes it. It is the segregation of duties that I know from auditing.
+- **The mistake I would tell about:** when I tried the letters, all facts were filled in. Then I
+  wrote a test for the first hour, when hardly anything is, and the page crashed. After that I took
+  the checks out of the code one at a time, 143 of them: 19 times no test had noticed.
+- **Drills:** the same steps, but nobody is alarmed and nothing is stopped. A plan that was never
+  tried is only a document.
+- **Limits I'd raise myself:** it is a list to work through and no legal advice; nobody has checked
+  my reading of the rules; names were only measured on ledgers I made up; the letters are in Chinese
+  only; and it reminds nobody who does not open the program.
+
+### 26. What I'd do next
 FastAPI + PostgreSQL backend with SSO, so that a server and not a shared file
 decides who gets which data; the key in a key-management service and
 the latest log signature kept outside the workspace; reminders by chat or
-e-mail for overdue cases; thresholds tuned on real logs; a supervised model once
+e-mail for overdue cases and duties; keeping and destroying client data by its term;
+thresholds tuned on real logs; a supervised model once
 reviewer decisions (cleared vs escalated) give enough labels.
 
 ---
@@ -622,7 +665,7 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 1,180 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
+| How did you test it? | 1,347 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
 | What if someone clicks Save twice? | It is saved once. The page starts again at every click, so a second one used to save again, or change the next record of the list: 35 of 90 buttons. Each button now gets a new key once its work is done, so the late click finds nothing. The tests send it between the write and the note that it is done |
 | Can two people edit the same engagement? | Not at once: the first checks it out, others get a read-only copy; a save that would overwrite someone's work is refused and kept as a conflict copy |
 | Can everybody in the team see every client? | No. An engagement opens for its members only, in a role that can be lower than their own, up to a last day if one is set. Somebody else confirms each right every 90 days or takes it away, and an open window closes within half a minute |
@@ -631,6 +674,9 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | Did you write your own cryptography? | No, the algorithms come from the `cryptography` library: X25519, Ed25519, HKDF, AES-256-GCM, scrypt. How they are put together is mine, and that is where mistakes happen. So I tried to break it. The holes were not in the encryption but around it: in the check of the member list, and in taking any file for a colleague's. I closed those, and I say that no specialist has reviewed it |
 | How do you find out who leaked a file? | I find out which export it was: who made it, when, for what. Every cell of an exported workbook has a mark in its font colour; four or five are enough. Who passed it on is a question for a person, so it becomes a case that somebody other than the exporter deals with |
 | Can't I just remove the watermark? | Yes: set the font colour, or paste the values only. Then the rows are compared, which gives a clue but no proof. It is there for the ordinary case, a table forwarded without a thought, and people who know that files are marked think twice |
+| A file with client data turns up outside. What do you do? | Trace it to its export and note when it was found, because the time runs from there. Stop the exports concerned. Count the people. Then go through the duties: remedial measures, the firm's data security officer, the client, the authority, the individuals and so on. Leaving one out needs a second person. How the file got out is a case of its own, for somebody other than the exporter |
+| How soon must a leak be reported in China? | Personal information: at once, to the authority and the individuals, with no hours and no minimum number of people (Art. 57). As a network security incident: within 4 hours for an ordinary operator, from the grade "fairly serious" on, such as 1 million people or 5 million yuan. 72 hours is the GDPR. The program shows hours only where a rule has them |
+| When do the individuals not have to be told? | When the measures effectively avoid harm, for example the only recipient has deleted the file and confirms it. The authority can still ask for it. In the program it takes a reason and a second person, and it is decided again if the file turns up somewhere else |
 | Isn't ML a black box for audit? | Each flag lists its top factors in plain words, features are ones an auditor already uses, the model is seeded and reproducible, and a human clears or escalates every flag |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |
 | Why tokenise as well as encrypt? | Daily work needs to match and group accounts, not read them. Tokens allow that; the encrypted number is opened only for a stated reason |

@@ -688,6 +688,7 @@ rebuilds a V4.4 database from the demo and reads the raw file afterwards).
 | `data/reference/cas_accounts.csv` | 103 first-level accounts: code, name, category, normal side, statement line, contra flag, needs-detail flag, synonyms (Chinese and English), source |
 | `data/reference/fs_lines.csv` | 77 statement lines of 财会〔2019〕6号 (format_version `GE2019`): statement, section, line, English name, order, sign, category |
 | `data/standards/cn_standards.json` | standards registry and rules (see `docs/CN_REFACTOR_REVIEW.md`) |
+| `data/incident_rules.json` | V6.0: 14 articles on leaks: key, law, article, number of the document, from / to (days in force, `to` null: still in force), url (where it was read), says / says_en (the gist); two entries with one key are two versions |
 
 ---
 
@@ -844,10 +845,43 @@ One row for every file that was handed out (`exports.py`). Rows are only added.
 | file_hash | TEXT | SHA-256 of the file as it was handed out |
 | print_hash | TEXT | SHA-256 of `fingerprints/<number>.fp`; null if there is none (a list without dates or figures, a read-only copy without a key) |
 | trace_id / key_id | TEXT | which key made the fingerprint, and which one the marks; neither gives the key away |
+| scope | TEXT | V6.0: whom the file concerns, as JSON of figures (see incident_steps), without those that are 0 and without the rows; null if nobody has looked (an export from before, a file that cannot be read) |
 
 The log row of an export ends with `; <number>; <purpose>; <digest>`, the digest being the
 first 32 hex digits of the SHA-256 of the row above as JSON. As the log is signed, an entry that
-was changed or deleted is found by comparing the two (`exports.check`).
+was changed or deleted is found by comparing the two (`exports.check`). `scope` is not part of the
+digest, as V5.9 on the same folder does not know it: from V6.0 it stands in the log row itself,
+before the number.
+
+### incident_steps (V6.0)
+
+What was done about a file that got out (`incidents.py`). Rows are only added; an incident is the
+sum of its steps.
+
+| Field | Type | Notes |
+|---|---|---|
+| step_id | INTEGER PK | |
+| number | TEXT | `IN-K7M2`: 4 random characters, of the same 32 as in the number of an export |
+| at / username | TEXT | UTC; who did it |
+| step | TEXT | report / assign / answer / note / done / skip / agree / refuse / hold / release / close / reopen |
+| data | TEXT | JSON |
+
+| Step | Its data |
+|---|---|
+| report | export, exporter, eng_key, drill, found_at (UTC), where, file and hash (of what was found), part (its figures; null if nobody has seen the content). Another one for the same export belongs to the incident that is open |
+| answer | what has changed of: answers {reach, role, important, loss, crime}, more (people who are not named in the file), part and whole (the figures after somebody has looked through the names) |
+| done / skip | duty, text; done also when (UTC) |
+| agree / refuse | duty, text: the second person on a skip |
+| hold / release | user, or else eng_key, and text; release also hold, the step_id of what it lifts |
+| assign / note / close / reopen | to / text / cause and lessons / text |
+
+The figures are those of `exposure.counts`: people, unsure (of these, named in a summary), team (the
+firm's own staff), parties, masked, cn_id, bank_card, bank_account, certificate, mobile, email,
+health, pay, money, rows. No name of a person concerned is kept.
+
+Each step is also a row of the access log (`incident step`, object: the number of the incident) that
+ends with the first 32 hex digits of the SHA-256 of the row above, without its step_id, as JSON.
+`incidents.check` compares the two.
 
 ### access_log
 
@@ -856,7 +890,8 @@ Sign-ins, failed sign-ins, sign-outs, user and engagement changes
 reveals, settings changes and prompt reviews, from V5.7 every access given,
 changed, reviewed or ended, from V5.8 every key made, file encrypted or given a new key,
 older or readable file accepted, key handed out and use of the recovery key, from V5.9 every
-file traced (`file traced`) and every leak (`leak reported`), with:
+file traced (`file traced`) and every leak (`leak reported`), from V6.0 every step on an incident
+(`incident step`), with:
 
 | Field | Type | Notes |
 |---|---|---|
@@ -891,8 +926,9 @@ review keeps its status and has no outcome.
 Asia/Shanghai, for the night window), `rule_params` (changes to the DS
 defaults), `case_sla_days` (V4.6: working days to decide, High 1 / Medium 3 /
 Low 5), `access_review_days` (V5.7: days after which an access is due for review,
-90) and `unused_access_days` (V5.7: days without opening the engagement that are
-pointed out, 60); changes are logged.
+90), `unused_access_days` (V5.7: days without opening the engagement that are
+pointed out, 60) and `incident_hours` (V6.0: the firm's own target after a leak, where the rules
+give no time, 24; 1 to 168); changes are logged.
 
 ## Team folder layout (V3.11)
 
