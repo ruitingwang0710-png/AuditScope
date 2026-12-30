@@ -46,7 +46,8 @@ HEALTH = re.compile(r"医药|医疗|住院|就诊|病|工伤|伤残|产假|生�
 PAY = re.compile(r"工资|薪|奖金|年终奖|提成|佣金|绩效|津贴|补偿|个税|分红|劳务|稿费|课酬")
 MASKED = re.compile(r"[\dXx]{0,6}[*•…·.]{1,16}\d{3,4}")
 _LONG = re.compile(r"\d{3}")
-_MAYBE = re.compile(r"\d[\d\s-]{6,}|@|^[A-Z]{2}-[0-9a-f]{12}-")          # worth a closer look
+_MAYBE = re.compile(r"\d(?:[^0-9A-Za-z\u4e00-\u9fff]{0,3}\d){6}|@|"      # worth a closer look
+                    r"^[A-Z]{2}-[0-9a-f]{12}-")
 _LATIN = re.compile(r"[A-Za-z][A-Za-z .'_-]{1,30}")
 _NOBODY = {"system", "admin", "auto", "none", "null", "nan", "true", "false", "yes", "no", "date"}
 NUMBERS = ["cn_id", "bank_card", "bank_account", "certificate", "mobile", "email"]

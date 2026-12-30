@@ -19,7 +19,7 @@ import datetime as dt
 import re
 from typing import Any
 
-from .amounts import (AmountError, UNIT_FACTORS, looks_numeric, norm_text, parse_amount,
+from .amounts import (AmountError, UNIT_FACTORS, YEARS, looks_numeric, norm_text, parse_amount,
                       parse_direction)
 from .header import norm_label
 
@@ -108,28 +108,20 @@ def required_missing(mapping: dict) -> list[str]:
 
 
 def _date(v: Any) -> str | None:
+    """A day as text, None when it is not one or not in a year anybody keeps books of."""
     if v is None or v == "":
         return None
-    if isinstance(v, dt.datetime):
-        return v.date().isoformat()
-    if isinstance(v, dt.date):
-        return v.isoformat()
     if isinstance(v, (int, float)) and 20000 < float(v) < 80000:      # Excel serial
         return (dt.date(1899, 12, 30) + dt.timedelta(days=int(v))).isoformat()
     s = norm_text(v)
-    m = re.match(r"(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})", s)
-    if m:
-        try:
-            return dt.date(int(m[1]), int(m[2]), int(m[3])).isoformat()
-        except ValueError:
-            return None
-    m = re.fullmatch(r"(\d{4})(\d{2})(\d{2})", s)
-    if m:
-        try:
-            return dt.date(int(m[1]), int(m[2]), int(m[3])).isoformat()
-        except ValueError:
-            return None
-    return None
+    m = (re.match(r"(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})", s)
+         or re.fullmatch(r"(\d{4})(\d{2})(\d{2})", s))
+    if not m or int(m[1]) not in YEARS:
+        return None
+    try:
+        return dt.date(int(m[1]), int(m[2]), int(m[3])).isoformat()
+    except ValueError:
+        return None
 
 
 def _voucher(vtype: str, vno: str) -> tuple[str, str, int | None]:
@@ -137,7 +129,7 @@ def _voucher(vtype: str, vno: str) -> tuple[str, str, int | None]:
     s = norm_text(vno)
     t = norm_text(vtype)
     m = re.match(r"^\s*([^\d\s-]+)?\s*[-－—_ ]?\s*(\d+)\s*$", s)
-    if m:
+    if m and len(m[2]) <= 15:                      # more is no number a voucher can have
         word = (t or (m[1] or "")).replace("凭证", "").replace("字", "").strip() or "记"
         num = int(m[2])
         return word, f"{word}-{num}", num
@@ -227,7 +219,9 @@ def standardise(rows: list[list], header_end: int, mapping: dict[str, int],
         att = cell(row, "attachments")
         try:
             att = int(float(att)) if att not in (None, "") else None
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
+            att = None
+        if att is not None and abs(att) > 1e9:
             att = None
         ln = {
             "source_row": rown, "voucher_date": date, "period": period_key,

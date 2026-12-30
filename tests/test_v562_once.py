@@ -29,7 +29,7 @@ from registry import Registry
 from test_v50_agents import LOOK, Scripted, finding
 from test_v561_choices import ROOT, Browser, _open
 
-PAGES = [ROOT / "app.py", *sorted(ROOT.glob("pages_*.py"))]
+PAGES = [ROOT / "main.py", *sorted(ROOT.glob("pages_*.py"))]
 
 
 # ----------------------------------------------------------------- what a person does
@@ -591,12 +591,14 @@ def test_what_was_never_written_is_an_empty_field(home):
 
 # ----------------------------------------------------------------- the pages themselves
 WITHOUT = {      # a second click on these shows, opens or computes the same again
-    "app.py": {"退出", "加入此团队文件夹", "使用此工作区", "创建工作区", "登录", "签出以编辑",
+    "main.py": {"退出", "加入此团队文件夹", "使用此工作区", "创建工作区", "签出以编辑",
                "接管（闲置超过 … 小时）", "保存", "签入",      # both: guarded in _check_in
                "在项目概览中打开", "str(it['page'])", "一键生成完整演示（示例数据，覆盖每个步骤）",
                "导入 / 重新导入", "预览影响", "前往 10.1 审计抽样"},
     "pages_agents.py": {"开始运行", "停止"},                    # one run at a time
     "pages_evals.py": {"开始评测", "停止"},
+    "pages_attacks.py": {"停止"},
+    "pages_lock.py": {"我还在", "退出，换别人登录"},
     "pages_cn.py": {"填入下方计算表"},
     "pages_security.py": {"校验日志完整性", "运行模型", "扫描本项目数据库", "回测这些参数",
                           "立即保护"}}

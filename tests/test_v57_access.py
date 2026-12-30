@@ -72,6 +72,11 @@ def older(home: str) -> None:
         c.executemany("INSERT INTO engagements (name, db_file, status, created_by, created_at) "
                       "VALUES (?,'',?,'boss','2026-02-01 00:00:00')",
                       [("甲项目", "Active"), ("乙项目", "Archived")])
+        for u, role in (*PEOPLE.items(), ("gone", "Admin")):
+            append_log(c, "boss", "user created", f"{u} ({role})")
+        append_log(c, "boss", "user deactivated", "gone")
+        append_log(c, "boss", "engagement created", "1: 甲项目")
+        append_log(c, "system", "engagement registered", "2: 乙项目 (auditscope.db)")
         append_log(c, "boss", "sign-in")
 
 
@@ -91,14 +96,20 @@ def test_an_upgrade_takes_nothing_away(tmp_path, team):
     assert all("unused" in x["hints"] for x in rows)                 # as old as the account
     n = sql(r, "SELECT COUNT(*) FROM engagement_members")
     Registry(str(tmp_path), team=team)
-    assert sql(r, "SELECT COUNT(*) FROM engagement_members") == n and len(r.access_log(None)) == 9
+    assert sql(r, "SELECT COUNT(*) FROM engagement_members") == n
+    assert len(r.access_log(None)) == 9 + 5 + 8          # V5.6, then accounts and members, once
 
 
 def test_an_engagement_made_by_an_older_version(reg):
     """In a shared folder somebody still uses V5.6: its engagements have no member."""
     with sqlite3.connect(reg.path) as c:
-        c.executemany("INSERT INTO engagements (name, db_file, created_by) VALUES (?,'',?)",
-                      [("乙", "prep"), ("丙", "somebody-gone")])
+        for k, name, by in ((2, "乙", "prep"), (3, "丙", "somebody-gone")):
+            c.execute("INSERT INTO engagements (name, db_file, created_by) VALUES (?,'',?)",
+                      (name, by))
+            append_log(c, by, "engagement created", f"{k}: {name}")
+        # V6.1: one that no version has made, every one has noted them. Whose name stands in the
+        # table does not count, and nobody else gets it either.
+        c.execute("INSERT INTO engagements (name, db_file, created_by) VALUES ('丁','','prep')")
     r = Registry(reg.home, team=True)
     assert {u: sorted(access.mine(r, u)) for u in PEOPLE} == {
         "boss": [3], "rev": [1], "prep": [2], "other": []}
@@ -381,6 +392,72 @@ def test_a_made_up_log_row_does_not_hide_it(reg):
     assert len(reg.verify_log()["problems"]) == 1
 
 
+# V6.1: the table alone gives nothing, and an altered or made-up row of the log does not either
+def test_a_higher_role_and_a_longer_time_in_the_table(reg, clock):
+    """Their account may review, but not in this engagement, and only for ten days."""
+    access.add(reg, 1, "other", "Preparer", "支援两周", "rev", access._in(days=10))
+    reg.set_role("other", "Reviewer", "boss")
+    sql(reg, "UPDATE engagement_members SET role='Reviewer', until=NULL WHERE username='other'")
+    assert opens(reg)["other"] == "Preparer" and access.manages(reg, "other") == set()
+    with pytest.raises(ValueError, match="只有管理员和本项目的复核人"):
+        access.add(reg, 1, "prep", "Preparer", "负责收入循环", "other")
+    clock(days=11)
+    assert "other" not in opens(reg)
+
+
+@pytest.mark.parametrize("key_id", ["key_id", "NULL", "'aaaaaaaa'"])
+@pytest.mark.parametrize("its_hash", ["hash", "'made up'"])
+def test_a_made_up_row_lets_nobody_in(reg, its_hash, key_id):
+    """It names the key in use, none, or one that nobody has: then nobody can call it altered."""
+    sql(reg, "INSERT INTO engagement_members (eng_key, username, role, kind, granted_by, "
+             "granted_at) VALUES (1, 'other', 'Preparer', 'member', 'rev', '2026-12-01 00:00:00')")
+    sql(reg, "INSERT INTO access_log (at, username, event, detail, eng_key, object, prev_hash, "
+             "hash, key_id) SELECT at, username, 'member added', 'Preparer: 项目组成员', 1, 'other', "
+             f"hash, {its_hash}, {key_id} FROM access_log ORDER BY log_id DESC LIMIT 1")
+    assert "other" not in opens(reg) and len(opens(reg)) == 1
+
+
+def test_an_altered_row_on_their_end_brings_nobody_back(reg):
+    access.add(reg, 1, "prep", "Preparer", "负责收入循环", "rev")
+    access.remove(reg, 1, "prep", "已离开项目组", "rev")
+    sql(reg, "UPDATE access_log SET detail='x' WHERE event='member removed'")
+    sql(reg, "UPDATE engagement_members SET ended_at=NULL WHERE username='prep'")
+    assert "prep" not in opens(reg)
+    access.add(reg, 1, "prep", "Preparer", "重新加入项目组", "rev")          # with a name on it
+    assert opens(reg)["prep"] == "Preparer"
+
+
+def test_a_row_altered_into_a_review(reg, clock):
+    """A row is missing, so all access has to be looked at again. Somebody makes one behind the gap
+    say that this has been done, with a time that is later than that of all others."""
+    access.add(reg, 1, "prep", "Preparer", "负责收入循环", "rev")
+    for page in ("项目概览", "客户资料接收", "数据校验及科目映射"):
+        reg.log("rev", "view", page, eng_key=1, obj="0")
+    st, soon = reg.security_settings(), access._in(minutes=5)
+    clock(minutes=10)
+    assert {r["state"] for r in access.listing(reg, st)} == {"ok"}
+    sql(reg, "DELETE FROM access_log WHERE detail='项目概览'")
+    for change in ("", "UPDATE access_log SET event='access reviewed', detail='kept rev, prep; "
+                       f"removed -', at='{soon}' WHERE detail='客户资料接收'"):
+        sql(reg, change)
+        rows = access.listing(reg, st)
+        assert len(rows) == 2 and all("altered" in r["hints"] and r["state"] == "due" for r in rows)
+    access.review(reg, 1, ["prep", "rev"], [], "boss")
+    assert {r["state"] for r in access.listing(reg, st)} == {"ok"}
+
+
+def test_a_review_keeps_nobody_whom_the_log_does_not_know(reg):
+    sql(reg, "INSERT INTO engagement_members (eng_key, username, role, kind, granted_by, "
+             "granted_at) VALUES (1, 'other', 'Preparer', 'member', 'rev', '2026-12-01 00:00:00')")
+    row = next(r for r in access.listing(reg, reg.security_settings()) if r["username"] == "other")
+    assert row["state"] == "due" and "unknown" in row["hints"]
+    with pytest.raises(ValueError, match="不能保留"):
+        access.review(reg, 1, ["other"], [], "boss")
+    assert not sql(reg, "SELECT 1 FROM access_log WHERE event='access reviewed'")
+    access.review(reg, 1, [], ["other"], "boss")
+    assert consistent(reg) and "other" not in opens(reg)
+
+
 def test_work_by_somebody_who_is_no_member(reg, clock):
     """Version 5.6 on the same folder does not ask; the log still tells."""
     reg.log("other", "view", "项目概览", eng_key=1, obj="0")
@@ -408,11 +485,13 @@ def test_what_came_first_within_one_second(reg, clock):
     assert len(prompts(reg, "DS-05")) == 1
 
 
-def test_what_is_older_than_the_members_is_not_judged(tmp_path):
-    older(str(tmp_path))
-    with sqlite3.connect(str(tmp_path) + "/auditscope_registry.db") as c:
-        append_log(c, "gone", "view", "项目概览", eng_key=1, obj="0")
-        c.execute("UPDATE access_log SET at='2026-03-01 00:00:00'")
+def test_what_is_older_than_the_members_is_not_judged(tmp_path, monkeypatch):
+    with monkeypatch.context() as m:
+        m.setattr(registry, "_utc_now", lambda: "2026-03-01 00:00:00")
+        older(str(tmp_path))
+        m.setattr(registry, "_utc_now", lambda: "2026-02-01 00:00:00")   # before they had to go
+        with sqlite3.connect(str(tmp_path) + "/auditscope_registry.db") as c:
+            append_log(c, "gone", "view", "项目概览", eng_key=1, obj="0")
     r = Registry(str(tmp_path))
     member = {(x["username"], x["event"]): x["member"] for x in access.mark(r, r.access_log(None))}
     assert member["gone", "view"] is None and not prompts(r, "DS-05")

@@ -25,6 +25,7 @@ import pages_sealing
 import registry
 import security_cases as SC
 from pages_cn import L, Once, pick_record
+from screen import literal
 
 ROLE = {"Preparer": ("编制人", "Preparer"), "Reviewer": ("复核人", "Reviewer"),
         "Admin": ("管理员", "Admin")}
@@ -35,12 +36,15 @@ EVENTS = {   # as the signed log has it: how the Chinese pages show it
     "user deactivated": "停用账号", "password reset": "重置密码",
     "engagement created": "新建项目", "engagement registered": "登记已有项目",
     "engagement renamed": "项目改名", "engagement archived": "归档项目",
-    "engagement active": "恢复项目", "access carried over": "沿用升级前的权限",
+    "engagement active": "恢复项目", "access carried over": "沿用原有的项目权限",
     "member added": "添加成员", "member changed": "修改成员权限", "member removed": "移除成员",
     "emergency access": "临时进入", "emergency access ended": "结束临时进入",
     "access reviewed": "复核项目权限", "security setting changed": "修改安全设置",
     "data protected": "加密已有数据", "key created": "新建密钥", "check-out released": "释放签出",
     "workspace published": "发布到团队文件夹", "agent run": "运行智能体",
+    "password confirmed": "输错后确认了密码", "sign-in refused": "拒绝登录（账号与日志不符）",
+    "account carried over": "沿用原有的账号", "account confirmed": "核对并确认账号",
+    "row restored": "补记缺失的日志",
     "password changed": "修改自己的密码", "personal key created": "生成个人钥匙",
     "encryption on": "开启项目文件加密", "recovery key replaced": "更换恢复密钥",
     "recovery key used": "使用恢复密钥发放", "opened with the recovery key": "用恢复密钥打开项目",
@@ -50,10 +54,12 @@ EVENTS = {   # as the signed log has it: how the Chinese pages show it
     "case opened": "建案", "case assigned": "指派案件", "case decided": "处理案件",
     "case action done": "整改完成", "case action rejected": "整改未通过", "case closed": "结案",
     "case reopened": "重新打开案件", "file traced": "溯源文件",
-    "leak reported": "登记文件外流", "incident step": "处置外流事件"}
+    "leak reported": "登记文件外流", "incident step": "处置外流事件",
+    "security self-test": "运行攻击自测"}
 ENDED = {"changed": ("已修改", "Changed"), "expired": ("到期", "Expired"),
          "review": ("定期复核时移除", "Removed in a review"), "left": ("提前结束", "Ended early"),
-         "became a member": ("已成为成员", "Became a member")}
+         "became a member": ("已成为成员", "Became a member"),
+         "not in the log": ("日志中没有这次授权", "Not in the log")}
 
 
 def _t(pair) -> str:
@@ -61,7 +67,7 @@ def _t(pair) -> str:
 
 
 def _role(r: str) -> str:
-    return _t(ROLE[r])
+    return _t(ROLE.get(r, (r, r)))
 
 
 def _person(name: str, username: str, role: str) -> str:
@@ -134,8 +140,9 @@ def messages() -> None:
 
 
 def nothing_open(ctx: dict) -> None:
+    able = ctx["reg"].proved()
     admins = "、".join(u["display_name"] for u in ctx["reg"].list_users()
-                      if u["active"] and u["role"] == "Admin")
+                      if able[u["username"]] == ("Admin", True))
     if ctx["can_admin"]:
         st.info(L("你目前不是任何进行中项目的成员，所以没有打开项目。在“14 系统管理”的“项目成员”中可以管理各项目的"
                   "成员；需要查看某个项目的内容时，请其他管理员或该项目的复核人把你加入，紧急时使用“临时进入”。",
@@ -151,7 +158,7 @@ def nothing_open(ctx: dict) -> None:
                   f"'14 Administration'."), icon=":material/lock:")
 
 
-def log_note(role: str) -> None:
+def log_note(role: str, rows: list[dict]) -> None:
     if role == "Reviewer":
         st.caption(L("这里显示你自己的操作、你参与的项目的操作，以及登录、账号等不属于任何项目的记录；"
                      "其他项目的记录只有管理员能看。",
@@ -159,6 +166,60 @@ def log_note(role: str) -> None:
                      "none, such as sign-ins and accounts. Only an administrator sees the rest."))
     elif role != "Admin":
         st.caption(L("这里只显示你自己的操作。", "Shown: what you did yourself."))
+    if any((r["username"] or "").startswith("?") for r in rows):
+        st.caption(L("以“?”开头的用户名：登录时输入的名称不属于任何账户。这里不显示原文，因为它可能是误填在用户名一栏的"
+                     "密码；标记相同，输入的就是同一个名称。",
+                     "Usernames that begin with '?': somebody tried to sign in with a name that no "
+                     "account has. What was typed is not kept, for it may be a password in the "
+                     "wrong field; the same mark stands for the same name."))
+    if any((r["object"] or "").startswith("#") for r in rows):
+        st.caption(L("“对象”中以“#”开头的 8 位字符，是当时那条密码记录的指纹（不是密码，也推不出密码）。下次登录时对不上，"
+                     "就说明有人绕过系统换过密码。",
+                     "Objects that begin with '#': a fingerprint of the password record at that "
+                     "time. It is not the password and does not lead to it. If it does not fit at "
+                     "the next sign-in, somebody has put in another password past the program."))
+    if any(r["event"] == registry.RESTORED for r in rows):
+        st.caption(L("“补记缺失的日志”：这些记录曾从日志中消失（被人删掉、换回了旧的备份，或两台电脑同时保存只留下一份），由"
+                     "一台见过它们的电脑自动补上，说明中是原来的编号、时间、用户和内容。补记只作为证据，不会恢复当时给出的权限；"
+                     "停用、降低和移除照样有效。",
+                     "'row restored': these rows had disappeared from the log (deleted, an older "
+                     "backup put back, or two computers saved at once and one file was kept). A "
+                     "computer that had seen them added them again, with their number, time, user "
+                     "and contents. They are evidence and give no right back; what they ended or "
+                     "lowered stays so."))
+
+
+def past_note(reg, admin: str | None = None) -> None:
+    """V6.1: what somebody has changed in the registry with another tool. admin: who is signed in,
+    if an administrator: they can confirm the accounts that are right."""
+    log = reg.verify_log()
+    past, names = access.past_the_program(reg, log), access.to_confirm(reg, log)
+    once = Once("vouch")
+    with st.container():
+        if past:
+            st.error("\n".join([L("以下账号或设置与操作日志对不上，可能有人绕过系统修改了数据库：",
+                                  "These accounts or settings do not agree with the log. Somebody "
+                                  "may have changed the database outside the program:"), "",
+                                *(f"- {literal(L(*x))}" for x in past),
+                                *(["", L("账号和设置由管理员处理，请转告他们。",
+                                         "Administrators look after accounts and settings: "
+                                         "please tell them.")] if not admin else [])]))
+        if admin and names:
+            with st.form(once.key):
+                a = st.columns([3, 1], vertical_alignment="bottom")
+                who = a[0].multiselect(
+                    L("核对过、现在的角色和状态正确的账号",
+                      "Accounts whose role and status you have checked and found right"),
+                    list(names), format_func=lambda u: f"{u} · {L(*access.as_words(names[u]))}",
+                    placeholder=L("请选择", "Choose"))
+                if once(a[1].form_submit_button(L("确认", "Confirm"), width="stretch")):
+                    try:
+                        reg.confirm_accounts(who, admin)
+                        once.done(f"已确认 {len(who)} 个账号，并记入操作日志。",
+                                  f"{len(who)} accounts confirmed, with a row in the log.")
+                    except ValueError as e:
+                        st.error(L(str(e), getattr(e, "en", str(e))))
+    once.said()
 
 
 def event_label(event: str) -> str:
@@ -220,6 +281,7 @@ def _table(rows: list[dict], tz: str, keys: dict | None) -> None:
     st.dataframe(pd.DataFrame([{
         L("姓名", "Name"): r["display_name"], L("用户名", "Username"): r["username"],
         L("项目角色", "Role here"): _role(r["role"]) + (
+            L("（日志中没有，不能打开）", " (not in the log: closed to them)") if not r["log"] else
             "" if r["rights"] == r["role"] else L("（按编制人）", " (counts as Preparer)")),
         L("来源", "How"): _t(access.KINDS[r["kind"]]) + (
             "" if r["active"] else L("（账号已停用）", " (account deactivated)")),
@@ -233,9 +295,10 @@ def _table(rows: list[dict], tz: str, keys: dict | None) -> None:
 
 def _add(ctx: dict, k: int, rows: list[dict], tz: str, alone: bool) -> None:
     reg, me = ctx["reg"], ctx["username"]
-    have = {r["username"] for r in rows if r["kind"] != "emergency"}
-    people = {u["username"]: _person(u["display_name"], u["username"], u["role"])
-              for u in reg.list_users() if u["active"] and u["username"] not in have
+    have = {r["username"] for r in rows if r["kind"] != "emergency" and r["log"]}
+    able = reg.proved()
+    people = {u["username"]: _person(u["display_name"], u["username"], able[u["username"]][0])
+              for u in reg.list_users() if able[u["username"]][1] and u["username"] not in have
               and (alone or u["username"] != me)}
     once = Once("mem.add")
     st.markdown(L("**添加成员**", "**Add a member**"))
@@ -283,7 +346,8 @@ def _edit(ctx: dict, k: int, rows: list[dict], tz: str, alone: bool) -> None:
             with st.form(f"{once.key}_edit_{r['member_id']}", border=False):
                 a = st.columns([2, 2, 4])
                 role = a[0].selectbox(L("项目角色", "Role here"), access.PROJECT_ROLES,
-                                      index=access.PROJECT_ROLES.index(r["role"]),
+                                      index=access.PROJECT_ROLES.index(r["role"])
+                                      if r["role"] in access.PROJECT_ROLES else 0,
                                       format_func=_role, disabled=fixed)
                 now = access.local(r["until"], tz)
                 until = a[1].date_input(L("到期日（可不填）", "Last day (optional)"),
@@ -353,7 +417,7 @@ def review_tab(ctx: dict) -> None:
     st_ = reg.security_settings()
     tz = st_["timezone"]
     log = reg.verify_log()
-    rows, odd = access.listing(reg, st_, me, log), access.verify(reg, log)
+    rows, odd = access.listing(reg, st_, me, log), access.verify(reg)
     due = [r for r in rows if r["state"] == "due" and r["username"] != me]
     m = st.columns(3)
     m[0].metric(L("待你复核的权限", "Access for you to review"), len(due))
@@ -376,6 +440,12 @@ def review_tab(ctx: dict) -> None:
             L("成员表", "Members table"): says(x["table"]),
             L("操作日志", "Access log"): says(x["log"])} for x in odd]),
             hide_index=True, width="stretch")
+        st.caption(L("系统按较低的一方执行：日志中没有的授权打不开项目。确认对方应当参与的，请在“14 系统管理”的“项目成员”中"
+                     "重新添加或修改；不应当的，请移除。",
+                     "The lower of the two counts: what the log does not know opens nothing. If "
+                     "somebody should be a member, add or change them again under 'Members' on "
+                     "'14 Administration'; if not, remove them."))
+    past_note(reg, me if ctx["can_admin"] else None)
     if any("altered" in r["hints"] for r in rows):
         st.warning(L("操作日志被改动过（见“操作日志”），被删掉的可能正是某个人离开项目的记录。在那之前得到的权限请逐人重新确认。",
                      "The access log was altered (see 'Access log'): the row on somebody leaving "
@@ -418,8 +488,8 @@ def _review(ctx: dict, rows: list[dict], tz: str) -> None:
         for r in sorted((r for r in rows if r["eng_key"] == k),
                         key=lambda r: (order[r["state"]], r["username"])):
             a = st.columns([3, 4, 3], vertical_alignment="center")
-            a[0].markdown(f"**{r['display_name']}**（{r['username']}）  \n{_role(r['role'])} · "
-                          f"{_t(access.KINDS[r['kind']])}")
+            a[0].markdown(f"**{literal(r['display_name'])}**（{literal(r['username'])}）  \n"
+                          f"{_role(r['role'])} · {_t(access.KINDS[r['kind']])}")
             looked = _day(r["looked"], tz, L("从未复核", "never reviewed"))
             a[1].markdown("  \n".join(x for x in (
                 L(f"最近打开：{_day(r['used'], tz, '从未')}",

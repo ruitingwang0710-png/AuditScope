@@ -20,6 +20,10 @@ Detectors (a value matches as a whole; in free text, inside the text):
                (counterparty, preparer, reviewer ...), not an organisation
   token_*      a token made by protect.py (already protected)
 
+V6.1: a number is found as a person reads it, also in full-width digits, with invisible
+characters in it or in groups (6222 0212 ..., 138-0013-8000). Groups have to be such as
+people write them, or any two amounts side by side would be a telephone number.
+
 A column is reported as holding a type when at least one value matches and
 the matches are either a fifth of the values sampled or backed by the column
 name; otherwise it is reported as "possible" for the auditor to confirm.
@@ -32,6 +36,7 @@ import re
 from . import tokens
 from .bank_checks import is_individual
 from .people import COMPOUND, SURNAMES
+from .unseen import plain
 
 _ID = re.compile(r"^\d{17}[\dX]$")
 _ID_IN = re.compile(r"(?<![0-9A-Za-z])\d{17}[\dXx](?![0-9A-Za-z])")
@@ -41,7 +46,13 @@ _SERIAL = re.compile(r"20\d\d(0[1-9]|1[0-2])([0-2]\d|3[01])")  # it begins with 
 _MOBILE = re.compile(r"^1[3-9]\d{9}$")
 _MOBILE_IN = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
 _EMAIL = re.compile(r"^[\w.+-]+@[\w-]+(\.[\w-]+)+$")
-_EMAIL_IN = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_EMAIL_IN = re.compile(r"[A-Za-z0-9_.+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+")
+_GAP = r"[^0-9A-Za-z\u4e00-\u9fff]"             # what may stand between the groups of a number
+_MANY = re.compile(rf"\d(?:{_GAP}{{0,3}}\d){{10}}")     # eleven digits, as many as the shortest has
+_GROUPS = re.compile(rf"(?<![0-9A-Za-z])\d+(?:{_GAP}{{1,3}}\d+)+(?:{_GAP}{{0,3}}[Xx])?"
+                     r"(?![0-9A-Za-z])")
+_PART = re.compile(rf"({_GAP}*)(\d+|[Xx])")
+_MOBILE_GROUPS = {(3, 4, 4), (4, 3, 4), (3, 8), (3, 3, 5)}
 _USCC_CHARS = "0123456789ABCDEFGHJKLMNPQRTUWXY"
 _USCC = re.compile(r"^[0-9A-HJ-NPQRTUWXY]{2}\d{6}[0-9A-HJ-NPQRTUWXY]{10}$")
 _USCC_W = [1, 3, 9, 27, 19, 26, 16, 17, 20, 29, 25, 13, 8, 24, 10, 30, 28]
@@ -121,13 +132,46 @@ def is_free_text(column: str) -> bool:
 
 
 # ----------------------------------------------------------------- one value
+def _in_groups(s: str) -> set[tuple[str, str]]:
+    """The numbers written in groups: the longest one from each group on."""
+    found = set()
+    for m in _GROUPS.finditer(s):
+        parts, i = _PART.findall(m[0]), 0                  # (what stands before a group, the group)
+        while i < len(parts):
+            x, best = parts[i][1], None
+            for j in range(i + 1, len(parts)):
+                x += parts[j][1].upper()
+                if len(x) > 19:
+                    break
+                if len(x) in (11, 16, 17, 18, 19) and not (j == i + 1 and parts[j][0] == "."):
+                    if t := _grouped(x, tuple(len(p[1]) for p in parts[i:j + 1])):
+                        best = (t, x, j)
+            if best:
+                found.add(best[:2])
+            i = best[2] + 1 if best else i + 1
+    return found
+
+
+def _grouped(x: str, shape: tuple[int, ...]) -> str | None:
+    if len(x) == 18 and x[6:8] in ("19", "20") and valid_cn_id(x):
+        return "cn_id"
+    # 4 4 4 4 3, or digit by digit; not two groups, which may be an amount and its cents
+    even = len(shape) > 2 and len(set(shape[:-1])) == 1 and shape[-1] <= shape[0]
+    if _MOBILE.match(x) and (even or shape in _MOBILE_GROUPS):
+        return "mobile"
+    if (len(x) >= 16 and x[0] in "34569" and (even or shape[0] == 6 and len(shape) == 2)
+            and luhn(x)):
+        return "bank_card"
+    return None
+
+
 def identifiers(value, column_hint: str | None = None, free_text: bool = False
                 ) -> set[tuple[str, str]]:
     """(type, the identifier as it is compared) for each one that a value holds; the type is
     token_<kind> for a protect.py token."""
     if value is None or isinstance(value, (int, float, bytes, bytearray, memoryview)):
         return set()
-    s = str(value).strip()
+    s = plain(str(value)).strip()
     if not s:
         return set()
     if tokens.is_token(s):
@@ -151,11 +195,14 @@ def identifiers(value, column_hint: str | None = None, free_text: bool = False
         if names and all(looks_like_person(x) for x in names):
             found |= {("person_name", x) for x in names}
     if free_text and not found:
-        found |= {("cn_id", m.upper()) for m in _ID_IN.findall(s) if valid_cn_id(m)}
-        found |= {("mobile", m) for m in _MOBILE_IN.findall(s)}
-        found |= {("bank_card", m) for m in _CARD_IN.findall(s)
-                  if luhn(m) and not _SERIAL.match(m)}
-        found |= {("email", m.lower()) for m in _EMAIL_IN.findall(s)}
+        if _MANY.search(s):
+            found |= {("cn_id", m.upper()) for m in _ID_IN.findall(s) if valid_cn_id(m)}
+            found |= {("mobile", m) for m in _MOBILE_IN.findall(s)}
+            found |= {("bank_card", m) for m in _CARD_IN.findall(s)
+                      if luhn(m) and not _SERIAL.match(m)}
+            found |= _in_groups(s)
+        if "@" in s:
+            found |= {("email", m.lower()) for m in _EMAIL_IN.findall(s)}
     return found
 
 

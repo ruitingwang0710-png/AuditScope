@@ -16,7 +16,7 @@ def _team(tmp_path):
     """A team folder with one engagement, and two computers' caches."""
     home = str(tmp_path / "OneDrive" / "AuditScope")
     reg = Registry(home, team=True)
-    reg.create_user("r.wang", "R. Wang", "Admin", "password-1")
+    reg.create_user("r.wang", "R. Wang", "Admin", "two-folders")
     key = reg.create_engagement("ABC FY2026", "r.wang")
     shared = reg.engagement_path(key)
     with sqlite3.connect(shared) as c:
@@ -151,10 +151,10 @@ def test_team_registry_writes_replace_the_file(tmp_path):
     home = str(tmp_path / "team")
     reg = Registry(home, team=True)
     before = os.stat(reg.path).st_ino
-    reg.create_user("r.wang", "R. Wang", "Admin", "password-1")
+    reg.create_user("r.wang", "R. Wang", "Admin", "two-folders")
     assert os.stat(reg.path).st_ino != before        # swapped in whole, not edited
     other = Registry(home, team=True)                 # a teammate's computer
-    assert other.authenticate("r.wang", "password-1")["role"] == "Admin"
+    assert other.authenticate("r.wang", "two-folders")["role"] == "Admin"
     key = other.create_engagement("XYZ", "r.wang")
     assert os.path.exists(reg.engagement_path(key))
     left = [f for f in os.listdir(home) + os.listdir(reg.eng_dir)
@@ -204,7 +204,7 @@ def test_publish_moves_a_local_workspace_to_the_team_folder(tmp_path):
     _add_group(legacy, "Legacy Ltd")
     reg = Registry(local)
     reg.migrate_legacy(legacy)
-    reg.create_user("r.wang", "R. Wang", "Admin", "password-1")
+    reg.create_user("r.wang", "R. Wang", "Admin", "two-folders")
     reg.create_engagement("New FY2027", "r.wang")
     team = str(tmp_path / "OneDrive" / "AuditScope")
     assert not workspace.has_users(team)
@@ -215,7 +215,7 @@ def test_publish_moves_a_local_workspace_to_the_team_folder(tmp_path):
                                                            "New FY2027"]
     assert treg.engagement_path(1) == os.path.join(team, "engagements", "eng_0001.db")
     assert _groups(treg.engagement_path(1)) == ["Legacy Ltd"]
-    assert treg.authenticate("r.wang", "password-1")
+    assert treg.authenticate("r.wang", "two-folders")
     assert treg.access_log()[1]["event"] == "workspace published"
     assert os.path.exists(legacy)                    # the local copy stays as a backup
     with pytest.raises(ValueError, match="already has an AuditScope workspace"):

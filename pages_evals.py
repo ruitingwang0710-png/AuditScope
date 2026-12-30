@@ -15,7 +15,7 @@ import agents
 import evals
 import llm
 from engines import agent_score as S
-from pages_cn import L
+from pages_cn import L, rerun_part
 
 ABOUT = {
     "main": ("演示集团，预先埋了 31 处问题，看能找到多少", "The demo group with 31 planted mistakes"),
@@ -135,7 +135,7 @@ def _progress() -> None:
         if cc[1].button(L("停止", "Stop"), icon=":material/stop:", width="stretch",
                         disabled=e.stopping):
             evals.stop()
-            st.rerun(scope="fragment")
+            rerun_part()
         done = [f"{_paper(p)} × {len(a)}" for p, a in e.results.items()]
         st.caption(L("可以离开本页面。已完成：", "You can leave this page. Done: ")
                    + ("、".join(done) or L("无", "none")))

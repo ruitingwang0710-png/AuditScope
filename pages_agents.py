@@ -6,6 +6,8 @@ agent looked at, and decide on every finding: adopt it (noted, into the risk
 register, or as a client request) or reject it with a reason. Findings are
 written in Chinese in either interface language, as the client data is.
 V5.1 lists what no finding mentions; the test papers are in pages_evals.py.
+V6.1: a text of a model, or of a client, is shown as it was written (literal),
+and one with a web or mail address is not adopted without a look at it.
 """
 from __future__ import annotations
 
@@ -23,6 +25,7 @@ import planning
 import protect
 from engines import risk
 from pages_cn import L, Once
+from screen import addresses, literal
 
 VERDICT = {"支持": (":material/check_circle: 支持", ":material/check_circle: Supported"),
            "证据不足": (":material/help: 证据不足", ":material/help: Not enough evidence"),
@@ -151,7 +154,9 @@ def _refused(e: ValueError) -> None:
     st.toast(str(e), icon=":material/error:")
 
 
-def _decide(c, eid: int, f: dict, ctx: dict) -> None:
+def _decide(c, eid: int, f: dict, ctx: dict, held: bool) -> None:
+    """held: the finding names an address, which would go into the working papers with it, or
+    into a list that is sent to the client."""
     fid, once = f["finding_id"], Once("ag")
     cc = st.columns([1, 1, 3])
     with cc[0].popover(L("采纳", "Adopt"), icon=":material/check:", width="stretch"):
@@ -173,7 +178,11 @@ def _decide(c, eid: int, f: dict, ctx: dict) -> None:
             kw["item"] = st.text_input(L("资料名称", "Document"), key=f"ag_item_{fid}",
                                        placeholder=L("例如：代付协议", "e.g. payment agreement"))
         note = st.text_input(L("备注（可选）", "Note (optional)"), key=f"ag_note_{fid}")
-        if once(st.button(L("确认采纳", "Adopt"), key=f"{once.key}_ok_{fid}", type="primary")):
+        sure = not held or st.checkbox(L("我已核对这里的网址或邮箱，仍要采纳",
+                                         "I have checked the address and adopt it all the same"),
+                                       key=f"ag_sure_{fid}")
+        if once(st.button(L("确认采纳", "Adopt"), key=f"{once.key}_ok_{fid}", type="primary",
+                          disabled=not sure)):
             try:
                 link = agents.adopt(c, eid, fid, ctx["me"], note, **kw)
             except ValueError as e:
@@ -199,41 +208,53 @@ def _card(c, eid: int, f: dict, ctx: dict) -> None:
     # With a key: the browser knows a box without one by its place in the list. After a decision
     # the "Adopt" box stayed open there for the next finding, its button under the mouse.
     with st.container(border=True, key=f"ag_card_{f['finding_id']}"):
-        st.markdown(f":{color}-badge[{L(f['severity'], sev_en)}] **{f['title']}**")
+        st.markdown(f":{color}-badge[{L(f['severity'], sev_en)}] **{literal(f['title'])}**")
         st.caption(" · ".join(x for x in (
-            f"#{f['finding_id']}", _name(f["agent"]), f["entity"],
+            f"#{f['finding_id']}", _name(f["agent"]), literal(f["entity"]),
             L(f["kind"], KIND_EN.get(f["kind"], f["kind"])), _st(f["status"]),
             L("补查时写出", "From the second look") if f["origin"] == agents.SECOND else None,
             f["linked_to"]) if x))
-        st.write(f["detail"])
+        st.write(literal(f["detail"]))
         if f["rating"]:
             was = f["rating"]
             st.markdown(L("**系统调低**：", "**Lowered by the system:** ")
                         + L(f"agent 原来写的是“{was['severity']} / {was['kind']}”。",
                             f"the agent wrote {SEV[was['severity']][1]} / "
-                            f"{KIND_EN.get(was['kind'], was['kind'])}. ") + was["why"])
+                            f"{KIND_EN.get(was['kind'], was['kind'])}. ")
+                        + literal(was["why"]))
         if f["next_step"]:
-            st.markdown(L("**下一步**：", "**Next step:** ") + f["next_step"])
+            st.markdown(L("**下一步**：", "**Next step:** ") + literal(f["next_step"]))
+        found = addresses(f["title"], f["detail"], f["next_step"])
+        if found:
+            what = literal(L("、", ", ").join(found[:3]))
+            st.warning(L(f"这条结论里有网址或邮箱：{what}。智能体不能上网，它只可能来自客户资料里的文字，"
+                         "或者是编的。有人可能想借智能体骗你打开它，或把资料发过去：请先核对原始记录，"
+                         "不要访问。",
+                         f"This finding names a web or mail address: {what}. The agents cannot "
+                         "reach the network, so it comes from a text in the client's data, or it "
+                         "is made up. Somebody may want you to open it or to send documents "
+                         "there: look at the original record first and do not visit it."),
+                       icon=":material/link_off:")
         if f["problems"]:
             st.error(L("没有通过核验，不能采纳：", "Failed the check, cannot be adopted: ")
-                     + "；".join(f["problems"]))
+                     + literal("；".join(f["problems"])))
         elif f["verdict"]:
             st.markdown(L("**质量复核**：", "**Reviewer:** ") + L(*VERDICT[f["verdict"]])
-                        + (f" - {f['verdict_reason']}" if f["verdict_reason"] else ""))
+                        + (f" - {literal(f['verdict_reason'])}" if f["verdict_reason"] else ""))
             if f["alternative"]:
                 st.markdown(L("**可能的正常解释**：", "**Possible ordinary explanation:** ")
-                            + f["alternative"])
+                            + literal(f["alternative"]))
         with st.expander(L(f"引用的证据（{len(f['evidence'])} 条）",
                            f"Evidence cited ({len(f['evidence'])})")):
             for e in f["evidence"]:
-                st.markdown(f"`{e['ref']}` " + "；".join(f"{k}：{v}" for k, v in e.items()
+                st.markdown(f"`{e['ref']}` " + "；".join(f"{k}：{literal(v)}" for k, v in e.items()
                                                         if k != "ref"))
         if f["status"] in (agents.ADOPTED, agents.REJECTED):
-            st.caption(f"{f['decided_by']} · {f['decided_at']}"
-                       + (f" · {f['decision_reason']}" if f["decision_reason"] else ""))
+            st.caption(f"{literal(f['decided_by'])} · {f['decided_at']}" + (
+                f" · {literal(f['decision_reason'])}" if f["decision_reason"] else ""))
         elif f["status"] == agents.DRAFT and not ctx["readonly"]:
             if ctx["can_review"]:
-                _decide(c, eid, f, ctx)
+                _decide(c, eid, f, ctx, bool(found))
             else:
                 st.caption(L("由复核人或管理员决定是否采纳。",
                              "A Reviewer or Admin decides on it."))
@@ -281,7 +302,7 @@ def _findings_tab(c, eid: int, run: dict, ctx: dict) -> None:
                         * (run["summary_by"] == "调度")
                         + L("系统生成", "by the system") * (run["summary_by"] != "调度")
                         + L("）", ")"))
-            st.write(run["summary"])
+            st.write(literal(run["summary"]))
     _left_box(run)
     if not fs:
         st.info(L("本次运行没有结论。", "This run has no findings."))
@@ -321,7 +342,7 @@ def _trace_tab(c, run: dict) -> None:
                                    for i, t in enumerate(p["tasks"], 1)]),
                      hide_index=True, width="stretch")
         for n in p.get("notes") or []:
-            st.caption(n)
+            st.caption(literal(n))
     if not ss:
         return
     st.markdown(L("**每一步**", "**Every step**"))
@@ -395,7 +416,7 @@ def page_agents(ctx: dict) -> None:
             f" · {by_id[i]['started_by']}"))
         run = by_id[rid]
         if run["error"]:
-            st.warning(run["error"])
+            st.warning(literal(run["error"]))
         t = st.tabs([L("结论", "Findings"), L("过程记录", "Record")], key="ag_tabs")
         with t[0]:
             _findings_tab(c, eid, run, ctx)

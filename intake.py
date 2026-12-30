@@ -34,6 +34,7 @@ import standards
 from engines import account_tree, coa_mapping, fs_mapping, group_structure, tb_checks
 from engines import fx as fx_engine
 from engines import tb_versions
+from engines.unseen import UNSEEN
 from ingest import header as hdr
 from ingest import reader, trial_balance
 from ingest.amounts import norm_text, parse_amount
@@ -583,8 +584,13 @@ def entity_name(c, entity_id: int) -> str:
     return e["entity_name"] if e else str(entity_id)
 
 
+def _name(v: str | None) -> str:
+    """As somebody typed it, or pasted it from a web page with characters that nobody sees."""
+    return UNSEEN.sub("", v or "").strip()
+
+
 def add_entity(c, eid: int, name: str, by: str, **kw) -> int:
-    name = (name or "").strip()
+    name = _name(name)
     if not name:
         raise ValueError("请填写公司名称")
     if c.execute("SELECT 1 FROM legal_entities WHERE engagement_id=? AND entity_name=?",
@@ -609,7 +615,7 @@ def save_entities(c, eid: int, rows: list[dict], by: str, source: str = "手工�
     n_new = n_upd = 0
     for r in rows:
         vals = {k: r.get(k) for k in ENTITY_COLS if k in r}
-        vals["entity_name"] = (r.get("entity_name") or "").strip()
+        vals["entity_name"] = _name(r.get("entity_name"))
         if r.get("entity_id") not in (None, "") and not pd.isna(r.get("entity_id")):
             eid_ = int(r["entity_id"])
             sets = ", ".join(f"{k}=?" for k in vals)
@@ -656,7 +662,7 @@ def save_component(c, eid: int, name: str, entity_names: list[str], by: str,
                    basis: str = "法律实体", significance: str = "待评价",
                    reason: str | None = None, status: str = "已确认",
                    component_id: int | None = None) -> int:
-    name = (name or "").strip()
+    name = _name(name)
     if not name:
         raise ValueError("请填写组成部分名称")
     ids = {e["entity_name"]: e["entity_id"] for e in entities(c, eid)}

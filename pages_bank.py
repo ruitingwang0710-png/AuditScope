@@ -25,7 +25,7 @@ from engines import bank_checks as K
 from engines import tb_checks, tokens
 from ingest import bank as rd
 from ingest import reader
-from pages_cn import L, Once, pick_record, status_label
+from pages_cn import L, Once, pick_record, status_label, unseen_note
 from pages_p1 import SEV, SEV_ICON, _ent_names, _followup_form, _money
 
 NONE = "—"
@@ -115,6 +115,7 @@ def _import(c, eid: int, ctx: dict) -> None:
             sheet = st.selectbox(L("工作表", "Sheet"), [s.name for s in wb.sheets],
                                  key=f"bk_sheet_{name}")
             sh = wb.sheet(sheet)
+            unseen_note(sh)
             p = bank.parse_sheet(sh)
             meta = p["meta"]
             mapping = _field_editor(p, sheet)

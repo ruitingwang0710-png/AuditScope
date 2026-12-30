@@ -99,7 +99,7 @@ class Browser:
 
 
 def _open(page: str | None, lang: str = "zh") -> Browser:
-    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
+    at = AppTest.from_file(str(ROOT / "main.py"), default_timeout=60)
     at.session_state["lang"] = lang
     if page:
         at.session_state["user"] = {"username": "lead", "display_name": "Lead", "role": "Admin"}
@@ -365,6 +365,32 @@ def test_the_first_digit_test_opens(home):
         assert b.text(digits) == text and b.at.get("vega_lite_chart")
 
 
+def test_a_switch_stays_where_it_was_put(home):
+    """Module 4: the key had the address of the data in memory in it, another one in each run. The
+    switch sprang back and did nothing (V4.1 to V6.0)."""
+    b = _open("4")
+    for i in (0, 1):                                     # of the group, of a company
+        rows = [len(d.value) for d in b.at.dataframe]
+        switch = [w for w in b.at.toggle if w.label == "只显示超过阈值的变动"]
+        assert len(switch) == 2 and not switch[i].value
+        switch[i].set_value(True)
+        for _ in range(2):
+            b.click()
+            now = [len(d.value) for d in b.at.dataframe]
+            assert [w.value for w in b.at.toggle if w.key == switch[i].key] == [True]
+            assert len([1 for a, z in zip(rows, now, strict=True) if 0 < z < a]) == 1
+
+
+def test_a_key_is_the_same_in_the_next_run():
+    """No key is made of what changes from run to run."""
+    found = [f"{p.name}:{k.value.lineno}" for p in [ROOT / "main.py", *ROOT.glob("pages_*.py")]
+             for k in ast.walk(ast.parse(p.read_text(encoding="utf-8")))
+             if isinstance(k, ast.keyword) and k.arg == "key" for x in ast.walk(k.value)
+             if isinstance(x, ast.Call) and ast.unparse(x.func).split(".")[-1] in (
+                 "id", "hash", "uuid4", "time", "monotonic", "now", "random", "token_hex")]
+    assert found == []
+
+
 def test_no_text_field_in_a_form_has_a_key():
     """What is being typed in a form is only in the browser. A field with a key would be
     overwritten with its last saved text when the language changes."""
@@ -380,7 +406,7 @@ def test_no_text_field_in_a_form_has_a_key():
             found.append(f"{name}:{node.lineno}")
         for child in ast.iter_child_nodes(node):
             walk(child, form, src, name)
-    for p in [ROOT / "app.py", *ROOT.glob("pages_*.py")]:
+    for p in [ROOT / "main.py", *ROOT.glob("pages_*.py")]:
         src = p.read_text(encoding="utf-8")
         walk(ast.parse(src), False, src, p.name)
     assert found == []

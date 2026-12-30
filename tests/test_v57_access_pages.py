@@ -11,6 +11,7 @@ import access
 import db
 import pages_access
 import protect
+import registry
 import security
 import teamfolder
 import workspace
@@ -30,7 +31,7 @@ def people(home):
 
 
 def sign_in(reg, who: str, page: str | None = None, lang: str = "zh") -> Browser:
-    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
+    at = AppTest.from_file(str(ROOT / "main.py"), default_timeout=60)
     at.session_state["lang"], at.session_state["user"] = lang, reg.user(who)
     if page:
         at.session_state["nav"] = page
@@ -331,9 +332,9 @@ def test_every_event_of_the_log_has_a_name_in_chinese():
     events = {"failed sign-in", "user activated", "user deactivated", "engagement archived",
               "engagement active", "member added", "member changed", "emergency access",
               "case action rejected", "case closed", "view", "export", "reveal",
-              "file encrypted"}  # by a condition
+              "file encrypted", registry.RESTORED}  # by a condition or a name
     for p in ROOT.glob("*.py"):
-        events |= set(call.findall(p.read_text(encoding="utf-8")))
+        events |= set(call.findall(p.read_text(encoding="utf-8"))) - {"system"}     # who, not what
     assert len(events) > 30 and events <= set(pages_access.EVENTS)
 
 
@@ -371,7 +372,7 @@ def computer(tmp_path, monkeypatch):
     """The program in a folder of its own, where nothing has been set up yet."""
     prog = tmp_path / "program"
     prog.mkdir()
-    shutil.copy(ROOT / "app.py", prog)
+    shutil.copy(ROOT / "main.py", prog)
     for v in ("AUDITSCOPE_HOME", "AUDITSCOPE_TEAM", protect.KEY_ENV):
         monkeypatch.delenv(v, raising=False)
     monkeypatch.setenv("AUDITSCOPE_CONFIG", str(tmp_path / "cfg"))
@@ -383,7 +384,7 @@ def computer(tmp_path, monkeypatch):
 def test_a_shared_folder_from_the_first_minute(computer, tmp_path):
     """Its first rows were signed with a key in the program's folder, and the folder had another."""
     team = str(tmp_path / "Team")
-    b = Browser(AppTest.from_file(str(computer / "app.py"), default_timeout=60))
+    b = Browser(AppTest.from_file(str(computer / "main.py"), default_timeout=60))
     b.choose("setup_kind", b.option("setup_kind", "OneDrive"))
     field(b, "已同步的文件夹").set_value(team)
     b.click()

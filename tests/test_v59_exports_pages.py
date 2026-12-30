@@ -22,6 +22,7 @@ from test_v563_key import errors
 from test_v57_access_pages import people, shown, sign_in  # noqa: F401
 from test_v58_sealing_pages import LEAD, enter, on, team  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("by_day")
 GO = "登记并生成文件"
 
 

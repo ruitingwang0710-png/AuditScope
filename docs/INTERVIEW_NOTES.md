@@ -41,6 +41,10 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
   summaries (92% found, 99% right on unseen made-up ledgers), derives nine duties from six Chinese
   laws and regulations in the version of the day, with legal deadlines kept apart from internal
   targets, stops exports, drafts the notices, and takes two people to leave a duty out.
+- Attacked the system itself with 39 scripted attacks (traps in client files, an edited database,
+  password guessing, other web sites, misled agents): 23 got through the version before, now 36
+  are blocked and 3 detected. Hardened it with a Content-Security-Policy, limits for files, growing
+  sign-in waits, a screen lock, and a signed log that outranks the database tables.
 - Added an explainable ML anomaly model (Isolation Forest) that ranks every
   transaction, states why each is unusual, and feeds the same review and
   target-sampling workflow as the rules - surfacing items no rule caught.
@@ -72,7 +76,7 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
   evidence, a signed step log and human approval of each finding; it found 30 of 35
   planted mistakes (86%) on a simulated group never used for tuning.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 1,347 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 1,989 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -82,11 +86,11 @@ Shorter (2 lines) version:
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
   feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
-  Excel export and OneDrive team sharing (1,347 tests).
+  Excel export and OneDrive team sharing (1,989 tests).
 - Added data security controls: sensitive-data classification, tokenisation, engagement files
   encrypted for their members only, periodic access review, exports that can be traced after
   a leak, a leak response with the duties and deadlines of Chinese law, a tamper-evident access
-  log and 9 rules for risky user behaviour.
+  log, 9 rules for risky user behaviour, and a self-test of 39 attacks on the system itself.
 ```
 
 ---
@@ -108,22 +112,16 @@ Shorter (2 lines) version:
 
 ### 45-second version for a data security or internal control role
 
-> Audit files hold bank account numbers, ID numbers and staff names, so I asked
-> of my own system what I would ask of a client's. First, know what is there:
-> it scans every column, recognises personal data and gives it a level with
-> the legal basis. Second, protect it: account numbers become tokens on import,
-> the full numbers are encrypted, and seeing one needs a reviewer role and a
-> written reason that is logged before the number appears. Third, limit who gets
-> in: an engagement opens for its members only, and in a shared folder its file can
-> be encrypted for them, so not even the administrator who manages the list can read
-> it. Somebody else reviews each right.
-> Fourth, watch how it is used: the access log is signed and chained, so an edited
-> or deleted row is found, and nine rules look for patterns such as night
-> exports. A prompt is a question, not a conclusion, and the person it is about
-> cannot be the one who clears it. And for what leaves the system: every exported file
-> carries marks nobody sees, so a few cells of a leaked table still say which export
-> it was, when and what for. Then it counts the people in it and lists who has to be told,
-> under which article and by when.
+> Audit files hold bank accounts, ID numbers and staff names, so I asked of my own
+> system what I would ask of a client's. Know what is there: every column is scanned
+> and graded. Protect it: account numbers become tokens on import, and seeing a full
+> one takes a role and a written reason. Limit who gets in: an engagement opens for its
+> members only, its file can be encrypted for them, and somebody else reviews each right.
+> Watch how it is used: the log is signed and chained, and nine rules ask questions that
+> the person concerned cannot clear themself. Trace what leaves: a few cells of a leaked
+> table still name the export, and the system lists who has to be told and by when. Then
+> I attacked it myself. 23 of 39 attacks got through. Now 36 are blocked, and the three
+> that nobody can prevent are detected.
 
 ---
 
@@ -300,8 +298,8 @@ the auditor rather than force individual items.
   decrypted; if the log cannot be written, nothing is shown.
 - **Tamper-evident, not tamper-proof:** each log row signs its content plus the
   previous signature. Edits, deletions in the middle and unsigned rows are
-  located. Deleting the newest rows is not visible from the chain alone, so
-  the latest signature has to be kept somewhere else.
+  located. The chain alone does not show that the newest rows were deleted; the
+  numbers of the rows and a copy on each computer do (V6.1, see 26).
 - **Old data counts too:** a V4.4 database is converted on opening. Updating
   the rows is not enough, because SQLite can leave old text in free pages, so
   it is compacted afterwards and a test reads the raw file for the numbers.
@@ -517,7 +515,8 @@ the auditor rather than force individual items.
   shared folder the work is saved and the lock handed back first.
 - **The table can be forged, the log only with the key:** SQLite has no users, so
   whoever has the file can write themself in. Each grant also has a signed log
-  row, and the two are compared.
+  row, and the two are compared. Since V6.1 a right that only the table knows opens
+  nothing (see 26).
 - **The update takes nothing away:** closing every engagement on that day would
   stop every team. Everybody keeps their access, marked as never reviewed.
 - **Where the rule ends and my design begins:** the PRC measures for accounting
@@ -646,10 +645,63 @@ the auditor rather than force individual items.
   my reading of the rules; names were only measured on ledgers I made up; the letters are in Chinese
   only; and it reminds nobody who does not open the program.
 
-### 26. What I'd do next
-FastAPI + PostgreSQL backend with SSO, so that a server and not a shared file
-decides who gets which data; the key in a key-management service and
-the latest log signature kept outside the workspace; reminders by chat or
+### 26. Attacking it myself (V6.1)
+- **Why:** for six versions I had closed the gaps I had thought of. That says nothing about the
+  others. So I wrote down who might want something - whoever made the client's file, somebody with
+  the shared folder, somebody at the desk, another web site, a colleague, a misled model - and what
+  each of them would try.
+- **A control can be designed well and still not work.** Auditors test the two separately, so I did
+  too. Each of the 39 attacks is a small program that tries it on the real code and looks at what
+  comes out, not at whether a check exists. With V6.0 23 got through. Now 36 are blocked, and 3 that
+  nobody can prevent are detected, such as deleting a row of the log with another tool.
+- **The one that surprised me:** a remark in a ledger that is a picture in Markdown,
+  `![](https://...)`. The page fetched it by itself, and with it went whatever stood in the address.
+  A model that repeats the remark does the attacker's work. More than 40 kinds of places on a page
+  behave like that: text, labels, tooltips. Now one place cleans all of them, and the browser has an
+  order of its own to load nothing from outside. Two lines, because Markdown has more spellings of a
+  link than I know.
+- **A small file can stop a program:** 5 KB that unfold to 4 million cells; one voucher number of a
+  hundred million, and the check for missing numbers wanted a list of all before it. The limits are
+  counted while reading: what a zip file says of its size was written by whoever made it.
+- **Guessing passwords:** each wrong one after the fifth doubles the wait, up to an hour. No lock
+  after five: anybody could then shut out the only administrator.
+- **Who says who is an administrator?** Up to V6.0 a table in a file, which anybody with a database
+  tool can edit. Now the signed log has to say it, too, and the lower of the two counts. I thought
+  that was the end of it. It was the beginning:
+  - **A copy of a genuine row.** The signature proves what a row says, not where it belongs. The old
+    row "made an administrator", copied to the end, was the last word again. So the order comes from
+    the chain of hashes, not from the number.
+  - **My own upgrade code signed for the attacker.** When the table of members was missing, the
+    program took the workspace for an old one and gave everybody access, properly signed. A program
+    that carries old data over must not sign what somebody else may have put there.
+  - **A forged right turned into a real one.** A reviewer who had written themself into the table
+    could let a friend in, and that row was genuine. Rights are now proved again at each use.
+- **I did not find those by thinking.** I wrote down on one page what may come out at most, and let
+  random sequences of honest and dishonest steps run against it, on several computers with clocks
+  days apart. Each contradiction became a fix and a test.
+- **The defence can be wrong in the other direction:** my first repair shut out honest workspaces that
+  an older version had made. "Nobody gets more" needs a second test, "nobody is shut out".
+- **My own lock had a fault that the tests did not see.** When a computer wakes up, the first click is
+  quicker than the cover. My first version did not draw the page then, so the browser forgot what had
+  been typed, and the menu showed another module than the page. The tests had put the module into
+  the session instead of choosing it in the menu, and so missed it; a real browser showed it. Now
+  that click does nothing, and the page is still there.
+- **Are the tests any good?** I put 259 faults into the code one at a time. 49 were not noticed at first.
+  More useful was the run without any fault: 19 tests failed by themselves, for a reason that had
+  nothing to do with the faults. They would have looked like 19 good tests.
+- **Beside the national standard (GB/T 22239-2019, 等保 2.0, level 3):** 11 control points, each with
+  what I have and what is missing: a second factor, separate people for administration and audit, a
+  backup, a check of the program itself at its start. It is a self-assessment, and I say so: nobody
+  has assessed the system.
+- **Limits I'd raise myself:** whoever has the workspace's key and can program can sign log rows. A
+  computer that opens a workspace for the first time cannot know what was deleted before. The cover
+  over an unattended page is no replacement for the lock of the computer. And 39 attacks that fail
+  do not prove that the fortieth does: nobody from outside has tried.
+
+### 27. What I'd do next
+FastAPI + PostgreSQL backend with SSO and a second factor, so that a server and not a
+shared file decides who gets which data; the key in a key-management service, log rows
+signed with each person's own key and sent to a log server; reminders by chat or
 e-mail for overdue cases and duties; keeping and destroying client data by its term;
 thresholds tuned on real logs; a supervised model once
 reviewer decisions (cleared vs escalated) give enough labels.
@@ -665,7 +717,7 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 1,347 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
+| How did you test it? | 1,989 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
 | What if someone clicks Save twice? | It is saved once. The page starts again at every click, so a second one used to save again, or change the next record of the list: 35 of 90 buttons. Each button now gets a new key once its work is done, so the late click finds nothing. The tests send it between the write and the note that it is done |
 | Can two people edit the same engagement? | Not at once: the first checks it out, others get a read-only copy; a save that would overwrite someone's work is refused and kept as a conflict copy |
 | Can everybody in the team see every client? | No. An engagement opens for its members only, in a role that can be lower than their own, up to a last day if one is set. Somebody else confirms each right every 90 days or takes it away, and an open window closes within half a minute |
@@ -680,8 +732,18 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | Isn't ML a black box for audit? | Each flag lists its top factors in plain words, features are ones an auditor already uses, the model is seeded and reproducible, and a human clears or escalates every flag |
 | How do you stop fuzzy matching merging the wrong things? | Hard gates first, a minimum score, and a human confirm / reject step that is logged |
 | Why tokenise as well as encrypt? | Daily work needs to match and group accounts, not read them. Tokens allow that; the encrypted number is opened only for a stated reason |
-| Can an administrator change the log? | They can change the file, but without the key they cannot re-sign it, so the check shows where. Someone holding the key could re-sign it, and deleting the newest rows needs an outside copy of the latest signature to detect |
-| What if the key is lost or swapped? | The engagement still opens: balances, mapping and working papers need no key. The client's files and full numbers stay shut until the right key is back, and the page says how to put it back. A lost key cannot be replaced, so it has to be backed up. Log rows signed with another key count as "cannot be checked", neither intact nor altered |
+| Can an administrator change the log? | They can change the file, but without the key they cannot re-sign it, so the check shows where. Rows deleted at the end leave a gap in the numbers, and every computer that has seen them adds them again. Someone who holds the key and can program could re-sign it: against that only a log server helps |
+| What if somebody edits the database and makes themself an administrator? | Nothing happens. A role counts only if the signed log says so too, and the lower of the two holds. The page tells the administrators that the two do not agree. If they alter the log row as well, nothing holds for that account until another administrator has confirmed it |
+| And if they copy an old, genuine log row to the end? | That got through up to V6.0. The signature is right, but it proves the contents, not the place. Now each signed row counts once, and the order comes from the chain: each row holds the hash of the one before it |
+| Two computers have different clocks. Which row came first? | The chain says it: a row that holds the hash of another was written after it, whatever the clocks showed. The signed time only decides where rows are missing in between |
+| What if the table of members is deleted? | Then nobody opens anything until an administrator has added the members again, unless the log shows that a version from before that table was at work. The first version of my upgrade code gave everybody access and signed it, which I count as my worst mistake in this part |
+| Somebody puts an old backup back? | It opens, that is what backups are for. A computer that has seen the later rows adds them again, so whoever was deactivated stays so, and the accounts have to be confirmed. A computer that has never seen them cannot know: I say so |
+| Why not lock the account after five wrong passwords? | Because then anybody can lock out the only administrator by typing nonsense. The waits grow from 30 seconds to an hour, that is about 35 guesses a day. Common passwords are refused when they are set, so 35 a day lead nowhere |
+| SQL injection, path traversal, macro viruses? | All three are among the 39. Values never become part of a command, names from a file never become a path, macros are not run and formulas are exported as text. These were blocked before V6.1. The holes were elsewhere: in how a text is shown, in the size of a file, and in trusting my own tables |
+| What can a ledger remark do to your agents? | It can mislead what they write, and I test for that. It cannot carry anything out: the tools only read, the page loads nothing from other sites, an address in a finding is not a link and has to be looked at before the finding is adopted |
+| Does it meet 等保 2.0? | I cannot say that: it has not been filed or assessed. I went through the 11 control points for the computing environment at level 3 and wrote beside each what there is and what is missing. The largest gaps are a second factor, separate administrator and auditor accounts, and a backup |
+| You wrote the attacks and the defence. What is that worth? | Less than a test by somebody else, and I say so. What makes it more than a claim: the same attacks got through the version before, they get through again when I take a defence out, and random sequences found holes that I had not thought of |
+| What if the key is lost or swapped? | If the key has never signed the log, nobody signs in, because nobody could be proved to be an administrator, and the page says how to put the right one back (V6.1). If only one engagement has another key, it still opens: balances, mapping and working papers need none, the client's files and full numbers stay shut. A lost key cannot be replaced, so it has to be backed up. Log rows signed with another key count as "cannot be checked", neither intact nor altered |
 | Why rules and not ML for user behaviour? | Few users, no labels, and a reviewer has to be able to explain the prompt. Each rule also says when it lacks the data to run; reviewed prompts could become labels later |
 | How do you set the thresholds? | They are examples an Admin can change, and each change is logged. On real data I would start from the distribution per person and role, then adjust on the reviewers' cleared vs escalated results |
 | How do you know a rule is any good? | Outcomes per rule: false alarms, explained, confirmed. No rate under 5 decided cases. That measures what was prompted; for what was missed I look at the model's list and at incidents found another way |

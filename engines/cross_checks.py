@@ -17,6 +17,7 @@ import unicodedata
 from collections import defaultdict
 
 from .tb_checks import FAILED, INSUFFICIENT, PASSED, WARNING
+from .unseen import UNSEEN
 
 CHECKS = {"X-01": "财务报表与科目余额表映射结果核对", "X-03": "科目组成明细与科目余额表核对",
           "X-04": "集团内部往来余额核对"}
@@ -39,7 +40,7 @@ def _r(check, status, method, **kw) -> dict:
 
 
 def norm(s: str | None) -> str:
-    s = unicodedata.normalize("NFKC", str(s or ""))
+    s = UNSEEN.sub("", unicodedata.normalize("NFKC", str(s or "")))
     s = re.sub(r"^[一二三四五六七八九十\d]+[、.．)）]\s*|^(其中|减|加)[:：]\s*|\s", "", s)
     return s.replace("(", "（").replace(")", "）")
 

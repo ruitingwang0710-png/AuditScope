@@ -314,6 +314,40 @@ Deliverables:
       reviewer that rejected everything, and look-ups that missed the recorded
       misstatements
 
+### V6.1 - attacking it myself (done)
+- [x] The program as a target: 39 attacks, each a small program that tries it on the real code, in
+      a folder and a process of its own, with made-up data. With V6.0 23 of them got through. Now 36
+      are kept out, and 3 that nobody can prevent are pointed out. Module 15 has a tab for it that
+      says of each how it works, what stops it, what was seen and what is left
+- [x] A text of the client could act in the browser: a picture named in a ledger remark was fetched
+      by itself and would have carried data to whoever wrote it. More than 40 kinds of places for a
+      text do that (body, label, tooltip). Every text now passes one place on its way out, and the
+      browser is told to load nothing from outside
+- [x] A client's file could stop the program: 5 KB that unfold to 4 million cells, a voucher number
+      of a hundred million, thousands of equal amounts, a date in the year 9999. There are limits
+      now. Characters that nobody sees are taken out, and the page names the cells
+- [x] The sign-in: after five wrong passwords every further one takes twice as long as the one
+      before, up to an hour. Passwords that are guessed first are refused. After 15 minutes without
+      a click the page is covered until the password is given again
+- [x] The registry edited with a database tool: accounts, roles, passwords and members count only as
+      far as the signed log proves them, the lower of the two. Each computer keeps the log rows it
+      has seen and adds again what is gone; rows cut off at the end show by their numbers
+- [x] Holes of my own found on the way, all in versions that were out: one genuine old row copied to
+      the end of the log brought a removed right back; with the table of members deleted the program
+      itself signed access for everybody; whoever wrote themself into that table could let others
+      in, with a valid signature
+- [x] Trying what I had thought of was not enough. A real browser, random mixtures of texts and
+      thousands of random sequences of honest and dishonest steps, checked against a short model of
+      what may come out, found more. So did writing the tests
+- [x] The controls beside GB/T 22239-2019 (等保 2.0), level 3, "secure computing environment": what
+      there is and what is missing, as a self-assessment
+- [x] Repaired on the way: the switch "only changes above the threshold" on module 4 had never
+      worked (since V4.1)
+- [x] 642 new tests (1,989 in total); 259 faults put into the code one at a time, 49 of which
+      the tests did not notice at first
+- [ ] One factor only at the sign-in, no list of leaked passwords, no log server, no outside test.
+      Somebody who has the workspace's key and can program can still sign rows of the log
+
 ### V6.0 - dealing with a leak (done)
 - [x] V5.9 names the export that a leaked file comes from, and stopped there. Whom it concerns,
       who has to be told, by when and who decides that was left to memory. Module 15 has a tab

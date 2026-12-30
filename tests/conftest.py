@@ -53,3 +53,11 @@ def home(agents_master, tmp_path, monkeypatch):
     monkeypatch.setenv("AUDITSCOPE_CONFIG", str(tmp_path / "cfg"))
     monkeypatch.setattr(pages_cn, "DOUBLE_CLICK", 0)     # each press here is meant, however fast
     return h
+
+
+@pytest.fixture
+def by_day(monkeypatch):
+    """What a test exports is prompted for at night in Shanghai (DS-02), and the tests are run at
+    any hour (V6.1: five of them had only been run by day)."""
+    from engines import behaviour
+    monkeypatch.setattr(behaviour, "_night", lambda at, p: False)

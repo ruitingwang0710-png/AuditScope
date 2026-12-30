@@ -51,7 +51,7 @@ def on(team):
 
 def enter(who: str, password: str, page: str | None = None, lang: str = "zh") -> Browser:
     """Through the sign-in page: the key opens with the password."""
-    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
+    at = AppTest.from_file(str(ROOT / "main.py"), default_timeout=60)
     at.session_state["lang"] = lang
     b = Browser(at)
     b.at.text_input[0].set_value(who)
@@ -456,6 +456,12 @@ def test_nothing_is_encrypted_before_a_doubt_is_cleared(team):
     assert table(b, "待办")["待办"].tolist() == ["先核对 prep，见“项目成员”"]
 
 
+def only_the_accounts(b) -> bool:
+    """V6.1: a row that is missing may also have been the end of an account: that is said, too."""
+    told, = errors(b)
+    return "请重新核对这些账号" in told
+
+
 def test_an_altered_log_leaves_the_list_to_a_person(team):
     """The members and the log agree, but a row is missing: it may have been somebody's end."""
     key, _ = sealing.new_recovery(1, "lead")
@@ -474,7 +480,7 @@ def test_an_altered_log_leaves_the_list_to_a_person(team):
     assert f"这个项目还没有加密：{wait}" in shown(b, "warning")
     b.choose("nav", b.option("nav", "14"))
     assert "“立即加密”会为名单上的所有成员加密" in shown(b, "caption")
-    assert "已加密" in press(b, "立即加密") and not errors(b)
+    assert "已加密" in press(b, "立即加密") and only_the_accounts(b)
     assert can_open(team) == {"lead", "rev", "prep", RECOVERY}   # an administrator said so
     b.choose("nav", b.option("nav", "15"))
     assert "已加密（AES-256-GCM，每次保存换新钥匙）。能打开的成员：lead、prep、rev" in shown(b, "success")
@@ -495,12 +501,13 @@ def test_the_review_clears_the_doubt(team):
     assert shown(b, "markdown").count("此后操作日志被改动过，须重新确认") == 3
     pick(b, "rev", "保留")
     pick(b, "prep", "移除")
-    assert "保留 1 人，移除 1 人" in press(b, "保存复核结果") and not errors(b)
+    assert "保留 1 人，移除 1 人" in press(b, "保存复核结果") and only_the_accounts(b)
     assert head(team) is None                            # lead's own: somebody else looks at it
     press(b, "签入")
     x = enter("rev", own("rev"), "15")
     pick(x, "lead", "保留")
-    assert "保留 1 人，移除 0 人" in press(x, "保存复核结果") and not errors(x)
+    assert "保留 1 人，移除 0 人" in press(x, "保存复核结果") and only_the_accounts(x)
+    assert "账号和设置由管理员处理，请转告他们" in errors(x)[0]          # rev is a reviewer
     assert "请逐人重新确认" not in shown(x, "warning")
     press(x, "签入")
     assert can_open(team) == {"lead", "rev", RECOVERY}
@@ -514,7 +521,7 @@ def test_a_key_from_before_the_log_was_altered_is_marked(team, on):
     access.add(team, 1, "boss", "Reviewer", "复核收入循环", "lead")
     b = enter("lead", LEAD, "14")
     w = field(b, "发放给")
-    assert w.options[0].endswith(" · ⚠️ 此后操作日志被改动过") and not errors(b)
+    assert w.options[0].endswith(" · ⚠️ 此后操作日志被改动过") and only_the_accounts(b)
     assert "请与保管人核对指纹，不一致时立即更换" in shown(b, "warning")
     b.shown[w.id] = w.options
     assert "已发放项目钥匙" in press(b, "发放钥匙") and "boss" in can_open(team)

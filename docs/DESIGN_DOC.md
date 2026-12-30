@@ -294,7 +294,7 @@ V3 materiality and scoping engines already use. The full review is in
 `docs/CN_REFACTOR_REVIEW.md`; the rules are in `docs/AUDIT_RULES_CN.md`.
 
 ```
-UI                 app.py (sidebar: 14 CSA-workflow modules, zh/en, default zh)
+UI                 main.py (sidebar: 14 CSA-workflow modules, zh/en, default zh)
                    pages_cn.py (modules 1-3, benchmark picker, standards registry)
                        |
 Service            intake.py: engagement profile, files, parse -> standardise ->
@@ -365,7 +365,7 @@ SQLite, and Streamlit pages that only lay out screens.
 UI          pages_p1.py  modules 4, 6, 8, 12 and the P1 sections placed on top of
                          2 (cross checks), 3 (FX), 7 (CSA 1401 scope), 9 (journal),
                          10.1 (populations), 10.2 (journal-entry testing)
-                app.py   routing; dashboard adds fieldwork.p1_status
+                main.py  routing; dashboard adds fieldwork.p1_status
 Service     planning.py  settings, FX rates, cross-document checks, analytics,
                          understanding / risks / CSA 1141, CSA 1401 decisions,
                          component auditors, PBC requests
@@ -468,7 +468,7 @@ UI          pages_p1.py       module 10.2 tab "首位数字检验（本福特定
                               the lines behind each spike
             pages_einvoice.py module 9 tab "电子发票（数电票）": import, X-11 table
                               with follow-ups, invoice list
-            app.py            sample outcome on 10.1, evidence prefill on 11
+            main.py           sample outcome on 10.1, evidence prefill on 11
 Service     fieldwork.py      populations for the test, spike lines, dashboard items
             einvoice.py       direction by tax ID, import, X-11 per company,
                               stale flag, the invoice behind a sample
@@ -514,7 +514,7 @@ UI          pages_bank.py     module 9 tab "银行流水": import (sheet, fields
                               defaults, preview), accounts and ledger mapping,
                               X-12 with follow-ups, reconciliation, B-checks,
                               fund-flow prompts with reviews
-            app.py            bank line on 10.1, evidence prefill on 11
+            main.py           bank line on 10.1, evidence prefill on 11
 Service     bank.py           import per account, ledger suggestion and change,
                               reconcile one company, run_check, stale flag,
                               the bank line behind a sample
@@ -601,7 +601,7 @@ Choices made without asking:
 | Last four digits kept in the token | auditors and clients refer to accounts by them; the pages already showed them |
 | AES-256-GCM with the token as associated data | authenticated: a ciphertext moved to another token fails to decrypt |
 | Key outside the database, fingerprint inside | a copied database alone discloses nothing; a database is never mixed with another key's tokens |
-| Log row signed with an HMAC chain, not a plain hash | without the key an edited log cannot be re-signed; the newest rows being deleted is stated as not detectable from the chain alone |
+| Log row signed with an HMAC chain, not a plain hash | without the key an edited log cannot be re-signed. The chain alone does not show that the newest rows were deleted; since V6.1 their numbers and a copy on each computer do (5s) |
 | Reveal writes the log before decrypting | nothing is shown that was not recorded |
 | Reviewer of a prompt must not be its subject | separation of duties, as for the misstatement review |
 | DS-03 does not compare with colleagues by default | in the demo it flagged a heavy but normal exporter in his first week; too little own history is reported as not judged |
@@ -800,7 +800,7 @@ open. V5.6.3 adds one column to the access log: which key signed the row.
 | Every query goes through `db.read_sql` (V5.6.2) | pandas 3 returns NaN for a missing text as soon as another row has one. NaN counts as true: it was shown as "nan" and saved as such |
 | A key that does not fit is an ordinary refusal, a ValueError (V5.6.3) | the pages already show each of those where it happens. An error of another kind passed them all and stopped the page |
 | The key is checked before anything is written or deleted (V5.6.3) | after a refusal the page goes on and may save something else; what was half done would be saved with it |
-| An engagement with another key still opens, with a notice on the modules that open, receive or sign something (V5.6.3) | balances, mapping, scoping and working papers need no key. Locking the engagement would stop work that is not affected |
+| An engagement with another key still opens, with a notice on the modules that open, receive or sign something (V5.6.3) | balances, mapping, scoping and working papers need no key. Locking the engagement would stop work that is not affected. Since V6.1 another key for the log stops everybody before the sign-in: without it nobody can say who may do what (5s) |
 | The notice names the file with the right key if it is still in the folder, but does not use it by itself (V5.6.3) | after a OneDrive conflict both files are there. Which one the workspace keeps is for a person to decide: other engagements may need the present one |
 | A signed row names its key. One of another key "cannot be checked": it is neither intact nor altered, and its number is shown (V5.6.3) | "altered" was a false alarm, and "intact" would let an edit hide behind the name of another key. A time with another key leaves one block of rows, such an edit a single one |
 | Rows from before V5.6.3 name no key. If none of them fits, it is another key; if some do, the others are reported as altered or of another key (V5.6.3) | another key fits none of the older rows, an edit spoils only the rows it touched |
@@ -810,7 +810,7 @@ open. V5.6.3 adds one column to the access log: which key signed the row.
 ```
 UI          pages_access.py   status and watch in the sidebar; page without an
                               engagement; members (module 14); review (module 15)
-            app.py            offers only the engagements in access.mine; the role
+            main.py           offers only the engagements in access.mine; the role
                               there, not the account's, decides what may be done
 Service     access.py         giving, changing, ending, emergency access, review,
                               the table replayed from the log, who sees which rows
@@ -836,7 +836,7 @@ client (art. 2).
 | Emergency access instead of "an Admin sees everything" | an account that opens everything unseen is what art. 23 rules out. Refusing it altogether would leave a team without help when its data does not open |
 | It is read-only, on a copy, for hours, and always prompted | looking is what the emergency needs. The prompt is not a suspicion: somebody else checks every one of them |
 | Rows end and are not deleted | "who could open this on 12 November" has an answer, and DS-05 can tell a member's work from a stranger's |
-| The table is replayed from the signed log | SQLite has no users: whoever has the file can write a row into it. Without the key they cannot sign one |
+| The table is replayed from the signed log | SQLite has no users: whoever has the file can write a row into it. Without the key they cannot sign one. Up to V6.0 the two were compared and a difference reported; since V6.1 such a row lets nobody in (5s) |
 | Everybody keeps their access on the first opening, marked for review | closing the engagements would stop every team on the day of the update. Nobody has confirmed these rights, so they are due at once |
 | The table is made together with its first rows, in one transaction | another window could otherwise find it empty, and every engagement closed to everybody |
 | Every page asks again who may open what; an open window looks every half minute | sign-in is no longer the moment that counts: a right ends while somebody works |
@@ -856,7 +856,7 @@ UI          pages_sealing.py  own password at sign-in; page while waiting for a
                               key; handing out and doubts (module 14, members);
                               switching on, state, recovery key (module 14,
                               workspace)
-            app.py            the open keys, in the memory of the session only;
+            main.py           the open keys, in the memory of the session only;
                               re-keys after sign-in, a reset, a removal
 Service     sealing.py        keys, envelopes, signatures, the file format, hand-outs,
                               recovery key, what the signed log confirms, what this
@@ -903,10 +903,10 @@ what a member signs is believed - also after they have left, by a computer that 
 the engagement since. A computer that opens it for the first time goes by the log, which
 everybody who works in the workspace can sign: with `auditscope.key` a colleague who can
 program can make the list and the log agree on whatever they like, and then the fingerprints
-are all there is to compare. Rows cut off at the end of the log leave no gap in it (V4.5): a
+are all there is to compare. Rows cut off at the end of the log left no gap in it up to V6.0: a
 removed member could get back on the list that way, and into an engagement that is not
-encrypted yet; into an encrypted one only if a member hands them the key. Whoever can write to
-the folder can delete files or put back older ones; the first is plain to see, the second is
+encrypted yet. Since V6.1 each computer that has seen the rows adds them again (5s). Whoever can
+write to the folder can delete files or put back older ones; the first is plain to see, the second is
 pointed out. OneDrive keeps earlier, readable versions until somebody deletes them. The
 primitives are standard ones; their combination is this prototype's own and has not been
 reviewed.
@@ -916,7 +916,7 @@ reviewed.
 ```
 UI          pages_exports.py  the form in front of every export; module 15, exports and
                               tracing: a found file, reporting a leak, the register
-            app.py, pages_p1.py, pages_security.py, pages_access.py, pages_sealing.py
+            main.py, pages_p1.py, pages_security.py, pages_access.py, pages_sealing.py
                               say what is exported and how it is made, nothing more
 Service     exports.py        hand_out: number, marks, entry, signed log row, then the
                               file; trace: a file against all exports; report; check
@@ -1039,6 +1039,100 @@ says; names were only measured on made-up ledgers, and in a summary only Chinese
 people of one name count once; the drafts are in Chinese only and were not opened in Word or WPS; a
 computer with V5.9 does not honour stopped exports; reminders reach only those who open the
 program.
+
+## 5s. Architecture (V6.1 - attacking it myself)
+
+```
+UI          app.py              the start: headers on every answer, and the names under
+                                which the program answers
+            main.py             the pages (app.py until V6.0)
+            screen.py           the one place every text passes on its way to the browser
+            pages_lock.py       the cover over a page nobody looks after, the sign-out,
+                                the wrong passwords before this sign-in
+            pages_attacks.py    module 15: the attacks and what was seen; the controls
+                                beside GB/T 22239-2019
+            pages_security.py   the page before the sign-in for a key that does not fit;
+                                rows of the log that were added again
+Service     attacks.py          39 attacks, each in a process and a folder of its own
+            registry.py         what the signed log says of accounts, passwords, members
+                                and settings; the order of its rows; the waits
+            logcopy.py          the copy of the log on each computer
+            access.py           what does not agree, in words; who has to be confirmed
+Engines     passwords           what somebody would guess first
+            unseen              characters that nobody sees, digits in other forms
+Ingest      reader              limits for a file, before and while it is read
+```
+
+The versions on data security, 4.5 to 6.0, each closed a gap that I had thought of. The question
+here was the other way round: what would somebody try who wants in, or wants data out? And does it
+work? A list of what is switched on does not answer that.
+
+| Choice | Reason |
+|---|---|
+| An attack is a small program, and what counts is what comes out: was a picture fetched, is the role higher, did the program stop | "the check is there" is what the defender believes. The same programs run against V6.0: 23 of the 39 get through, so they are real |
+| Three results: kept out, pointed out, got through | three things nobody can prevent here: that somebody with the file deletes rows of the log, that somebody wipes the number off an export, and that a model believes an instruction hidden in the records. Each leaves a trace that the program shows. Calling that "kept out" would be false |
+| Each attack in a process and a folder of its own, for two minutes at most | one of them is a file that would fill the memory. The workspace is neither read nor changed |
+| What is left stands beside each attack | a page that only shows green says nothing |
+| Every text passes one place on its way to the browser | a page has more than 40 kinds of places for a text that fetch a picture by themselves (body, label, tooltip), and the next page would have forgotten one. Which fields the browser reads as Markdown is known there, and a test fails when Streamlit gets a new one |
+| The browser is told by a header to load nothing from elsewhere (Content-Security-Policy), as a second line | Markdown has more ways to write a link than anybody remembers. The two lines do not rely on each other |
+| An address stays readable (`hxxps://`) | it is part of what the client has written. Only the way there is gone |
+| Size, cells, rows and letters are counted while reading | what a zip file says of its size was written by whoever made it |
+| A cell with unseen characters is read without them and named on the page | refusing the file would stop the work. Saying nothing would hide that one name was made to look like another |
+| Waits that grow, no account that is locked | a lock after five tries lets anybody shut out the only administrator. NIST SP 800-63B-4 names growing waits, 30 seconds to an hour, among the means; it also asks for a stop at 100 in a row, which is missing here for the same reason |
+| The log is where wrong passwords are counted | nothing new that could be set back, and in a team folder every computer sees the same number |
+| Passwords that are guessed first are refused. No rule on kinds of characters, no change every so many days | SP 800-63B-4 compares with a list and rules the other two out. 等保 2.0 asks for complexity and regular changes: the page shows the two side by side and says what is there |
+| A cover first, the sign-out later | a sign-out loses what is being typed, and people would set the time to the longest |
+| A click that comes before the cover does nothing, but the page is drawn below the cover all the same | a computer that wakes up looks at the clock some seconds later, and a person is quicker. A page that is not drawn loses its fields in the browser. Streamlit has no word for "as if no button had been pressed", so this leans on a private method of it; tests notice if an upgrade takes that away |
+| An account may do what both the table and the signed log say; the lower counts | with a database tool anybody can write a role into the table, but not sign a row for it. That the table can still take something away is no way in |
+| A row that was altered lets nothing hold for whom it tells of | it may have been the row that ended their access. To treat it as "not there" would be a way to undo that |
+| What is gone is added again as a new row, not put back in its place | the log only ever grows. A row written into the middle would look like a forgery, and the new one also says that something was gone |
+| A row that was added again gives no right back; what it ended or lowered stays so | it proves what was once so. Who had which rights before is for an administrator to say |
+| The chain first, the signed time second, the number never | the number is not signed: a genuine old row copied to the end would be the last word. The clocks of two computers differ, sometimes by days; the chain says which row was there when the other was written |
+| What an older version did not note is signed once, and only if the log shows an older version at work | before, whoever deleted the table of members had the program itself sign access for everybody |
+| After damage an administrator confirms the accounts, by name, with a row in the log | only a person can say whether a colleague still works here |
+| With a key that has not signed the log nobody signs in | nobody could be proved to be an administrator. To go on would be a way in: put another key file there |
+| A right is asked again where something is done | a page that forgets to hide a button gives nothing away |
+| No second factor, no log server, no rows signed by each person | each needs something outside this program or a key of each person's own for the log. They are named as missing |
+
+How the order of the rows is found. Each signed row holds the hash of the row before it, its own
+time and its contents, but not its number. `in_order` takes every signed row once, sorts by number,
+gives each the time by which it must have been written (a time still to come counts for nothing),
+and then lets the chain correct that: a row comes after the one whose hash it holds, however the
+clocks were. A row that tells of one that was gone has two rows before it: the one it stands for,
+and the one it follows itself.
+
+What the tests found. The first cleaner for texts passed its own test. A real browser then made
+links out of 55 written-out cases: a backslash inside the address, `&#58;` for a colon, a
+full-width dot. It is none of 71 now, and none in 1,000 random mixtures. For the registry, a model
+of what may come out at most stands in `test_v61_worlds.py`, and random "worlds" run against it:
+several computers, clocks days apart, people who work, and somebody who edits, copies, moves and
+deletes rows or puts old files back. It found, among others:
+
+- one genuine old row, copied to the end of the log, brought a deactivated account, a higher role or
+  a removed member back (all versions up to V6.0);
+- after somebody had deleted the table of members, the program carried everybody over again and
+  signed it (V5.7 to V6.0);
+- a reviewer who had written themself into that table could let an accomplice in, who was then a
+  member with a valid signature (V5.7 to V6.0);
+- the first version of the repair shut out honest workspaces that an older version had made. The
+  signed time of the rows now shows which ones those are.
+
+259 faults were put into the code one at a time; the tests had not noticed 49 of them, and there are
+tests for those now. A run without any fault showed something else: 19 tests of the pages failed all by
+themselves. They set their trap by changing rows of the log, and since then such a row lets nobody
+sign in. Without that run they would have counted as 19 tests that notice everything.
+
+Limits: the password is the only factor, and there is no list of leaked ones. The cover hides a
+page, but the browser's own tools can still find it; the lock of the computer is the better one.
+Whoever has the workspace's key and can program can sign rows, and an older version still believes
+the tables, so all computers need V6.1. A computer that opens a workspace for the first time cannot
+know what was there before; without any copy, an account whose "deactivated" row was deleted is
+back, shown as a gap until somebody confirms the accounts. Whoever uses a computer can change the
+copy on it. After an old backup the only administrator gets in with the password of that day. Mail
+addresses in a text stay links. A file at the limits keeps the program busy for half a minute, two
+bank files made for it for about a minute. The controls beside GB/T 22239-2019 are a
+self-assessment; the items were read in a published excerpt, not in the official text. And that no
+known attack gets through does not prove that there is no other: nobody from outside has tried.
 
 ## 6. V1 MVP implementation boundary
 

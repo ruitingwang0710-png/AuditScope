@@ -30,8 +30,10 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from collections import defaultdict
+from bisect import bisect_left, bisect_right
+from collections import defaultdict, deque
 from functools import lru_cache
+from itertools import accumulate
 
 from rapidfuzz import fuzz, process
 
@@ -46,6 +48,7 @@ STATEMENT_CHECKS = {"B-01": "余额连续性", "B-02": "流水期间覆盖审计
 STATEMENT_CHECKS_EN = {"B-01": "Balance continuity", "B-02": "Statement covers the period",
                        "B-03": "Duplicate serial numbers", "B-04": "Counterparty details"}
 TOL = 0.01
+MOST_NAMES = 10_000              # payers of one amount up to which a name may be spelt differently
 DEFAULTS = {"window_days": 5, "cross_days": 45, "individual_min": 10_000, "quick_days": 7,
             "quick_min": 50_000, "unknown_min": 100_000, "name_score": 85}
 
@@ -162,6 +165,33 @@ def _d(s: str) -> dt.date:
 
 def _days(a: str, b: str) -> int:
     return (_d(a) - _d(b)).days
+
+
+def _cents(x: float) -> int:
+    return round(x * 100)
+
+
+def _first(waiting: deque, gone) -> int | None:
+    """The first in the queue that is still to be had."""
+    while waiting and gone(waiting[0]):
+        waiting.popleft()
+    return waiting[0] if waiting else None
+
+
+def _reach(dates: list[str], days: int) -> list[int]:
+    """For each row the first one after it that is dated more than so many days later. Looking
+    row by row would take an hour for a statement with 100,000 rows of one month."""
+    at, late, out = [], [], [len(dates)] * len(dates)     # late: rows that no nearer one outdoes
+    for i in range(len(dates) - 1, -1, -1):
+        day = _d(dates[i]).toordinal()
+        if k := bisect_left(late, -(day + days)):
+            out[i] = at[k - 1]
+        while late and late[-1] >= -day:
+            late.pop()
+            at.pop()
+        late.append(-day)
+        at.append(i)
+    return out
 
 
 def amount(t: dict) -> float:
@@ -328,6 +358,51 @@ def book_entries(lines: list[dict], codes: set[str], journal: str) -> list[dict]
     return out
 
 
+class _Crowd:
+    """The entries of one amount, by day and by the name in them. Which names are the same party
+    (the rule of similarity()) is found without comparing each pair: with 8,000 payers of one
+    school fee that would take minutes."""
+
+    def __init__(self, book: list[dict], entries: list[int], score: float):
+        self.book, self.score = book, score
+        self.days, self.names, self.found = self._by_day(entries), defaultdict(list), {}
+        for i in entries:
+            if n := norm_name(book[i].get("counterparty")):
+                self.names[n].append(i)
+        self.list, self.text = list(self.names), "\n".join(self.names)
+        self.starts = list(accumulate((len(n) + 1 for n in self.list), initial=0))
+        self.sizes = {len(n) for n in self.list if len(n) >= 4}
+
+    def _by_day(self, entries) -> dict[int, deque]:
+        out = defaultdict(deque)
+        for i in entries:
+            out[_d(self.book[i]["date"]).toordinal()].append(i)
+        return out
+
+    def same(self, name: str | None) -> dict[int, deque]:
+        """{day: the entries with this name or one like it}"""
+        if name not in self.found:
+            like = [n for n in self._like(norm_name(name)) if same_party(
+                name, self.book[self.names[n][0]]["counterparty"], self.score)]
+            self.found[name] = self._by_day(sorted(i for n in like for i in self.names[n]))
+        return self.found[name]
+
+    def _like(self, name: str) -> set[str]:
+        """The names that may be the same: equal, one part of the other, or spelt nearly so."""
+        out = {name[i:i + m] for m in self.sizes for i in range(len(name) - m + 1)} | {name}
+        out &= self.names.keys()
+        if len(name) >= 4:
+            at = self.text.find(name)
+            while at >= 0:
+                k = bisect_right(self.starts, at)
+                out.add(self.list[k - 1])
+                at = self.text.find(name, self.starts[k])
+        if name and len(self.list) <= MOST_NAMES:
+            out |= {n for n, _score, _i in process.extract(
+                name, self.list, scorer=fuzz.ratio, score_cutoff=self.score, limit=None)}
+        return out
+
+
 def match(bank: list[dict], book: list[dict], period: tuple[str, str],
           statement_end: str | None = None, params: dict | None = None) -> dict:
     """
@@ -340,24 +415,29 @@ def match(bank: list[dict], book: list[dict], period: tuple[str, str],
     ps, pe = period
     used: set[int] = set()
     pairs, bank_left = [], []
-    by_amt = defaultdict(list)
+    by_amount = defaultdict(list)
     for i, e in enumerate(book):
-        by_amt[round(e["amount"] * 100)].append(i)
+        by_amount[_cents(e["amount"])].append(i)
+    crowds: dict[int, _Crowd] = {}
+
+    def nearest(days: dict, b: dict) -> tuple | None:
+        """(days between, entry) of the nearest one left in the window."""
+        day, b_in = _d(b["date"]).toordinal(), b["date"] <= pe
+        for dd in range(max(p["cross_days"], p["window_days"]) + 1):
+            hits = [i for d in {day - dd, day + dd} if d in days
+                    and (i := _first(days[d], used.__contains__)) is not None
+                    and dd <= p["cross_days" if b_in != (book[i]["date"] <= pe) else "window_days"]]
+            if hits:
+                return dd, min(hits)
+        return None
+
     for b in sorted(bank, key=lambda t: (t["date"], t.get("seq") or 0, t.get("source_row") or 0)):
-        amt = amount(b)
-        best = None
-        for i in by_amt.get(round(amt * 100), ()):
-            e = book[i]
-            if i in used:
-                continue
-            across = (b["date"] <= pe) != (e["date"] <= pe)
-            dd = abs(_days(b["date"], e["date"]))
-            if dd > (p["cross_days"] if across else p["window_days"]):
-                continue
-            rank = (0 if same_party(b.get("counterparty"), e.get("counterparty"),
-                                   p["name_score"]) else 1, dd, i)
-            if best is None or rank < best[0]:
-                best = (rank, i)
+        cents, best = _cents(amount(b)), None
+        if cents in by_amount:
+            if cents not in crowds:
+                crowds[cents] = _Crowd(book, by_amount[cents], p["name_score"])
+            crowd = crowds[cents]
+            best = nearest(crowd.same(b.get("counterparty")), b) or nearest(crowd.days, b)
         if best:
             used.add(best[1])
             pairs.append((b, book[best[1]]))
@@ -439,23 +519,28 @@ def cross_account(rows_by_acct: dict[str, list[dict]], labels: dict[str, str] | 
     """
     labels = labels or {}
     n = 0
+    lines = [(b, x) for b, rows_b in rows_by_acct.items() for x in rows_b
+             if x["kind"] == "bank_only"]
+    waiting = defaultdict(lambda: defaultdict(deque))       # {(amount, day): {account: lines}}
+    for i, (b, x) in enumerate(lines):
+        waiting[_cents(x["amount"]), _d(x["date"]).toordinal()][b].append(i)
+
+    def taken(i: int) -> bool:
+        return lines[i][1]["kind"] != "bank_only"
+
     for a, rows_a in rows_by_acct.items():
         for r in rows_a:
             if r["kind"] != "book_only":
                 continue
-            best = None
-            for b, rows_b in rows_by_acct.items():
-                if b == a:
-                    continue
-                for x in rows_b:
-                    if (x["kind"] == "bank_only" and abs(x["amount"] - r["amount"]) <= TOL
-                            and abs(_days(x["date"], r["date"])) <= window_days):
-                        k = abs(_days(x["date"], r["date"]))
-                        if best is None or k < best[0]:
-                            best = (k, b, x)
+            cents, day = _cents(r["amount"]), _d(r["date"]).toordinal()
+            best = min(((abs(d), i) for d in range(-window_days, window_days + 1)
+                        for c in (cents - 1, cents, cents + 1) if (c, day + d) in waiting
+                        for b, q in waiting[c, day + d].items() if b != a
+                        and (i := _first(q, taken)) is not None
+                        and abs(lines[i][1]["amount"] - r["amount"]) <= TOL), default=None)
             if not best:
                 continue
-            _, b, x = best
+            b, x = lines[best[1]]
             la, lb = labels.get(a, a), labels.get(b, b)
             side = "收到" if r["amount"] > 0 else "付出"
             r.update(kind="misposted_book", kind_name=KINDS["misposted_book"],
@@ -611,28 +696,32 @@ def fund_flags(txns: list[dict], booked: set, known: list[str], params: dict | N
                  severity="Medium" if bk else "High")
     # BF-02: each inflow paired once with the nearest equal outflow within quick_days
     used: set[int] = set()
+    waiting = defaultdict(deque)                                    # {amount: rows}
+    for i, t in enumerate(seq):
+        waiting[_cents(amount(t))].append(i)
+    reach = _reach([t["date"] for t in seq], p["quick_days"])
     for i, a in enumerate(seq):
-        if i in used or abs(amount(a)) < p["quick_min"]:
+        cents = _cents(amount(a))
+        if i in used or not cents or abs(amount(a)) < p["quick_min"]:
             continue
-        for j in range(i + 1, len(seq)):
-            b = seq[j]
-            if j in used or _days(b["date"], a["date"]) > p["quick_days"]:
-                if _days(b["date"], a["date"]) > p["quick_days"]:
-                    break
-                continue
-            if abs(amount(a) + amount(b)) <= TOL and amount(a) != 0:
-                used.update((i, j))
-                same = same_party(a.get("counterparty"), b.get("counterparty"), p["name_score"])
-                first, then = ("流入", "流出") if amount(a) > 0 else ("流出", "流入")
-                bk = key(a) in booked and key(b) in booked
-                flag("BF-02", b,
-                     f"{a['date']} {first} {abs(amount(a)):,.2f}（{a.get('counterparty') or '无对方名称'}），"
-                     f"{b['date']} {then}同额（{b.get('counterparty') or '无对方名称'}），相隔 "
-                     f"{_days(b['date'], a['date'])} 天；" + ("同一对方，资金回流" if same else "不同对方")
-                     + ("" if bk else "；至少一笔序时账中没有对应分录"),
-                     severity="Medium" if bk else "High", pair=a)
-                break
-    choices = sorted({norm_name(k) for k in known if norm_name(k)})
+        j = min((j for c in (-cents - 1, -cents, 1 - cents) if c in waiting
+                 and (j := _first(waiting[c], lambda j: j <= i or j in used)) is not None
+                 and j < reach[i] and abs(amount(a) + amount(seq[j])) <= TOL), default=None)
+        if j is None:
+            continue
+        b = seq[j]
+        used.update((i, j))
+        same = same_party(a.get("counterparty"), b.get("counterparty"), p["name_score"])
+        first, then = ("流入", "流出") if amount(a) > 0 else ("流出", "流入")
+        bk = key(a) in booked and key(b) in booked
+        flag("BF-02", b,
+             f"{a['date']} {first} {abs(amount(a)):,.2f}（{a.get('counterparty') or '无对方名称'}），"
+             f"{b['date']} {then}同额（{b.get('counterparty') or '无对方名称'}），相隔 "
+             f"{_days(b['date'], a['date'])} 天；" + ("同一对方，资金回流" if same else "不同对方")
+             + ("" if bk else "；至少一笔序时账中没有对应分录"),
+             severity="Medium" if bk else "High", pair=a)
+    names = {norm_name(k) for k in known} - {""}
+    choices, written, sizes = sorted(names), "\n".join(names), {len(k) for k in names}
     seen: dict[str, bool] = {}
     for t in seq:
         cp = t.get("counterparty")
@@ -642,7 +731,8 @@ def fund_flags(txns: list[dict], booked: set, known: list[str], params: dict | N
             continue
         if cp not in seen:
             n = norm_name(cp)
-            seen[cp] = n in choices or any(len(n) >= 4 and (n in k or k in n) for k in choices) \
+            seen[cp] = n in names or len(n) >= 4 and (n in written or any(
+                n[i:i + m] in names for m in sizes for i in range(len(n) - m + 1))) \
                 or bool(choices and process.extractOne(n, choices, scorer=fuzz.ratio,
                                                        score_cutoff=p["name_score"]))
         if not seen[cp]:

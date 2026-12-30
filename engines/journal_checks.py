@@ -38,6 +38,7 @@ CHECKS_EN = {"J-01": "Each voucher balances", "J-02": "Voucher numbering is cont
              "J-05": "Required fields", "J-06": "Journal vs TB movements (X-02)",
              "J-07": "Journal accounts exist in the TB"}
 TOL = 0.01
+RUNNING = 10_000    # a month whose first voucher number is above it: numbers that run on (SAP)
 
 
 def _r(check, status, method, **kw) -> dict:
@@ -54,6 +55,25 @@ def _signature(ls: list[dict]) -> tuple:
     return (ls[0]["voucher_date"], tuple(sorted(
         (x["account_code"], x["debit"], x["credit"], x.get("description") or "",
          x.get("counterparty") or "") for x in ls)))
+
+
+def missing_numbers(nums: set[int], show: int = 10) -> tuple[int, int, list[int]]:
+    """(the number a series starts at, how many are missing up to its highest, the first of
+    them). They are counted, not listed: up to V6.0 one voucher number of ten digits asked for a
+    list as long, which no computer has the memory for."""
+    have = sorted(n for n in nums if n > 0)
+    if not have:
+        return 1, 0, []
+    start = 1 if have[0] <= RUNNING else have[0]
+    first, at = [], start
+    for n in have:
+        while at < n and len(first) < show:
+            first.append(at)
+            at += 1
+        at = n + 1
+        if len(first) == show:
+            break
+    return start, have[-1] - start + 1 - len(have), first
 
 
 def voucher_checks(lines: list[dict], issues: list[dict] | None = None,
@@ -77,19 +97,21 @@ def voucher_checks(lines: list[dict], issues: list[dict] | None = None,
     for ln in lines:
         if ln.get("voucher_no") is not None:
             seq[(ln["period"], ln["voucher_type"])].add(int(ln["voucher_no"]))
-    gaps = []
+    gaps, starts = [], set()
     for (per, word), nums in sorted(seq.items()):
-        missing = sorted(set(range(1, max(nums) + 1)) - nums)
+        start, missing, first = missing_numbers(nums)
+        starts.add(start)
         if missing:
-            shown = "、".join(f"{word}-{n}" for n in missing[:10])
-            gaps.append(_r("J-02", WARNING, "同一期间、同一凭证字的编号从 1 起连续",
-                           account_code=f"{per} {word}", actual=len(missing),
-                           cause=f"{per} 缺少 {len(missing)} 张：{shown}"
-                                 + ("…" if len(missing) > 10 else "")))
+            shown = "、".join(f"{word}-{n}" for n in first)
+            gaps.append(_r("J-02", WARNING, f"同一期间、同一凭证字的编号从 {start} 起连续",
+                           account_code=f"{per} {word}", actual=missing,
+                           cause=f"{per} 缺少 {missing} 张：{shown}"
+                                 + ("…" if missing > len(first) else "")))
     if not seq:
         out.append(_r("J-02", INSUFFICIENT, "凭证编号连续性", cause="凭证号不是数字，无法检查"))
     else:
-        out.extend(gaps or [_r("J-02", PASSED, "同一期间、同一凭证字的编号从 1 起连续")])
+        begin = "从 1 起" if starts == {1} else ""
+        out.extend(gaps or [_r("J-02", PASSED, f"同一期间、同一凭证字的编号{begin}连续")])
 
     dups = []
     first: dict[tuple, str] = {}

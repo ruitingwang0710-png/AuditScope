@@ -15,6 +15,7 @@ from collections import Counter
 
 import pandas as pd
 import streamlit as st
+from streamlit.errors import StreamlitAPIException
 
 import intake
 import protect
@@ -22,6 +23,7 @@ import standards
 from engines import coa_mapping, tb_checks, tb_versions
 from ingest import header as hdr
 from ingest import reader, trial_balance
+from screen import literal
 
 NONE = "—"
 
@@ -84,6 +86,15 @@ def pick_record(box, label: str, opts: dict, key: str):
     return box.selectbox(label, list(opts), format_func=opts.get, key=key)
 
 
+def rerun_part() -> None:
+    """In a part of the page that runs by itself (st.fragment): draw it again. A click there may
+    come together with one on the page; then the whole page is running, and is drawn again."""
+    try:
+        st.rerun(scope="fragment")
+    except StreamlitAPIException:
+        st.rerun()
+
+
 class Once:
     """A form or button that does its work once per click, and says so afterwards.
 
@@ -105,7 +116,8 @@ class Once:
     into a container that is always there. Else the form or the tabs below move by one place, the
     browser tears them down and builds them anew, and jumps to the top of the page meanwhile.
 
-    On a read-only copy nothing is saved, whatever the button says (V5.7: app.py sets _readonly)."""
+    On a read-only copy nothing is saved, whatever the button says (V5.7: main.py sets
+    _readonly)."""
 
     def __init__(self, name: str, now: float | None = None):
         # Fetched before the work: a second click can cut in at every look into session_state,
@@ -163,6 +175,20 @@ class Once:
             if g != "eng":
                 kept[g] = n, at, [], None, place
         _kept("_files").clear()              # V5.9: exports made and files traced
+
+
+def unseen_note(sh: reader.Sheet) -> None:
+    """V6.1, on every page that reads a sheet: names in it that only look like others."""
+    if not sh.unseen:
+        return
+    n, first = len(sh.unseen), "、".join(sh.unseen[:5])
+    more = n >= reader.MOST_UNSEEN
+    st.warning(L(f"{n:,} 个{'以上的' * more}单元格里有看不见的字符（{first}{'…' * (n > 5)}）。导入时会去掉，否则同一个名称"
+                 "对不上；客户的原始文件没有改动。如果出现在客户、供应商或关联方的名称里，请问清楚来源。",
+                 f"{n:,}{' or more' * more} cell(s) hold characters that cannot be seen "
+                 f"({first}{'…' * (n > 5)}). They are left out on import, or the same name would "
+                 f"not match; the client's file stays as it is. In the name of a customer, a "
+                 f"supplier or a related party, ask where they come from."))
 
 
 STATUS_ZH = {"Passed": "通过", "Failed": "未通过", "Warning": "警告",
@@ -663,6 +689,7 @@ def _tb_import_tab(c, eid, ctx) -> None:
         info.append(L(f"⚠️ {sh.formulas_without_value} 个公式没有计算结果",
                       f"⚠️ {sh.formulas_without_value} uncalculated formulas"))
     st.caption(" · ".join(info))
+    unseen_note(sh)
     with st.expander(L("原始数据（前 15 行）", "Raw rows (first 15)")):
         st.dataframe(pd.DataFrame(sh.rows[:15]).astype(str), width="stretch")
 
@@ -1144,7 +1171,7 @@ def page_group(ctx: dict) -> None:
         st.info(L("口径：", "Basis: ") + agg["basis"] + L("。这不是合并财务报表。",
                                                        ". This is not a consolidation."))
         for f in agg["flags"]:
-            st.warning(f"{f['entity']}：{f['message']}")
+            st.warning(f"{literal(f['entity'])}：{literal(f['message'])}")
         if agg["rows"]:
             df = pd.DataFrame(agg["rows"])
             piv = df.pivot_table(index=["statement", "order", "line"], columns="group",

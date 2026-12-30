@@ -28,12 +28,17 @@ Recognition only: nothing here knows about the engagement or auditing.
 """
 from __future__ import annotations
 
+import datetime as dt
 import io
 import json
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
+
+from engines.unseen import UNSEEN
+
+from .amounts import TOO_MUCH, YEARS
 
 MAX_XML = 2 * 1024 * 1024               # one invoice file
 MAX_MEMBERS = 5000                      # files in one zip
@@ -59,7 +64,7 @@ ITEM = ["IssuItemInformation", "ItemInformation"]
 ITEM_NAMES = {"name": ["ItemName"], "spec": ["SpecMod"], "unit": ["MeaUnits"],
               "quantity": ["Quantity"], "price": ["UnPrice"], "amount": ["Amount"],
               "rate": ["TaxRate"], "tax": ["ComTaxAm"]}
-NUMERIC = {"amount_ex_tax", "tax", "amount_inc_tax"}
+NUMERIC = ("amount_ex_tax", "tax", "amount_inc_tax")
 
 
 def _local(tag: str) -> str:
@@ -69,8 +74,7 @@ def _local(tag: str) -> str:
 def _text(el) -> str | None:
     if el is None or el.text is None:
         return None
-    t = el.text.strip()
-    return t or None
+    return UNSEEN.sub("", el.text).strip() or None
 
 
 def _num(s: str | None) -> float | None:
@@ -82,6 +86,8 @@ def _num(s: str | None) -> float | None:
         v = float(t.rstrip("%"))
     except ValueError:
         return None
+    if not abs(v) < TOO_MUCH:                 # 1E999 is read as infinity, "nan" as no number
+        return None
     return v / 100 if pct else v
 
 
@@ -92,9 +98,10 @@ def _date(s: str | None) -> str | None:
     if not m:
         return None
     y, mo, d = (int(x) for x in m.groups())
-    if not (1 <= mo <= 12 and 1 <= d <= 31):
+    try:
+        return dt.date(y, mo, d).isoformat() if y in YEARS else None
+    except ValueError:
         return None
-    return f"{y:04d}-{mo:02d}-{d:02d}"
 
 
 def _first(index: dict[str, list], names: list[str]):
@@ -132,8 +139,11 @@ def parse_xml(content: bytes) -> dict:
     out: dict = {}
     for f, names in NAMES.items():
         out[f] = _text(_first(idx, names))
+    issues = []
     for f in NUMERIC:
-        out[f] = _num(out[f])
+        text, out[f] = out[f], _num(out[f])
+        if text and out[f] is None:
+            issues.append(f"“{text[:30]}”不是合理的金额，没有读取")
     for f in ("seller_tax_id", "buyer_tax_id", "invoice_number", "original_number"):
         if out[f]:
             out[f] = unicodedata.normalize("NFKC", out[f]).replace(" ", "").upper()
@@ -142,7 +152,6 @@ def parse_xml(content: bytes) -> dict:
         raise ValueError("未找到发票号码（InvoiceNumber / EIid），不是可识别的数电票 XML")
     if out["amount_ex_tax"] is None and out["amount_inc_tax"] is None:
         raise ValueError("未找到金额合计（TotalAmWithoutTax / TotalTax-includedAmount）")
-    issues = []
     ex, tax, inc = out["amount_ex_tax"], out["tax"], out["amount_inc_tax"]
     if ex is None and inc is not None and tax is not None:
         out["amount_ex_tax"] = ex = round(inc - tax, 2)

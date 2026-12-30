@@ -30,6 +30,7 @@ import re
 import unicodedata
 
 from .tb_checks import FAILED, PASSED, WARNING
+from .unseen import UNSEEN
 
 CHECK_ID = "X-11"
 CHECK_NAME = "序时账收入与销项发票核对"
@@ -54,8 +55,8 @@ _SUFFIX = re.compile(r"(股份有限公司|有限责任公司|有限公司|集�
 
 
 def norm_name(s: str | None) -> str:
-    t = unicodedata.normalize("NFKC", str(s or ""))
-    t = re.sub(r"\s", "", t).replace("(", "（").replace(")", "）")
+    t = unicodedata.normalize("NFKC", str(s or "")[:200])   # no name is longer, a trap may be
+    t = re.sub(r"\s", "", UNSEEN.sub("", t)).replace("(", "（").replace(")", "）")
     while True:                         # 华辰科技集团有限公司 -> 华辰科技
         u = _SUFFIX.sub("", t)
         if u == t:

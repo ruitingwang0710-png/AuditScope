@@ -108,6 +108,19 @@ def test_separation_of_duties_and_states(reg):
     assert x["status"] == "Open" and x["outcome"] is None and x["owner"] is None
 
 
+def test_nobody_gets_a_case_by_the_table_alone(reg):
+    """V6.1: somebody has made themself a reviewer with a database tool, to close a case on a friend
+    of theirs. What the signed log says of the account is lower, and that counts."""
+    st, f = reg.security_settings(), _flag(user="rev2")
+    with sqlite3.connect(reg.path) as c:
+        c.execute("UPDATE users SET role='Reviewer' WHERE username='prep'")
+    for step in (lambda: SC.assign(reg, f, "prep", DUE, "boss", st),
+                 lambda: SC.decide(reg, f, "confirmed", "未经批准导出", "boss", st, "删除副本", "prep", DUE)):
+        with pytest.raises(ValueError, match="在用的复核人或管理员"):
+            step()
+    SC.assign(reg, f, "rev", DUE, "boss", st)
+
+
 def test_activity_after_a_decision_comes_back(reg):
     st, f = reg.security_settings(), _flag(rule="DS-05", events=4)
     SC.sync(reg, [f], "live", st)

@@ -174,8 +174,8 @@ def _reason(text: str, what: str) -> str:
 
 
 def _reviewer(c, username: str, what: str) -> None:
-    row = c.execute("SELECT role, active FROM users WHERE username=?", (username,)).fetchone()
-    if not row or not row[1] or not registry.can(row[0], "review"):
+    role, active = registry.accounts(c).get(username, ("", False))
+    if not active or not registry.can(role, "review"):
         raise ValueError(f"{what}须为在用的复核人或管理员")
 
 

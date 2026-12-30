@@ -31,6 +31,7 @@ from engines import duties as D
 from engines import notices as N
 from pages_cn import L, Once, _kept, pick_record
 from pages_exports import by_clock, export_box, whom
+from screen import literal
 
 STATUS = {"no": ("— 不适用", "— Does not apply"), "ask": ("❔ 待判断", "❔ To be judged"),
           "open": ("🔴 待办理", "🔴 To do"), "waits": ("🟠 待另一人同意", "🟠 Needs a second person"),
@@ -67,7 +68,8 @@ def _t(pair) -> str:
 
 
 def _said(who: str, text: str) -> str:
-    return L(f"{who}：{text}", f"{who}: {text}")
+    """who: with its link, if it has one; text: as somebody wrote it."""
+    return L(f"{who}：", f"{who}: ") + literal(text)
 
 
 def _work(once: Once, zh: str, en: str, fn, *args, **kw) -> None:
@@ -387,9 +389,10 @@ def _holds(ctx: dict, x: dict, st_: dict, may: bool) -> None:
     with st.form(f"{once.key}_hold_{x['number']}"):
         who = st.radio(L("暂停谁的导出", "Whose exports"), [
             x["exporter"], *([None] if x["eng_key"] is not None else [])], horizontal=True,
-            format_func=lambda u: L(f"导出人 {u}", f"{u}, who exported the file") if u else
-            L(f"整个项目：{names.get(x['eng_key'], '')}",
-              f"The whole engagement: {names.get(x['eng_key'], '')}"))
+            format_func=lambda u: literal(
+                L(f"导出人 {u}", f"{u}, who exported the file") if u else
+                L(f"整个项目：{names.get(x['eng_key'], '')}",
+                  f"The whole engagement: {names.get(x['eng_key'], '')}")))
         why = st.text_input(L("暂停的理由", "Why"), max_chars=300)
         go = st.form_submit_button(L("暂停导出", "Stop the exports"), disabled=not may)
     if once(go):
@@ -400,7 +403,7 @@ def _holds(ctx: dict, x: dict, st_: dict, may: bool) -> None:
         for i, h in x["holds"].items():
             with st.form(f"{once.key}_release_{i}"):
                 st.markdown(L("**暂停中**：", "**Stopped**: ")
-                            + f"{h['user'] or names.get(h['eng_key'], '')}　"
+                            + f"{h['user'] or literal(names.get(h['eng_key']))}　"
                             + _said(f"{_when(h['at'], st_)} {h['by']}", h["text"]))
                 why = st.text_input(L("解除的理由", "Why it can go on"), max_chars=300)
                 go = st.form_submit_button(L("解除暂停", "Release"), disabled=not may)

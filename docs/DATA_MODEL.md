@@ -751,6 +751,13 @@ engagement listed here has its own database file with all the tables above.
 | chosen | TEXT | V5.8: the salt of the password the person chose themself; anything else means that somebody else knows the present one |
 | active | INTEGER | inactive users cannot sign in; one active Admin always remains |
 
+V6.1: what stands here counts only as far as the signed log says so too. Role and status are the
+lower of the two. The rows that make an account or set a password hold a mark of the password
+record (`#` and 8 characters of a keyed hash of it, in `object`), and so does each sign-in; a
+record with another mark does not open the account. If a row on somebody was altered, nothing
+holds for them until it is said anew, or a computer that has seen the row adds it again. The table
+can still take something away.
+
 ### engagements (registry)
 
 | Field | Type | Notes |
@@ -781,12 +788,14 @@ could open what on a given day. At most one row per person and engagement has no
 
 Each of these steps is also a signed row of the access log. `access.verify` replays
 the log against the table and reports what does not match; a row that was altered or
-made up says nothing (V5.8).
+made up says nothing (V5.8), and what only the table says lets nobody in (V6.1).
 
 The table is made together with its first rows when V5.7 opens a workspace: each
 active account becomes a member of every engagement there is, as `carried`. An
 engagement that a version before V5.7 adds to a shared folder later on goes to the
-person who made it, or else to the administrators.
+person who made it, or else to the administrators. V6.1 does either only if the log is
+complete and shows such a version at work, and once for each engagement: otherwise it
+would sign for whoever has deleted the table.
 
 ### user_keys (V5.8)
 
@@ -891,7 +900,25 @@ reveals, settings changes and prompt reviews, from V5.7 every access given,
 changed, reviewed or ended, from V5.8 every key made, file encrypted or given a new key,
 older or readable file accepted, key handed out and use of the recovery key, from V5.9 every
 file traced (`file traced`) and every leak (`leak reported`), from V6.0 every step on an incident
-(`incident step`), with:
+(`incident step`). V6.1 adds:
+
+| Event | What it says |
+|---|---|
+| `account carried over` | role, status and password mark of an account as an earlier version left it, signed once; by `system` |
+| `account confirmed` | an administrator has checked an account after rows were gone or altered |
+| `row restored` | a row that a computer had seen and the log has lost; by `system`. `detail`: `no. <number>, <time>, <user>: <event>: <detail> [<object>]`; `object`: `<16 characters of its hash> after <16 of the row before it>` |
+| `sign-in refused` | the password was right, but the account is not as the log has it |
+| `password confirmed` | the right password after wrong ones, at the cover or before a change |
+| `security self-test` | the attacks were run, with the numbers of each result |
+
+A name that nobody has is not written down at a failed sign-in: it may be a password in the wrong
+field. `username` is then `?` and 8 characters of a keyed hash, the same for the same name.
+
+Rows are numbered by SQLite (AUTOINCREMENT) and no version deletes any, so a jump in `log_id`, or
+a last number lower than SQLite remembers, shows that rows are gone. The number itself is not
+signed: what came first is told by the chain, then by the signed time (`registry.in_order`).
+
+The columns:
 
 | Field | Type | Notes |
 |---|---|---|
@@ -927,8 +954,10 @@ Asia/Shanghai, for the night window), `rule_params` (changes to the DS
 defaults), `case_sla_days` (V4.6: working days to decide, High 1 / Medium 3 /
 Low 5), `access_review_days` (V5.7: days after which an access is due for review,
 90), `unused_access_days` (V5.7: days without opening the engagement that are
-pointed out, 60) and `incident_hours` (V6.0: the firm's own target after a leak, where the rules
-give no time, 24; 1 to 168); changes are logged.
+pointed out, 60), `incident_hours` (V6.0: the firm's own target after a leak, where the rules
+give no time, 24; 1 to 168) and `idle_minutes` (V6.1: minutes without a click until the page is
+covered, 15; 5 to 60; four times as many until the sign-out); changes are logged, and a value that
+the log does not know is pointed out (V6.1).
 
 ## Team folder layout (V3.11)
 
@@ -958,6 +987,8 @@ OneDrive - Contoso Audit/AuditScope/      (the shared team folder)
                                           V5.8, with the sign-out
   cache/<sha1(folder)[:12]>/eng_0001.seen.json    V5.8: the encrypted file this computer saw
                                           last; stays (see below)
+  cache/<sha1(folder)[:12]>/log.copy.db   V6.1: the rows of the access log this computer has
+                                          seen; stays (see below)
 ```
 
 ### An encrypted engagement file (V5.8)
@@ -990,6 +1021,16 @@ from earlier ones. A file with a higher number must be signed by a key in `to` o
 line leads there over links with this number or a later one; one with the same number or a lower
 one, by a key that was in the engagement at some time. Without the note, on the first look, the
 signer's key and the recovery key must have a valid signed row in the log.
+
+### The copy of the log on each computer (V6.1)
+
+`log.copy.db` has one table, `seen`: the columns of `access_log` and `covered`: 0, the log has the
+row; 1, the log has lost it and says so in a row of its own; 2, the log has it with something else in
+it. Compared each time the registry is opened: about 0.7 ms more for 300 rows, 6 ms for 10,000. A
+computer that has a new workspace in the same folder puts the copy aside (`log.copy-<time>.db`).
+The self-test keeps its last runs in `attacks.json`, in the workspace, or for a team folder in this
+folder: they say how well one computer does and are not synced. There is no data of an engagement in
+them.
 
 ### The fingerprint of an export (V5.9)
 

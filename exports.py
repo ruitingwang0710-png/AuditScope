@@ -75,7 +75,6 @@ COLS = ["number", "at", "username", "eng_key", "content", "file", "rows", "level
         "note", "cells", "file_hash", "print_hash", "trace_id", "key_id"]
 SCOPE = "scope"                                           # V6.0, NULL in an entry from before
 INFO = "导出信息"                                          # the sheet that hand_out adds
-MAX_BYTES = 300 * 1024 * 1024                             # a found file, unpacked
 SAMPLE = 3000                                             # cells and rows compared per sheet,
 FIRST = 600                                               # and cells at a first look
 SURE = 1e-6                                               # at most this likely by chance
@@ -327,21 +326,22 @@ def _read(content: bytes, name: str) -> tuple[list[dict], set[str]]:
                 for s in book.sheets], numbers
     from openpyxl import load_workbook
     with zipfile.ZipFile(io.BytesIO(content)) as z:
-        if sum(i.file_size for i in z.infolist()) > MAX_BYTES:
-            raise ValueError(f"文件解压后超过 {MAX_BYTES // 1024 // 1024} MB")
+        reader.check_sizes(z)                             # a found file is anybody's
         for i in z.infolist():
             if i.filename.endswith(".xml"):
                 numbers |= {n.decode() for n in re.findall(pattern, z.read(i))}
         if docx.BODY in z.namelist():
             return [], numbers
-    wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
-    sheets = []
+    wb = load_workbook(io.BytesIO(reader.check_package(content)), read_only=True, data_only=True,
+                       keep_links=False)
+    sheets, left = [], reader.Limits()
     try:
         for ws in wb.worksheets:
             ws.reset_dimensions()                         # other programs write wrong ones
             texts, seen = [], set()
             for r in ws.iter_rows(max_row=reader.MAX_ROWS):
                 texts.append([T.written(cell.value) for cell in r])
+                left.spend(len(r) + 1, sum(map(len, texts[-1])))
                 for cell, text in zip(r, texts[-1]):
                     if text and (bits := T.seen_bits(cell.font.color)):
                         seen.add((text.lower(), bits))

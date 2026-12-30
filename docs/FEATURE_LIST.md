@@ -347,6 +347,22 @@ Agents over the results of modules 1-12, on a model that runs on this computer.
 | 6 | Drills: the same steps, but no prompt and nothing is really stopped | 15 | done |
 | 7 | Open incidents and overdue duties on the overview and in the operations report; every step is compared with the signed log | 0, 15 | done |
 
+### V6.1 - attacking it myself (done)
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | 39 attacks tried on the real program in a temporary folder with made-up data, started on the page, under a minute: how each works, what stops it, what was seen, how it ended with V6.0, what is left | 15 | done |
+| 2 | The controls beside the 11 control points of GB/T 22239-2019 (等保 2.0), 8.1.4, level 3, with what is missing: a self-assessment, not an assessment by an authorised body | 15 | done |
+| 3 | No text of a client, a colleague or a model loads anything from another site or leads there. An address in an agent's finding is pointed out, and the finding is adopted only after a look | all, 16 | done |
+| 4 | Limits for files: size unpacked, cells, rows, letters. Impossible dates and amounts are said, not calculated with; characters that nobody sees are taken out and named | 1, 3, 9, 15 | done |
+| 5 | Growing waits after five wrong passwords, passwords that are guessed first refused, wrong ones told to the person at the next sign-in | sign-in, 14 | done |
+| 6 | The page is covered after 15 minutes without a click (5 to 60, set by an administrator), and what was being typed stays; after four times as long the work is saved and the person signed out | all, 14 | done |
+| 7 | Accounts, roles, passwords and members count as far as the signed log proves them; what differs is listed, and an administrator confirms accounts after damage | 14, 15 | done |
+| 8 | Each computer keeps the log rows it has seen and adds again what is gone; rows missing at the end show by their numbers | 15 | done |
+| 9 | A key in the folder that has not signed the log is explained before the sign-in | sign-in | done |
+| 10 | Roles are asked again where something is done, not only where a button is shown | all | done |
+| 11 | Repaired: "only changes above the threshold" | 4 | done |
+
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at
 acquisition and goodwill, dividends and investment income, opening retained

@@ -16,11 +16,15 @@ import re
 import unicodedata
 from typing import Any
 
+from engines.unseen import UNSEEN
+
 # unit label -> factor to yuan
 UNIT_FACTORS = {"元": 1, "千元": 1_000, "万元": 10_000, "百万元": 1_000_000,
                 "亿元": 100_000_000}
 UNIT_LABELS = list(UNIT_FACTORS)
 
+TOO_MUCH = 1e18            # 1E999 is read as infinity, and one such cell spoils every total
+YEARS = range(1980, 2101)  # a date in the year 9999 ends every sum with days
 DEBIT, CREDIT, FLAT = 1, -1, 0
 _DIR = {"借": DEBIT, "借方": DEBIT, "dr": DEBIT, "d": DEBIT, "debit": DEBIT,
         "贷": CREDIT, "贷方": CREDIT, "cr": CREDIT, "c": CREDIT, "credit": CREDIT,
@@ -33,11 +37,14 @@ class AmountError(ValueError):
 
 
 def norm_text(v: Any) -> str:
-    """NFKC (full-width -> half-width), strip, collapse inner whitespace."""
+    """NFKC (full-width -> half-width), without invisible characters, strip, collapse inner
+    whitespace."""
     if v is None or (isinstance(v, float) and math.isnan(v)):
         return ""
-    s = unicodedata.normalize("NFKC", str(v))
-    return re.sub(r"\s+", " ", s).strip()
+    s = str(v)
+    if not s.isascii():
+        s = unicodedata.normalize("NFKC", s)
+    return re.sub(r"\s+", " ", UNSEEN.sub("", s)).strip()
 
 
 def is_blank(v: Any) -> bool:
@@ -53,8 +60,12 @@ def parse_amount(v: Any) -> float | None:
         return None
     if isinstance(v, bool):
         raise AmountError(f"not an amount: {v!r}")
+    if isinstance(v, float) and math.isnan(v):
+        return None
     if isinstance(v, (int, float)):
-        return None if isinstance(v, float) and math.isnan(v) else float(v)
+        if abs(v) >= TOO_MUCH:
+            raise AmountError("数字太大，不可能是金额")
+        return float(v)
     s = norm_text(v)
     if s == "":
         return None
@@ -73,6 +84,8 @@ def parse_amount(v: Any) -> float | None:
     if not re.fullmatch(r"\d+(\.\d+)?|\.\d+", s):
         raise AmountError(f"not an amount: {v!r}")
     x = float(s)
+    if x >= TOO_MUCH:
+        raise AmountError("数字太大，不可能是金额")
     return -x if neg else x
 
 

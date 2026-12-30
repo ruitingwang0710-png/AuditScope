@@ -189,6 +189,7 @@ def publish(src_home: str, dst_home: str, by: str = "system") -> int:
                     os.replace(part, dst)
                 c.execute("UPDATE engagements SET db_file=? WHERE eng_key=?", (rel, key))
             registry._set_up(c)
+            registry._carry_over(c)
             registry.append_log(c, by, "workspace published",
                                 f"{len(rows)} engagement(s) to {describe(dst_home)}")
         c.close()
@@ -196,6 +197,8 @@ def publish(src_home: str, dst_home: str, by: str = "system") -> int:
         # V5.8: what this computer has seen of an earlier workspace in a folder of that name
         for note in glob.glob(os.path.join(glob.escape(Workspace(dst_home).cache), "*.seen.json")):
             os.remove(note)
+        import logcopy
+        logcopy.begin(Workspace(dst_home).cache)                 # V6.1
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)

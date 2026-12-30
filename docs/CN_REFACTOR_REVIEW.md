@@ -99,7 +99,7 @@ Excel 底稿导出。这些引擎是不依赖界面和数据库的纯函数，�
 ### 8. 建议的目标架构（已按此实施 P0）
 
 ```
-界面层        app.py（原有模块）+ pages_cn.py（模块 1–3、准则库）
+界面层        main.py（原有模块；V6.0 及以前为 app.py）+ pages_cn.py（模块 1–3、准则库）
 服务层        intake.py（项目、文件、导入、校验、映射、报表、集团、版本、范围数据）
               pipeline.py（原有流程）
 文件解析层    ingest/reader.py  ingest/header.py  ingest/amounts.py  ingest/trial_balance.py
@@ -226,7 +226,7 @@ Excel 底稿导出。这些引擎是不依赖界面和数据库的纯函数，�
 | 与范围模块连接（生成 components / accounts） | 模块 3 → 模块 7 | `test_intake.py`、`test_demo_cn.py` |
 | 准则库及规则依据 | 模块 14 · 准则库 | `test_standards.py` |
 | 华辰科技集团模拟数据（12 个文件、22 项预期结果） | 模块 1 · 资料接收；`demo_cn.py` | `test_demo_cn.py` |
-| 14 模块导航、中英文切换（默认中文） | `app.py` | AppTest（全部模块，中英文） |
+| 14 模块导航、中英文切换（默认中文） | `main.py` | AppTest（全部模块，中英文） |
 | Excel 底稿增加数据版本、余额表校验、科目映射、抵销前汇总 | 模块 13 | `test_workpaper.py` |
 | V3.11 数据库迁移 | `db.init_db` | `test_intake.py::test_v3_11_database_migrates_without_losing_data` |
 
@@ -248,7 +248,7 @@ Excel 底稿导出。这些引擎是不依赖界面和数据库的纯函数，�
 | Excel 底稿增加 16 张工作表（草稿状态） | 模块 13；`workpaper._p1_sheets` | `test_p1_demo.py` |
 | 演示数据增加销售子公司序时账（2026 年及 2027 年 1 月）、示例汇率及 3 项错报，14 项新增预期结果 | `demo_cn.py` | `test_p1_demo.py` |
 | V4.0 数据库迁移（新增 16 张表，samples / transactions 增加字段） | `db.init_db` | `test_p1_demo.py::test_v4_0_database_gets_p1_tables_and_columns` |
-| 原有模块正文、首次设置及登录页中英文（登录前可切换语言）；项目概览的阶段说明及待办事项中英文；保存的数据值（状态、范围、样本类型等）不变，只在显示时翻译 | `app.py`、`engines/dashboard.py`、`fieldwork.p1_status` | AppTest（全部模块，中英文）、`test_dashboard.py::test_dashboard_text_in_both_languages` |
+| 原有模块正文、首次设置及登录页中英文（登录前可切换语言）；项目概览的阶段说明及待办事项中英文；保存的数据值（状态、范围、样本类型等）不变，只在显示时翻译 | `main.py`、`engines/dashboard.py`、`fieldwork.p1_status` | AppTest（全部模块，中英文）、`test_dashboard.py::test_dashboard_text_in_both_languages` |
 
 ### 已完成（P2 第一部分，V4.2）：检查客户的合并，不代为编制
 
@@ -287,7 +287,7 @@ cninvoice（MIT）也能读取数电票，但为尚在早期的第三方包且�
 | 导入：按纳税人识别号（其次名称）判断销项 / 进项，不是本公司的发票不导入，重复发票号码跳过；新增资料类型“电子发票（数电票）”，模块 1 可接收 ZIP / XML | `einvoice.py`、`intake.py` | `test_v43_demo.py` |
 | X-11 收入与销项发票核对（全部收入凭证）：五步匹配并列示依据；跨期、收入无发票、发票无收入（列出可能相关的预收款分录）、冲减收入无红字发票、金额、购买方、红字发票未冲减收入 | `engines/einvoice_match.py`、模块 9 · 电子发票 | `test_v43_engines.py`、`test_v43_demo.py` |
 | X-11 与其他跨资料勾稽一起保存及跟进；确认新的序时账、运行跨资料勾稽时重新运行；序时账变化后提示过时 | `einvoice.run_check`、`planning.run_cross_checks`、`fieldwork.confirm_journal` | `test_v43_demo.py` |
-| 样本显示所属凭证的核对结果（模块 10.1）；记录测试时预填证据类型及发票号码，结果不一致时预选“异常”（模块 11） | `app.py`、`einvoice.sample_invoices` | `test_v43_demo.py`、AppTest |
+| 样本显示所属凭证的核对结果（模块 10.1）；记录测试时预填证据类型及发票号码，结果不一致时预选“异常”（模块 11） | `main.py`、`einvoice.sample_invoices` | `test_v43_demo.py`、AppTest |
 | 项目概览：X-11 未结事项（指向模块 9）、已收到未导入、需重新运行；Excel 底稿增加“首位数字检验”“收入与发票核对” | `fieldwork.p1_status`、`workpaper.py` | `test_v43_demo.py` |
 | 演示数据：销售子公司 1,059 笔费用报销（19 笔在审批限额 50,000 元以下），期末余额不变；38 张模拟销项数电票（备注“演示数据，非真实发票”，税号为虚构），7 项差异；8 项新增预期结果；演示文件每次生成内容一致 | `demo_cn.py` | `test_v43_demo.py` |
 | V4.2 数据库迁移（新增 einvoices 表） | `db.init_db` | `test_v43_demo.py::test_v4_2_database_gets_the_einvoice_table` |
@@ -310,7 +310,7 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | 期末余额核对（一致 / 仅未达账项 / 含账面差错 / 无法调节）及银行存款余额调节表草稿，记错账户单列；贷方余额提示透支或记错账户；有余额无流水的明细科目；外币账户不与人民币账面逐笔核对 | `engines/bank_checks.reconciliation`、`results`、`bank.reconcile` | `test_v44_demo.py::test_balances_and_reconciliation`、`test_a_foreign_currency_account_is_not_matched_to_rmb_books` |
 | BF-01 与个人往来、BF-02 快进快出、BF-03 对方不是账面往来单位（示例参数），处理记录在重新运行后保留 | `engines/bank_checks.fund_flags`、模块 9 · 资金流水提示 | `test_v44_engines.py::test_fund_flow_prompts`、`test_v44_demo.py::test_flag_review_survives_a_rerun` |
 | X-12 与其他跨资料勾稽一起保存及跟进；导入流水、修改对应科目、确认序时账、运行跨资料勾稽时重新运行；序时账或余额表变化后提示过时 | `bank.run_check`、`planning.run_cross_checks`、`fieldwork.confirm_journal` | `test_v44_demo.py` |
-| 样本显示所属凭证的银行流水核对结果（模块 10.1）；记录测试时预填证据类型“银行流水”及交易流水号，有差异时预选“异常”（模块 11） | `app.py`、`bank.sample_rows` | `test_v44_demo.py::test_a_sample_shows_its_bank_line`、AppTest |
+| 样本显示所属凭证的银行流水核对结果（模块 10.1）；记录测试时预填证据类型“银行流水”及交易流水号，有差异时预选“异常”（模块 11） | `main.py`、`bank.sample_rows` | `test_v44_demo.py::test_a_sample_shows_its_bank_line`、AppTest |
 | 项目概览：X-12 未结事项及未处理的资金流水提示（指向模块 9）、已收到未导入、需重新运行；Excel 底稿增加“银行流水核对”“银行存款余额调节表”“资金流水提示”（账号只显示后四位） | `fieldwork.p1_status`、`workpaper.py` | `test_v44_demo.py` |
 | 演示数据：销售子公司中国银行网银流水（Excel）及建设银行中注协格式流水（XML）；5 笔回款记错账户、删除一行流水、第三方回款、付给个人、未入账收款、快进快出、期末未达账项；9 项新增预期结果；演示文件每次生成内容一致 | `demo_cn.py` | `test_v44_demo.py` |
 | V4.3 数据库迁移（新增 4 张银行流水表） | `db.init_db` | `test_v44_demo.py::test_v4_3_database_gets_the_bank_tables` |
@@ -346,7 +346,7 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | 阈值回测：减少的误报与漏掉的确认问题 | `security.backtest`、`security.sweep` | `test_a_trial_shows_what_would_be_lost` |
 | 异常用户日（Isolation Forest） | `engines/user_days.py` | `test_the_model_finds_the_day_under_every_threshold` |
 | 期间运营报告 | `security.ops_report` | `test_the_report_rebuilds_the_position_at_the_end` |
-| 导出文件中的文本不会变成公式；隐藏不记日志的表格下载按钮 | `engines/safe_export.py`、`app.py` | `test_text_stays_text_in_exports`、浏览器检查 |
+| 导出文件中的文本不会变成公式；隐藏不记日志的表格下载按钮 | `engines/safe_export.py`、`main.py` | `test_text_stays_text_in_exports`、浏览器检查 |
 
 ### 已完成（V5.0）：智能体协作
 
@@ -436,25 +436,25 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | V5.6.2：每次保存都有提示，留在所按的按钮旁；按钮随输入框一起收起时，右上角同时显示 | `pages_cn.Once.said` | `test_a_message_is_kept_and_shown`、`test_no_message_is_in_a_box_that_folds`、`test_a_box_that_shuts_itself_says_it_in_the_corner` |
 | V5.6.2：保存后停留在原标签页、原位置和原来的选择 | 带 key 的标签页、固定位置的容器、`pages_cn.keep_choice` | `test_tabs_are_known_by_a_key`、`test_a_message_moves_nothing`、`test_a_jump_stays_where_it_went`、`test_a_language_clicked_twice_is_the_one_chosen` |
 | V5.6.2：连续为几条记录写说明，每条都保存；没有填写的文字显示为空，不再出现“nan” | `Once.key`、`db.read_sql` | `test_a_note_stays_with_its_record`、`test_a_missing_text_is_none`、`test_what_was_never_written_is_an_empty_field` |
-| V5.6.2：为一个用户重置的密码不会带给下一个用户 | `app.py`（模块 14） | `test_a_password_is_for_one_user` |
-| V5.6.2：归档当前打开的项目有提示；在团队文件夹中先写回最后的修改并签入 | `app.py`、`pages_cn.Once.other_engagement` | `test_the_open_project_is_archived_once`、`test_an_archived_project_is_checked_in` |
+| V5.6.2：为一个用户重置的密码不会带给下一个用户 | `main.py`（模块 14） | `test_a_password_is_for_one_user` |
+| V5.6.2：归档当前打开的项目有提示；在团队文件夹中先写回最后的修改并签入 | `main.py`、`pages_cn.Once.other_engagement` | `test_the_open_project_is_archived_once`、`test_an_archived_project_is_checked_in` |
 | V5.6.2：采纳或驳回一条结论后弹出框关闭，不会停在下一条结论上；没有通过的原因同时显示在右上角 | `pages_agents._card`、`_refused` | `test_a_decision_is_for_one_finding` |
 | V5.6.2：没有选择文件就点“接收”会提示 | `pages_cn._files_tab`、`pages_p2._import` | `test_receiving_nothing_says_so` |
 | V5.6.3：工作区的密钥与项目不符时，相关模块顶部说明哪些功能不能用、怎样放回原来的密钥；原来的密钥还在文件夹里时指出是哪个文件，放回后立即恢复 | `pages_security.key_notice`、`protect.other_key`、`key_file_for` | `test_v563_key.py`：`test_a_page_opens_and_says_why`、`test_the_notice_in_english`、`test_the_right_key_put_back_works_at_once` |
 | V5.6.3：接收文件、跨资料勾稽、立即保护和运行智能体先核对密钥，不符时说明原因，不写入也不删除 | `protect.check_key`、`intake.store_file`、`planning.run_cross_checks`、`pages_agents._start_box` | `test_no_file_is_received_with_another_key`、`test_the_old_results_stay_when_the_checks_cannot_run`、`test_plaintext_is_not_protected_with_another_key`、`test_no_run_is_signed_with_another_key` |
 | V5.6.3：由另一把密钥签名的日志和智能体记录显示为“无法校验”，并列出日志编号，不再误报“被改动”；真正的改动仍能发现 | `registry.verify_log`、`pages_security._access_log`、`pages_agents._trace_tab` | `test_the_log_of_another_key_is_not_called_altered`、`test_rows_from_before_v563_do_not_name_their_key`、`test_the_agents_record_is_not_called_altered` |
-| V5.6.3：密钥文件损坏或环境变量填错时，登录前用中英文说明原因和处理办法，不覆盖原文件 | `app.py` | `test_a_damaged_key_file_is_explained_before_the_sign_in`、`test_a_mistyped_variable_is_explained_and_not_shown` |
+| V5.6.3：密钥文件损坏或环境变量填错时，登录前用中英文说明原因和处理办法，不覆盖原文件 | `main.py` | `test_a_damaged_key_file_is_explained_before_the_sign_in`、`test_a_mistyped_variable_is_explained_and_not_shown` |
 | V5.6.3：某个原始文件损坏时说明是文件损坏；财务报表或科目明细为 PDF 时，其他资料照常勾稽 | `protect.open_blob`、`planning._workbook` | `test_a_damaged_file_is_called_damaged`、`test_a_statement_as_pdf_does_not_stop_the_checks` |
 
 ### 已完成（V5.7）：项目权限
 
 | 功能 | 位置 | 测试（`test_v57_access.py`、`test_v57_access_pages.py`、`test_v57_lost_key.py`） |
 |---|---|---|
-| 只有项目成员能打开项目；账号角色与项目角色以较低的为准；权限可设到期日 | `access.mine`、`app.py`、`pages_access.nothing_open` | `test_an_engagement_opens_for_its_members_only`、`test_the_lower_role_counts`、`test_access_runs_out` |
+| 只有项目成员能打开项目；账号角色与项目角色以较低的为准；权限可设到期日 | `access.mine`、`main.py`、`pages_access.nothing_open` | `test_an_engagement_opens_for_its_members_only`、`test_the_lower_role_counts`、`test_access_runs_out` |
 | 由管理员或本项目的复核人添加、修改、移除成员，须写理由，不能办理自己的权限；本人可以退出 | `access.add`、`change`、`remove`、`pages_access.members_tab` | `test_who_decides`、`test_nobody_changes_their_own_access`、`test_ones_own_access_can_only_be_given_back` |
 | 管理员临时进入：只读副本、1 – 24 小时、须写理由，每次由他人核对（DS-08） | `access.enter`、`db.snapshot`、`behaviour.ds08` | `test_an_emergency_access_reads_and_ends`、`test_somebody_else_looks_at_an_emergency_access` |
 | 定期复核：待复核、长期未打开、账号停用、即将到期；保留或移除；导出权限清单 | `access.listing`、`review`、`report`、`pages_access.review_tab` | `test_a_review`、`test_a_review_shows_what_was_not_used`、`test_the_review_on_the_page` |
-| 权限结束后，打开着的项目在下一次操作时或半分钟内关闭；团队文件夹中先写回修改并签入；停用的账号被退出 | `pages_access._watch`、`app.py`、`teamfolder.forget` | `test_access_that_ends_closes_the_engagement`、`test_the_work_in_a_shared_folder_is_saved_and_released`、`test_a_deactivated_account_is_signed_out` |
+| 权限结束后，打开着的项目在下一次操作时或半分钟内关闭；团队文件夹中先写回修改并签入；停用的账号被退出 | `pages_access._watch`、`main.py`、`teamfolder.forget` | `test_access_that_ends_closes_the_engagement`、`test_the_work_in_a_shared_folder_is_saved_and_released`、`test_a_deactivated_account_is_signed_out` |
 | 成员表与已签名的操作日志逐条比对；非成员的操作由 DS-05 提示 | `access.verify`、`access.mark`、`behaviour` | `test_access_written_into_the_database`、`test_work_by_somebody_who_is_no_member` |
 | 操作日志按权限显示：管理员看全部，复核人看所参与项目的，编制人看自己的；中文界面显示中文事件名 | `access.visible`、`pages_access.event_label` | `test_who_reads_which_rows_of_the_log`、`test_every_event_of_the_log_has_a_name_in_chinese` |
 | 升级后每个在用账号保留原有权限，标为“升级前已有”并列为待复核 | `registry._give_members` | `test_an_upgrade_takes_nothing_away`、`test_a_published_workspace_keeps_its_members` |
@@ -479,7 +479,7 @@ V5.7 的权限由程序检查，团队文件夹中的文件仍是普通数据库
 | 操作日志被改动或删除过的，之前的权限列为待复核，由其他人保留后才算数；之前的钥匙标出 ⚠️ 由人核对指纹，之前的恢复密钥须再更换一次 | `access.doubtful`、`listing`、`sealing.in_doubt`、`is_older` | `test_access_from_before_the_log_was_altered_is_due_again`、`test_the_review_clears_the_doubt`、`test_what_has_ended_does_not_come_back`、`test_a_key_that_ended_is_pointed_out`、`test_the_first_encryption_waits_after_the_log_was_altered`、`test_a_key_from_before_the_log_was_altered_is_marked`、`test_a_recovery_key_from_before_the_log_was_altered_is_not_confirmed` |
 | 恢复密钥：开启前生成，一份或两份，存好后才启用；用于临时进入和没有成员能打开时；每次用它发放钥匙由他人核对（DS-08）；更换后由各项目成员确认 | `sealing.new_recovery`、`read_recovery`、`replace_recovery`、`behaviour.ds08` | `test_a_recovery_key_in_two_parts`、`test_emergency_access_needs_the_recovery_key`、`test_the_last_resort`、`test_another_recovery_key`、`test_the_use_of_the_recovery_key_is_prompted` |
 | 开启后，一个项目的成员都有钥匙时自动加密，也可以不等；加密过的项目换成明文后不打开，也不会再以明文保存；不保存没有成员能打开的文件 | `sealing.seal_all`、`Box._first`、`was_sealed` | `test_an_engagement_waits_until_everybody_has_a_key`、`test_one_engagement_without_waiting`、`test_new_work_is_never_written_readable_again`、`test_a_readable_file_in_its_place_is_not_opened`、`test_no_save_that_no_member_could_open`、`test_nothing_is_saved_that_nobody_can_open` |
-| 开启前就登录的窗口、旧版本、损坏或没有同步完的文件：说明原因，不丢失修改，不覆盖 | `app.py`、`pages_sealing.shut`、`teamfolder.py` | `test_the_window_from_before`、`test_work_from_before_is_not_lost`、`test_an_older_version_can_do_no_harm`、`test_a_file_that_is_damaged` |
+| 开启前就登录的窗口、旧版本、损坏或没有同步完的文件：说明原因，不丢失修改，不覆盖 | `main.py`、`pages_sealing.shut`、`teamfolder.py` | `test_the_window_from_before`、`test_work_from_before_is_not_lost`、`test_an_older_version_can_do_no_harm`、`test_a_file_that_is_damaged` |
 | 签入后删除本机的工作副本，退出时删除只读副本；冲突副本同样加密，成员可解密后下载比较 | `teamfolder.forget`、`pages_sealing.conflicts` | `test_nothing_readable_stays_after_signing_out`、`test_a_conflict_copy_can_be_read_by_its_members` |
 
 ### 已完成（V5.9）：导出水印与溯源
@@ -530,6 +530,31 @@ V5.9 能查出外流的是哪一次导出，查到之后要告诉谁、什么时
 | 演练：流程相同，不提示、不真的暂停 | `incidents.report`、`hold_on` | `test_a_drill_stops_and_prompts_nothing`、`test_a_drill_on_the_page` |
 | 项目概览列出处置中的事件和超期事项；运营报告增加“外流事件” | `security.open_items`、`_leaks` | `test_what_is_open_is_on_the_overview`、`test_the_operations_report_has_them` |
 | 更正：以日期开头的单据号曾可能被当作银行卡号 | `sensitive_scan._SERIAL` | `test_a_number_that_begins_with_a_date_is_no_card` |
+
+### 已完成（V6.1）：攻击自测与加固
+
+此前有关数据安全的各版，每次补上一个想到的缺口。V6.1 反过来，把系统当作目标，按攻击者的做法去试：39 种攻击中，V6.0 有 23 种得手；现在 36 种挡住，
+另有 3 种谁也挡不住（例如用别的工具删日志），但能发现。没有新增依赖；`streamlit` 须为 1.61 以上。界面代码从 `app.py` 移到 `main.py`，
+`app.py` 只负责启动，启动命令不变。
+
+| 功能 | 位置 | 测试（`tests/test_v61_*.py`） |
+|---|---|---|
+| 攻击自测页：39 种攻击在单独的进程和临时文件夹中用虚构数据去试，列出怎么攻击、靠什么挡住、测得什么、V6.0 的结果、还剩什么 | `attacks.py`、`pages_attacks.py` | `test_nothing_gets_through`、`test_a_run_from_the_page`、`test_each_attack_is_explained`；去掉防护后攻击确实得手：`test_the_desk_without_its_defences` 等 7 个 |
+| 与等保 2.0 第三级“安全计算环境”11 个控制点的对照，写明缺什么；只是自查 | `pages_attacks.CLASSIFIED` | `test_the_references` |
+| 客户文件、同事或模型写的文字，在页面上不会自动加载外部图片，也不会成为指向外部的链接 | `screen.py`、`app.py`（响应头） | `test_nothing_is_loaded_and_nothing_leads_away`、`test_any_mixture_of_these_marks`、`test_a_trap_in_every_text_of_the_program`、`test_every_text_field_is_known` |
+| 只用本机的名称访问，其他网站不能把页面嵌进去 | `app.py`、`.streamlit/config.toml` | `test_the_headers_stand_on_every_answer`、`test_the_settings_of_the_server` |
+| 上传文件的上限：解压后的大小、单元格、行、文字；在读取过程中检查 | `ingest/reader.py` | `test_more_than_can_be_read_is_refused`、`test_what_a_file_unpacks_to`、`test_rows_that_excel_cannot_have` |
+| 看不见的字符去掉并列出位置；全角数字按数字读取 | `engines/unseen.py`、`ingest/reader.py` | `test_what_nobody_sees_is_taken_out_and_said`、`test_the_note_on_the_page` |
+| 不可能的日期、金额和凭证号不会使程序停下 | `ingest/amounts.py`、`journal_checks.missing_numbers`、`bank_checks.match` | `test_a_ledger_with_impossible_lines_can_be_used`、`test_one_number_of_ten_digits`、`test_thousands_of_equal_amounts` |
+| 连续输错密码后等待时间加倍；不存在的用户名同样处理；下次登录时告诉本人 | `registry._wait_after`、`authenticate`、`pages_lock.came_before` | `test_each_wrong_password_after_the_fifth_costs_twice_as_long`、`test_a_name_that_nobody_has_costs_as_much_work`、`test_many_at_the_same_time_wait_for_each_other` |
+| 拒收最先会被猜到的密码 | `engines/passwords.py` | `test_what_is_guessed_first`、`test_a_weak_one_is_not_taken` |
+| 无操作时锁定页面，正在填写的内容保留；锁定前一刻点的按钮不执行；更久则保存、签入并退出 | `pages_lock.py` | `test_first_a_note_then_the_cover`、`test_what_was_typed_is_still_there`、`test_a_click_that_comes_before_the_cover_does_not_do_its_work`、`test_the_work_in_a_team_folder_is_saved_first` |
+| 账号、角色、密码、成员、设置以已签名的日志为准，与表不同时按较低的一方执行；列出不一致之处，由管理员确认 | `registry.accounts`、`in_order`、`spoilt`、`_record`、`access.past_the_program` | `test_the_table_alone_changes_nothing`、`test_nobody_gets_more`、`test_nobody_is_shut_out`、`test_the_earlier_record_put_back_into_the_table` |
+| 每台电脑留存见过的日志，少了的自动补记；末尾被删的按编号发现 | `logcopy.py`、`registry.walk` | `test_rows_cut_off_at_the_end`、`test_an_older_file_put_back`、`test_any_rows_at_any_time` |
+| 密钥与日志对不上时，登录前说明原因和处理办法 | `pages_security.key_gate`、`registry.other_key` | `test_which_key_has_signed_the_log`、`test_the_first_key_comes_back` |
+| 智能体的发现中有网址或邮箱时标出，看过以后才能采用 | `screen.addresses`、`pages_agents.py` | `test_a_finding_with_an_address_waits_for_a_look` |
+| 执行时再查一次角色，不只是隐藏按钮；工作区的文件只有本人的电脑账户能读 | `registry._admin_only`、`_own_only` | `test_what_only_an_administrator_can_do`、`test_nobody_else_on_the_computer_reads_the_files` |
+| 更正：模块 4 的“只显示超过阈值的变动”从 V4.1 起一直不起作用 | `pages_p1.py` | `test_a_switch_stays_where_it_was_put`（`test_v561_choices.py`） |
 
 ### 未完成
 

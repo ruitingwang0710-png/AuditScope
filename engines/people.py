@@ -76,8 +76,10 @@ WORDS = set("""安全 安装 安排 安检 安保 安置 安防 白酒 白班 �
 TAIL = re.compile("(?:公司|集团|股份|银行|支行|大学|学院|医院|超市|商行|科技|物流|[费款金税品料票单账厂店部局"
                   "处所院站场区市县省路街镇村机器件车险证书表类型号用者性量额率价利润本收入出存货支汇调工人计])$")
 CHUNK = re.compile(r"[\u4e00-\u9fff]+")
-DOTTED = re.compile(r"([\u4e00-\u9fff]{2,})((?:[·•‧・][\u4e00-\u9fff]{2,})+)")
+DOTTED = re.compile(r"(?<![\u4e00-\u9fff])([\u4e00-\u9fff]{2,})((?:[·•‧・][\u4e00-\u9fff]{2,})+)")
 SEVERAL, NEARLY = 3, 0.8
+NEAR = max(map(len, f"{_BEFORE} {_AFTER}".split()))      # as far as a word beside a name goes
+SUMMARY = 60                                             # letters in a row that may be compared
 
 
 def _word(x: str) -> bool:
@@ -99,7 +101,8 @@ def _by_words(chunk: str) -> str | None:
     best = None
     for i in range(len(chunk) - 1):
         for n in (2, 3, 4):
-            x, left, right = chunk[i:i + n], chunk[:i], chunk[i + n:]
+            x, left, right = (chunk[i:i + n], chunk[max(i - NEAR, 0):i],
+                              chunk[i + n:i + n + NEAR])
             if (len(x) < n or not is_name(x) or x[0] == "付" and not left      # nearly always "pay"
                     or x[-1] + right[:1] in WORDS or left[-1:] + x[0] in WORDS | PLACES):
                 continue
@@ -116,6 +119,7 @@ def _by_place(chunks) -> dict[str, str]:
     with a surname: 付…装卸费 with 王芳, 李建国 and 赵敏. Goods and places do so half the time.
     Whoever else stands there is a person as well, also with a rare surname."""
     stand = defaultdict(set)
+    chunks = [c for c in chunks if len(c) <= SUMMARY]
     for c in chunks:
         for i in range(len(c) - 1):
             for n in (2, 3):
@@ -143,11 +147,12 @@ def _by_place(chunks) -> dict[str, str]:
 def _dotted(m: re.Match) -> str:
     """买买提·艾力, without the words that are written before it and after it."""
     first, rest = m[1], m[2]
-    while i := next((i for i in range(len(first) - 2, 0, -1) if BEFORE.fullmatch(first[:i])), 0):
+    while i := next((i for i in range(min(len(first) - 2, NEAR), 0, -1)
+                     if BEFORE.fullmatch(first[:i])), 0):
         first = first[i:]
     at = rest.rindex(rest[0]) + 1
     last = rest[at:]
-    n = next((i for i in range(2, len(last)) if AFTER.match(last[i:])), len(last))
+    n = next((i for i in range(2, len(last)) if AFTER.match(last[i:i + NEAR])), len(last))
     return first + rest[:at] + last[:n]
 
 

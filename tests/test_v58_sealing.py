@@ -872,6 +872,7 @@ def test_rows_of_a_master_key_from_before_still_count(reg, monkeypatch):
     """The key file was lost, an administrator made a new one: that is no reason to shut out the
     members from before."""
     monkeypatch.setenv(protect.KEY_ENV, base64.urlsafe_b64encode(b"n" * 32).decode())
+    reg.key_replaced("lead")
     rec, _ = sealing.new_recovery(1, "lead")
     keys = {RECOVERY: rec, "lead": sealing.switch_on(reg, rec, 1, "lead", own("lead"))}
     for u in ("rev", "prep"):
@@ -1000,6 +1001,7 @@ def test_a_reset_by_an_older_version(reg, on):
         c.execute("UPDATE users SET password_hash=?, salt=? WHERE username='rev'",
                   (hashlib.pbkdf2_hmac("sha256", b"from-v57", bytes.fromhex(salt), 1000).hex(),
                    salt))
+        registry.append_log(c, "lead", "password reset", "rev")
     assert reg.authenticate("rev", "from-v57")
     assert sealing.sign_in(reg, "rev", "from-v57") == (None, "given")
     new = sealing.choose_password(reg, "rev", own("rev"))

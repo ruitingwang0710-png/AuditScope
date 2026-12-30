@@ -69,7 +69,7 @@ def first_password(reg, username: str, keys: dict) -> None:
                     keys["mine"], keys["choose"] = sealing.choose_password(reg, username, a), None
                     once.done()
                 except ValueError as e:
-                    st.error(str(e))
+                    st.error(L(str(e), getattr(e, "en", str(e))))
     once.said()
     st.caption(L("请记住这个密码：管理员看不到它。忘记后可以请管理员重置，但要由各项目的其他成员重新发放钥匙，"
                  "你才能再打开项目。",
@@ -94,9 +94,10 @@ def my_password(ctx: dict) -> None:
                     try:
                         key = sealing.change_password(ctx["reg"], ctx["username"], old, new)
                         ctx["keys"]["mine"] = key or ctx["keys"].get("mine")
+                        ctx["keys"].pop("weak", None)
                         once.done("已修改你的密码。", "Your password was changed.")
                     except ValueError as e:
-                        st.error(str(e))
+                        st.error(L(str(e), getattr(e, "en", str(e))))
     once.said()
 
 
@@ -535,7 +536,7 @@ def _recovery_key(ctx: dict, rec: dict | None) -> None:
             _read(got, key.public)
             (_replace if rec else _switch_on)(ctx, key, parts, pw)
         except ValueError as e:
-            st.error(str(e))
+            st.error(L(str(e), getattr(e, "en", str(e))))
 
 
 def _switch_on(ctx: dict, key: sealing.Key, parts: int, pw: str) -> None:

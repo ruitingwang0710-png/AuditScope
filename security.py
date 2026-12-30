@@ -19,8 +19,10 @@ Reads the databases and logs and feeds the pure engines:
 """
 from __future__ import annotations
 
+import csv
 import datetime as dt
 import io
+import itertools
 import json
 import os
 import re
@@ -38,10 +40,13 @@ from engines import risk_ops as R
 from engines import sensitive_scan as S
 from engines import tokens as T
 from engines.safe_export import text_only
+from ingest import reader
+from ingest.amounts import YEARS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 POLICY_PATH = os.path.join(HERE, "data", "classification.json")
 SAMPLE = 5000
+LETTERS = 3_000_000                        # and no more than this of one column
 STATUS_ORDER = {"Failed": 0, "Warning": 1, "Passed": 2, "Not Applicable": 3}
 
 
@@ -119,6 +124,8 @@ def scan_db(c, db_name: str = "engagement", tables: list[str] | None = None) -> 
                 f"{column}<>'' LIMIT ?", (SAMPLE,))]
             if not vals:
                 continue
+            ends = itertools.accumulate(map(len, vals))
+            vals = [v for v, end in zip(vals, ends) if end <= LETTERS] or [vals[0][:LETTERS]]
             col = S.classify_column(column, vals, n)
             if not col["types"]:
                 continue
@@ -211,6 +218,8 @@ def inventory_summary(df: pd.DataFrame) -> dict:
 
 # ----------------------------------------------------------------- events: live log
 LIVE_KIND = {"sign-in": "login", "failed sign-in": "login_failed", "sign-out": "logout",
+             "sign-in refused": "login_failed",
+             "password confirmed": "login",            # V6.1: right after wrong ones only
              "view": "view", "export": "export", "reveal": "reveal",
              "role changed": "role_change", "user deactivated": "deactivate",
              "user activated": "activate", "engagement archived": "archive",
@@ -291,13 +300,26 @@ EVENT_PATTERNS = [   # first match wins: the order matters
     ("archive", r"归档|archiv"),
     ("view", r"查看|浏览|打开|访问|view|open|read|access"),
 ]
+_DAY = re.compile(r"(\d{4}-\d\d-\d\d)(?:T(.+))?")
 ROLE_WORDS = {"Admin": r"admin|管理员", "Reviewer": r"reviewer|复核", "Preparer": r"preparer|编制"}
 
 
+def _moment(v):
+    """The reader leaves the time out at midnight: among other times that is no time at all."""
+    m = _DAY.fullmatch(v) if isinstance(v, str) else None
+    return f"{m[1]} {m[2] or '00:00:00'}" if m else v
+
+
 def read_log_file(content: bytes, name: str) -> pd.DataFrame:
+    """The first sheet, or the csv. V6.1: a workbook is read as a client's file is, with the same
+    limits: one of 5 KB kept pandas busy for minutes."""
     ext = os.path.splitext(name)[1].lower()
     if ext in (".xlsx", ".xlsm", ".xls"):
-        return pd.read_excel(io.BytesIO(content), dtype=str)
+        sheet, text = reader.read_workbook(content, name).sheets[0], io.StringIO()
+        wide = min(sheet.width, 200)                      # no log has more columns
+        csv.writer(text).writerows([_moment(v) for v in (r + [None] * wide)[:wide]]
+                                   for r in sheet.rows)
+        return pd.read_csv(io.StringIO(text.getvalue()), dtype=str)
     for enc in ("utf-8-sig", "gb18030"):
         try:
             return pd.read_csv(io.BytesIO(content), dtype=str, encoding=enc)
@@ -324,10 +346,9 @@ def event_kind(text) -> str:
 
 def _num(v) -> int | None:
     try:
-        x = float(str(v).replace(",", ""))
-    except (TypeError, ValueError):
+        return int(float(str(v).replace(",", "")))
+    except (TypeError, ValueError, OverflowError):                  # V6.1: 1E999 is no number
         return None
-    return int(x) if x == x else None
 
 
 def file_events(df: pd.DataFrame, mapping: dict[str, str | None]) -> tuple[list[dict], dict]:
@@ -340,7 +361,8 @@ def file_events(df: pd.DataFrame, mapping: dict[str, str | None]) -> tuple[list[
     out, bad = [], 0
     kinds: dict[str, int] = {}
     for i, r in df.reset_index(drop=True).iterrows():
-        if pd.isna(at.iloc[i]) or not str(r[col["user"]] or "").strip():
+        if pd.isna(at.iloc[i]) or at.iloc[i].year not in YEARS \
+                or not str(r[col["user"]] or "").strip():
             bad += 1
             continue
 
@@ -517,13 +539,15 @@ def ops_report(reg, res: dict, cases: list[dict], source: str, settings: dict, s
     head += [(zh, fig[k]) for k, zh, _ in FIGURES]
     state = [f"{len(chain['problems'])} 处问题"] * bool(chain["problems"]) + [
         f"{len(chain['unchecked'])} 条由另一把密钥签名，无法校验"] * bool(chain["unchecked"])
+    state = ["；".join(state) or "完整"] + [
+        f"{len(chain['restored'])} 条是原记录消失后补记的"] * bool(chain["restored"])
     leaks = _leaks(reg, settings, start, end) if source == "live" else []
     if leaks:
         real = [x for x in leaks if not x[0]["演练"]]
         head += [("外流事件", f"本期 {sum(new for _x, new, _o in real)} 件，期末未结案 "
                           f"{sum(left for _x, _n, left in real)} 件"),
                  ("外流事件演练", f"本期 {sum(new for x, new, _o in leaks if x['演练'])} 次")]
-    head += [("操作日志校验", "；".join(state) or "完整"),
+    head += [("操作日志校验", "；".join(state)),
              ("最新一条日志的签名", chain["head"] or "")]
     head += [("说明", "概览为期末时点的数字；案件清单、规则效果、整改跟踪和外流事件为导出时的状态。提示不是结论。误报率只在已处置满 "
               f"{R.MIN_DECIDED} 件时计算；期限按周一至周五计，未考虑法定节假日。")]
@@ -699,6 +723,19 @@ def open_items(c, reg, settings: dict | None = None, me: str | None = None) -> l
         n = len(v["unchecked"])
         item("Medium", f"操作日志有 {n} 条由另一把密钥签名，无法校验",
              f"Access log rows signed with another key, cannot be checked: {n}")
+    since = f"{dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7):%Y-%m-%d %H:%M:%S}"
+    if back := [x for x in v["restored"] if x["at"] >= since]:                           # V6.1
+        rights = any(x["event"] in access.RIGHTS for x in back)
+        item("High" if rights else "Medium",
+             f"最近 7 天有 {len(back)} 条操作日志消失后由电脑自动补记，请查明原因"
+             + "（其中有账号或权限的变更）" * rights,
+             f"Access log rows that had disappeared and were added again in the last 7 days: "
+             f"{len(back)}" + " (some on accounts or access)" * rights + "; find out why")
+    if by := [r["username"] for r in reg.access_log(None)
+              if r["event"] == "key created" and r["at"] >= since]:
+        item("High", f"{by[0]} 最近 7 天新建过工作区密钥，之前的操作日志无法再校验：请核对账号和项目权限",
+             f"{by[0]} made a new workspace key in the last 7 days, and the log up to then cannot "
+             f"be checked any more: look at the accounts and the access")
     import exports                               # it needs this module as well
     wrong = exports.check(reg)
     if wrong:
@@ -737,11 +774,15 @@ def open_items(c, reg, settings: dict | None = None, me: str | None = None) -> l
         item("High" if late else "Medium",
              f"{len(acts)} 项数据安全整改未关闭（超期 {late} 项，待验证 {check} 项）",
              f"Data security actions not closed: {len(acts)} ({late} overdue, {check} to check)")
-    odd = access.verify(reg, v)
+    odd = access.verify(reg)
     if odd:
         item("High", f"{len(odd)} 项项目权限与操作日志不一致，可能有人绕过系统修改了数据库",
              f"Access that differs from the log, perhaps written straight into the database: "
              f"{len(odd)}")
+    if past := access.past_the_program(reg, v):
+        item("High", f"{len(past)} 处账号或设置与操作日志不一致，可能有人绕过系统修改了数据库",
+             f"Accounts or settings that differ from the log, perhaps written straight into the "
+             f"database: {len(past)}")
     due = [x for x in access.listing(reg, st_, me, v) if x["state"] == "due"
            and x["username"] != me] if me else []
     if due:

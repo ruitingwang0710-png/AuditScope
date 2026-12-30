@@ -4,7 +4,8 @@ behaviour.py - Prompts on how people use the system (V4.5)
 Pure functions over a list of events. Each event is a dict:
 
     at       datetime, local time
-    user     who did it (for a failed sign-in: the name typed)
+    user     who did it (for a failed sign-in: the name typed; one that no account has is
+             kept as a mark such as ?1a2b3c4d, for it may be a password in the wrong field)
     kind     login | login_failed | logout | view | export | reveal |
              role_change | deactivate | activate | archive | unarchive |
              emergency | own_access | admin | other (V5.7: an administrator's

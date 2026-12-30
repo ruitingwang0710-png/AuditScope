@@ -39,6 +39,7 @@ METHOD_LABELS = {"history": "历史映射", "peer": "跨公司映射", "code+nam
                  "code only": "科目编码（名称不一致）", "fuzzy": "模糊文本匹配",
                  "inherited": "继承上级科目", "manual": "人工映射"}
 FUZZY_FLOOR = 50
+LONGEST = 200                    # letters of a name that are compared; no account needs more
 SUGGESTED, CONFIRMED, UNMAPPED, INHERITED = "Suggested", "Confirmed", "Unmapped", "Inherited"
 
 
@@ -48,7 +49,7 @@ def std_id(ref_row: dict) -> str:
 
 
 def norm_name(s: Any) -> str:
-    t = unicodedata.normalize("NFKC", str(s or "")).lower()
+    t = unicodedata.normalize("NFKC", str(s or "")[:LONGEST]).lower()
     t = re.sub(r"^(其中[:：]|减[:：]|加[:：])", "", t.strip())
     t = re.sub(r"[\(（\[【].*?[\)）\]】]", "", t)           # (暂估) [人民币]
     t = re.sub(r"[\s_·.,，、'\"&/-]+", "", t)
@@ -142,7 +143,10 @@ def suggest(account: dict, idx: dict, history: dict | None = None,
             names = [r["name"]] + [s for s in str(r.get("synonyms") or "").split(";") if s]
             for v in variants:
                 for n in names:
-                    ratio = SequenceMatcher(None, v, norm_name(n)).ratio()
+                    k = norm_name(n)
+                    if 160 * min(len(v), len(k)) < FUZZY_FLOOR * (len(v) + len(k)):
+                        continue                     # too different in length to reach the floor
+                    ratio = SequenceMatcher(None, v, k).ratio()
                     if ratio > best.get(sid, (0, ""))[0]:
                         best[sid] = (ratio, n)
         for sid, (ratio, n) in best.items():

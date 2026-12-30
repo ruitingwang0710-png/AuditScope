@@ -30,9 +30,11 @@ import security
 import security_cases as SC
 import workspace
 from engines import tracing as T
+from ingest import reader
 from registry import Registry
 from workpaper import build_workpaper
 
+pytestmark = pytest.mark.usefixtures("by_day")
 ROOT = Path(__file__).resolve().parent.parent
 PAPER, JOURNAL, BANK = "审计底稿", "序时账明细", "银行流水"
 
@@ -616,7 +618,7 @@ def test_a_file_that_cannot_be_read(shelf, monkeypatch):
                        (b"\xff\xfe\x00\x81\xff", "a.csv")):
         with pytest.raises(ValueError, match="无法读取这个文件"):
             shelf.trace(data, name)
-    monkeypatch.setattr(X, "MAX_BYTES", 1000)              # a small file that unpacks to a big one
+    monkeypatch.setattr(reader, "MAX_BYTES", 1000)      # a small file that unpacks to a big one
     with pytest.raises(ValueError, match="解压后超过"):
         shelf.trace(shelf.bank["data"])
 
@@ -879,7 +881,7 @@ def test_a_published_workspace_can_trace_its_exports(desk, tmp_path):
 
 def test_every_file_with_data_goes_through_the_register():
     """Every other download is a demo file or a part of the recovery key."""
-    for p in [ROOT / "app.py", *ROOT.glob("pages_*.py")]:
+    for p in [ROOT / "main.py", *ROOT.glob("pages_*.py")]:
         src = p.read_text(encoding="utf-8")
         calls = re.findall(r"\.download_button\((.{0,120})", src, re.S)
         if p.name == "pages_exports.py":

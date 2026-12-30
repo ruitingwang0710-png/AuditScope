@@ -1,7 +1,7 @@
 """
 pages_security.py - Module 15 数据安全 Data Security (V4.5)
 ===========================================================
-Eight tabs for reviewers and administrators (by their account; without an open
+Nine tabs for reviewers and administrators (by their account; without an open
 engagement only what belongs to the workspace):
 
   概览        what is protected, the key, the log chain, prompts open
@@ -20,6 +20,8 @@ engagement only what belongs to the workspace):
               owner, deadline, outcome and remediation; how each rule does;
               trying parameters before saving them; user-days a model finds;
               the report for a period
+  攻击自测      the attacks of attacks.py on this program, and the national standard for
+              classified protection beside it (V6.1, pages_attacks.py)
 
 Also reveal_widget(), used by the bank-statement tab of module 9.
 """
@@ -34,7 +36,9 @@ import streamlit as st
 
 import access
 import demo_security
+import logcopy
 import pages_access
+import pages_attacks
 import pages_exports
 import pages_incidents
 import pages_sealing
@@ -50,6 +54,7 @@ from engines import tokens as T
 from engines import user_days as U
 from engines.safe_export import csv_bytes, text_only
 from pages_cn import L, Once, distinct, status_label
+from screen import literal
 from pages_p1 import SEV, SEV_ICON
 
 STATUS_REVIEW = {"Open": ("待处理", "Open"), "Under review": ("复核中", "Under review"),
@@ -73,18 +78,23 @@ def _t(pair) -> str:
 # ----------------------------------------------------------------- shared widgets
 def key_gate(ws: workspace.Workspace, here: str) -> None:
     """Before the sign-in: a damaged key file or a mistyped variable (V5.6.3), a key file that is
-    gone (V5.7). In both languages: the switch only comes with the sign-in page. here: the
-    workspace of this computer, for somebody who has chosen a team folder too early."""
-    home, path = ws.home, protect.key_path(ws.home)
+    gone (V5.7), a key that has not signed the log (V6.1). In both languages: the switch only comes
+    with the sign-in page. here: the workspace of this computer, for somebody who has chosen a team
+    folder too early."""
+    home, path, other = ws.home, protect.key_path(ws.home), None
     try:
         protect.key_info(home)
         lost = protect.lost_key(home)
         if lost is None:
-            return
+            other = registry.other_key(home, ws.cache)
+            if other is None:
+                return
     except (ValueError, OSError):
         lost = None
     st.title("AuditScope")
-    if os.environ.get(protect.KEY_ENV):
+    if other is not None:
+        texts = _misfit(other, home)
+    elif os.environ.get(protect.KEY_ENV):
         texts = (
             "**环境变量 AUDITSCOPE_MASTER_KEY 的内容不是有效的密钥**（应为 32 字节的 base64 文本）。\n\n"
             "请改正或去掉这个变量，然后重新启动 AuditScope。",
@@ -134,6 +144,55 @@ def key_gate(ws: workspace.Workspace, here: str) -> None:
     st.stop()
 
 
+def _misfit(own: str, home: str) -> tuple[str, str]:
+    """V6.1: with a key that has not signed the log nobody can say who is an administrator. own:
+    the fingerprint of the one that has, "" if it is not known."""
+    now, there = protect.keys(), own and protect.key_file_for(own, home)
+    zh, en = _put_back(there, home)
+    if now.path and not there:
+        zh += "\n\n团队文件夹可能还没有同步完：可以先等同步结束，再刷新页面。"
+        en += ("\n\nA team folder may still be syncing: you can wait until it has finished and "
+               "reload the page first.")
+    if not there:
+        zh += ("\n\n如果原来的密钥已经丢失：" + (
+            "把现在的文件改名保留后刷新页面" if now.path else "去掉这个变量后重新启动 AuditScope")
+            + "，管理员可以新建一把；以前接收的客户文件和完整账号将打不开，其他内容不受影响。")
+        en += ("\n\nIf the original key is lost: " + (
+            "rename the present file, keep it and reload the page" if now.path else
+            "remove the variable and restart AuditScope")
+            + ". An administrator can then make a new one; the client files and full account "
+              "numbers received so far cannot be opened any more, everything else stays as it is.")
+    was = f"`{own[:8]}`" if own else ""
+    return (
+        "**密钥与这个工作区对不上：** 操作日志是用另一把密钥签名的" + f"（指纹 {was}）" * bool(own)
+        + f"，现在用的是 `{now.fingerprint[:8]}`。这时无法核对谁是管理员、谁能打开哪个项目，也打不开客户文件，"
+          "所以暂时不能登录。\n\n" + zh,
+        "**The key does not fit this workspace:** its log was signed with another key"
+        + f" (fingerprint {was})" * bool(own) + f"; the one in use is `{now.fingerprint[:8]}`. "
+          "Nobody can check then who is an administrator or may open which engagement, and client "
+          "files cannot be opened, so nobody can sign in for now.\n\n" + en)
+
+
+def _put_back(there: str | None, home: str) -> tuple[str, str]:
+    """How to get the key back that is needed in place of the one in use. there: its file, if it is
+    still in the folder."""
+    now = protect.keys()
+    if now.path:
+        zh, en = (f"请把现在的 `{now.path}` 改名保留（其他项目可能要用），把原来的密钥文件放回这个位置，再刷新页面。",
+                  f"Rename the present `{now.path}` and keep it (other engagements may need it), "
+                  f"put the original key file in its place and reload the page. ")
+    elif there == protect.key_path(home):        # without the variable this file is used
+        zh, en = ("现在用的是环境变量 AUDITSCOPE_MASTER_KEY 中的密钥：请去掉这个变量，再重新启动 AuditScope。",
+                  "The key in use comes from the environment variable AUDITSCOPE_MASTER_KEY: "
+                  "remove the variable and restart AuditScope. ")
+    else:
+        zh, en = ("现在用的是环境变量 AUDITSCOPE_MASTER_KEY 中的密钥：请改回原来的密钥，再重新启动 AuditScope。",
+                  "The key in use comes from the environment variable AUDITSCOPE_MASTER_KEY: set "
+                  "it to the original key again and restart AuditScope. ")
+    return (zh + (f"原来的密钥就是工作区中的 `{there}`。" if there else ""),
+            en + (f"The original key is `{there}`." if there else ""))
+
+
 def _replace_key(home: str, team: bool) -> None:
     once = Once("new_key")
     with st.expander("没有备份？由管理员新建一把密钥 / "
@@ -148,14 +207,16 @@ def _replace_key(home: str, team: bool) -> None:
             who = st.text_input("管理员用户名 / Administrator's username")
             pw = st.text_input("密码 / Password", type="password")
             go = once(st.form_submit_button("新建密钥 / Make a new key"))
-        if go and registry.is_admin(home, who, pw):
-            protect.new_key(home)
-            registry.Registry(home, team=team).log(who.strip().lower(), "key created",
-                                                   "the key file was missing")
-            once.done()
-        elif go:
-            st.error("用户名或密码错误，或者不是管理员。 / Wrong username or password, or not an "
-                     "administrator.")
+        if go:
+            try:
+                if registry.is_admin(home, who, pw):
+                    protect.new_key(home)
+                    registry.Registry(home, team=team).key_replaced(who.strip().lower())
+                    once.done()
+                st.error("用户名或密码错误，或者不是管理员。 / Wrong username or password, or not an "
+                         "administrator.")
+            except registry.Locked as e:
+                st.error(f"{e}。 / {e.en}.")
     once.said()
 
 
@@ -165,19 +226,6 @@ def key_notice(c, home: str) -> None:
     own = protect.other_key(c)
     if not own:
         return
-    now, there = protect.keys(), protect.key_file_for(own, home)
-    if now.path:
-        how = L(f"请把现在的 `{now.path}` 改名保留（其他项目可能要用），把原来的密钥文件放回这个位置，再刷新页面。",
-                f"Rename the present `{now.path}` and keep it (other engagements may need it), "
-                f"put the original key file in its place and reload the page. ")
-    elif there == protect.key_path(home):        # without the variable this file is used
-        how = L("现在用的是环境变量 AUDITSCOPE_MASTER_KEY 中的密钥：请去掉这个变量，再重新启动 AuditScope。",
-                "The key in use comes from the environment variable AUDITSCOPE_MASTER_KEY: remove "
-                "the variable and restart AuditScope. ")
-    else:
-        how = L("现在用的是环境变量 AUDITSCOPE_MASTER_KEY 中的密钥：请改回原来的密钥，再重新启动 AuditScope。",
-                "The key in use comes from the environment variable AUDITSCOPE_MASTER_KEY: set "
-                "it to the original key again and restart AuditScope. ")
     st.error(
         L("**该项目由另一把密钥保护。** 原来的密钥放回之前，不能打开或接收客户文件，不能查看完整账号，也不能运行"
           "跨资料勾稽和智能体。其他功能照常使用，已有数据不受影响。",
@@ -185,10 +233,10 @@ def key_notice(c, home: str) -> None:
           "client files cannot be opened or received, full account numbers cannot be shown, and "
           "the cross-document checks and the agents cannot run. Everything else works as usual, "
           "and the data already entered is not affected.")
-        + "\n\n" + how
-        + (L(f"原来的密钥就是工作区中的 `{there}`。", f"The original key is `{there}`.") if there else "")
-        + "\n\n" + L(f"密钥指纹：项目 `{own[:8]}`，当前 `{now.fingerprint[:8]}`。",
-                     f"Key fingerprints: engagement `{own[:8]}`, in use `{now.fingerprint[:8]}`."),
+        + "\n\n" + _t(_put_back(protect.key_file_for(own, home), home))
+        + "\n\n" + L(f"密钥指纹：项目 `{own[:8]}`，当前 `{protect.keys().fingerprint[:8]}`。",
+                     f"Key fingerprints: engagement `{own[:8]}`, in use "
+                     f"`{protect.keys().fingerprint[:8]}`."),
         icon=":material/key_off:")
 
 
@@ -257,7 +305,8 @@ def page_security(ctx: dict) -> None:
              (L("导出与溯源", "Exports & tracing"), lambda: pages_exports.trace_tab(ctx)),
              (L("泄露处置", "Incidents"), lambda: pages_incidents.incident_tab(ctx)),
              (L("操作日志", "Access log"), lambda: _access_log(ctx)),
-             (L("行为风险提示", "Behaviour prompts"), lambda: _behaviour(ctx))]
+             (L("行为风险提示", "Behaviour prompts"), lambda: _behaviour(ctx)),
+             (L("攻击自测", "Self-test"), lambda: pages_attacks.attack_tab(ctx))]
     parts = [p for p in parts if p[1]]
     try:
         for tab, (_name, show) in zip(st.tabs([p[0] for p in parts], key="sec_tabs"), parts):
@@ -315,7 +364,9 @@ def _overview(c, ctx: dict) -> None:
         "- **应急**：文件流到外面后，在“泄露处置”中逐项办理：涉及多少人、要告诉谁、什么时限，附依据的条文；"
         "可以先停止有关导出；决定不办理的须由另一人同意，由没有参与处置的人结案。\n"
         "- **审计**：登录、查看、导出、查看完整号码、权限变更均写入操作日志，每条用密钥签名并与上一条相连，"
-        "任何改动可定位；DS-01 – DS-09 行为规则提示异常，建案后由他人限期处置，确认的问题跟踪到整改验证。",
+        "任何改动可定位；DS-01 – DS-09 行为规则提示异常，建案后由他人限期处置，确认的问题跟踪到整改验证。\n"
+        "- **防攻击**：客户文件先检查大小和结构再读取，宏和外部链接不读；页面上的文字不能到外面取图片，也带不走数据；"
+        "连续输错密码要等待，长时间无操作会锁定页面；绕过系统改动账号和设置会被发现。“攻击自测”可以随时逐条验证。",
         "**Controls along the data lifecycle:**\n"
         "- **Collect**: only what the audit needs; original files kept with SHA-256 and "
         "encrypted with AES-256-GCM.\n"
@@ -339,7 +390,12 @@ def _overview(c, ctx: dict) -> None:
         "- **Audit**: sign-ins, views, exports, reveals and role changes go to an access log "
         "whose rows are signed with the key and chained; DS-01 - DS-09 prompt unusual "
         "behaviour, handled as cases by someone else within a deadline and followed until "
-        "the remediation is checked."))
+        "the remediation is checked.\n"
+        "- **Withstand attacks**: the size and structure of a client's file are checked before it "
+        "is read, without its macros and links; a text on a page cannot fetch a picture from "
+        "elsewhere or carry data out; wrong passwords bring waits, and a page left alone locks "
+        "itself; accounts and settings changed past the program are found. 'Self-test' tries all "
+        "of this at any time."))
     if ctx["team"] and sealing.is_on(reg):
         st.caption(L("原型的保护措施：项目文件按成员加密，加密后，拿到团队文件夹的人打不开（各项目是否已加密，见“14 系统管理”的"
                      "“工作区”）。没有加密的有：用户库（项目和人员名称、操作日志），以及项目打开期间留在本机的副本（请开启 "
@@ -530,22 +586,32 @@ def _visible(ctx: dict) -> list[dict]:
 def _access_log(ctx: dict) -> None:
     reg = ctx["reg"]
     rows = _visible(ctx)
-    pages_access.log_note(ctx["role"])
+    pages_access.log_note(ctx["role"], rows)
     if st.button(L("校验日志完整性", "Check the log"), type="primary"):
         v = reg.verify_log()
         if v["ok"]:
+            back = len(v["restored"])
             st.success(L(f"完整：{v['checked']} 条签名记录首尾相连、内容未改动"
+                         + (f"；其中 {back} 条是原记录消失后补记的" if back else "")
                          + (f"；V4.5 之前的 {v['legacy']} 条没有签名" if v["legacy"] else "") + "。",
                          f"Intact: {v['checked']} signed rows linked and unchanged"
+                         + (f"; {back} of them stand for rows that had disappeared" if back else "")
                          + (f"; {v['legacy']} rows from before V4.5 are unsigned"
                             if v["legacy"] else "") + "."))
-            st.caption(L("最新一条的签名（可另行保存，用于发现末尾记录被删除）：",
-                         "Signature of the latest row (keep it elsewhere to detect the newest "
-                         "rows being deleted):"))
+            st.caption(L("最新一条的签名。末尾的记录被删掉、整个文件被换成旧的，编号和见过它们的电脑都会发现；另行保存这个"
+                         "签名，可以多一道核对：",
+                         "Signature of the latest row. If the newest rows are deleted, or the "
+                         "whole file is replaced by an older one, the numbers and the computers "
+                         "that have seen them will tell; keep this signature elsewhere for one "
+                         "more check:"))
             st.code(v["head"] or "", language=None)
         elif v["problems"]:
             st.error(L(f"发现 {len(v['problems'])} 处问题：", f"{len(v['problems'])} problems:"))
-            st.dataframe(pd.DataFrame(v["problems"]), hide_index=True, width="stretch")
+            was = logcopy.original(reg.local, v["altered"]) if ctx["role"] == "Admin" else {}
+            st.dataframe(pd.DataFrame(v["problems"]).assign(**{
+                L("这台电脑记得的原文", "What this computer remembers"): [
+                    was.get(p["log_id"], "") for p in v["problems"]]} if was else {}),
+                hide_index=True, width="stretch")
         if v["unchecked"]:
             n, where = len(v["unchecked"]), _ranges(v["unchecked"])
             st.warning(L(f"{n} 条由另一把密钥签名（编号 {where}），用现在的密钥无法校验，不能确认是否被改动；"
@@ -718,8 +784,8 @@ def _case(ctx: dict, x: dict, st_: dict) -> None:
     reg, me = ctx["reg"], ctx["username"]
     with st.container(border=True):
         st.markdown(f"**{x['rule']} {L(x['rule_name'], x['rule_name_en'])}** · {_state(x)}")
-        st.write(L(x["message"], x["message_en"]) or L("（V4.5 的复核记录，没有保存提示内容）",
-                                                       "(reviewed in V4.5: text not kept)"))
+        st.write(literal(L(x["message"], x["message_en"]))
+                 or L("（V4.5 的复核记录，没有保存提示内容）", "(reviewed in V4.5: text not kept)"))
         if not x["current"]:
             st.caption(L("本次运行没有再出现这条提示（参数或日志已变化），案件按建案时的内容保留。",
                          "This run no longer raises the prompt (parameters or log changed); "
@@ -757,8 +823,8 @@ def _case(ctx: dict, x: dict, st_: dict) -> None:
 
 def _steps(ctx: dict, x: dict, st_: dict) -> None:
     reg, me, k = ctx["reg"], ctx["username"], x["flag_key"]
-    people = [u["username"] for u in reg.list_users()
-              if u["active"] and u["role"] in ("Reviewer", "Admin") and u["username"] != x["user"]]
+    people = [u for u, (role, active) in reg.proved().items()
+              if active and role in ("Reviewer", "Admin") and u != x["user"]]
     day = SC.today(st_["timezone"])
     once = Once("ds")
     if x["status"] in R.ACTIVE:
@@ -1025,8 +1091,8 @@ def _file_source():
     except ValueError as e:
         st.warning(str(e))
         return None
-    st.caption(L(f"读取 {len(events):,} 条，跳过 {info['skipped']} 条（时间或用户为空）；操作类型：",
-                 f"{len(events):,} events read, {info['skipped']} skipped (no time or user); "
+    st.caption(L(f"读取 {len(events):,} 条，跳过 {info['skipped']} 条（没有有效的时间，或用户为空）；操作类型：",
+                 f"{len(events):,} events read, {info['skipped']} skipped (no valid time or user); "
                  f"event kinds: ") + "、".join(f"{k} {v}" for k, v in sorted(info["kinds"].items())))
     return events
 

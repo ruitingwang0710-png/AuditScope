@@ -26,7 +26,8 @@ from engines import sampling, tb_checks
 from ingest import journal as jn
 from ingest import reader
 from ingest.amounts import UNIT_FACTORS
-from pages_cn import L, Once, _num, distinct, pick_record, status_label
+from pages_cn import L, Once, _num, distinct, pick_record, status_label, unseen_note
+from screen import literal
 
 NONE = "—"
 SEV = {"High": ("高", "High"), "Medium": ("中", "Medium"), "Low": ("低", "Low")}
@@ -313,7 +314,7 @@ def page_analytics(ctx: dict) -> None:
                                                     and c_ != L("公司", "Company")]))
         _ratios(g)
         _structure(g)
-        _comparisons(g)
+        _comparisons(g, "group")
     with tabs[1]:
         names = {e: n for e, n in _ent_names(c, eid).items()
                  if intake.current_dataset_id(c, eid, e)}
@@ -323,7 +324,7 @@ def page_analytics(ctx: dict) -> None:
             a = planning.entity_analysis(c, eid, ent, basis)
             if a:
                 st.caption(L("比较基础：", "Comparison: ") + a["basis"])
-                _comparisons(a)
+                _comparisons(a, "company")
                 _ratios(a)
                 if a["relationships"]:
                     st.markdown(L("**异常财务关系**", "**Unusual relationships**"))
@@ -351,13 +352,13 @@ def page_analytics(ctx: dict) -> None:
     c.close()
 
 
-def _comparisons(a: dict) -> None:
+def _comparisons(a: dict, of: str) -> None:
     df = pd.DataFrame(a["comparisons"])
     if not len(df):
         st.caption(L("没有可比较的项目。", "Nothing to compare."))
         return
     only = st.toggle(L("只显示超过阈值的变动", "Only changes above the thresholds"), value=False,
-                     key=f"an_only_{id(a)}")
+                     key=f"an_only_{of}")           # V6.1: id(a) was another one in each run
     if only:
         df = df[df["significant"]]
     df = df.assign(statement=df["statement"].map({"BS": L("资产负债表", "BS"),
@@ -792,9 +793,9 @@ def _decision_form(c, eid, ctx, ov, mat) -> None:
                                           r["significant_risks"]))))
     once = Once("sc_form")
     with st.form(f"{once.key}_{cid}"):
-        st.caption(L("系统提示：", "Pointer: ") + r["pointer_text"] + "；"
+        st.caption(L("系统提示：", "Pointer: ") + literal(r["pointer_text"]) + "；"
                    + L("特别风险：", "Significant risks: ")
-                   + ("、".join(r["significant_risks"]) or L("登记表中无", "none recorded")))
+                   + (literal("、".join(r["significant_risks"])) or L("登记表中无", "none recorded")))
         cc = st.columns(2)
         yn = [True, False]
         fin = cc[0].radio(L("对集团具有财务重大性", "Financially significant"), yn, horizontal=True,
@@ -1102,6 +1103,7 @@ def _journal_import(c, eid, ctx) -> None:
         return
     sheet = st.selectbox(L("工作表", "Sheet"), [s.name for s in wb.sheets], key="jn_sheet")
     sh = wb.sheet(sheet)
+    unseen_note(sh)
     p = fieldwork.parse_journal(sh, name)
     names = _ent_names(c, eid)
     guess = next((i for i, n in names.items() if p["meta"].get("entity_name") and

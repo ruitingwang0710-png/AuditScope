@@ -43,8 +43,10 @@ def errors(b) -> list[str]:
 
 @pytest.fixture
 def other(home, monkeypatch):
-    """The demo engagement in a workspace that now has another key."""
+    """The demo engagement in a workspace that now has another key: the first one was lost, and an
+    administrator has made a new one. Until then V6.1 stops before the sign-in: test_v61_keys."""
     monkeypatch.setenv(protect.KEY_ENV, key(b"o"))
+    Registry(home).key_replaced("lead")
     return home
 
 
@@ -73,16 +75,24 @@ def test_the_notice_in_english(other):
     assert "protected with another key" in told and "restart AuditScope" in told
 
 
-def test_the_variable_is_removed_only_if_the_file_has_the_right_key(home, monkeypatch):
-    """Without that file a new key would be made, which does not fit either."""
+@pytest.mark.parametrize("replaced", [False, True])
+def test_the_variable_is_removed_only_if_the_file_has_the_right_key(home, monkeypatch, replaced):
+    """Without that file a new key would be made, which does not fit either. Said before the
+    sign-in (V6.1), and in the engagement if an administrator has made a new key since."""
     with open(protect.key_path(home), "w") as f:
         f.write(FILE.format(os.environ[protect.KEY_ENV]))
     monkeypatch.setenv(protect.KEY_ENV, key(b"o"))
-    told = errors(_open("2"))[0]
+    if replaced:
+        Registry(home).key_replaced("lead")
+    b = _open("2")
+    told = errors(b)[0]
+    assert bool(b.at.metric or b.at.dataframe) is replaced
     assert "请去掉这个变量" in told and protect.key_path(home) in told
     os.remove(protect.key_path(home))
     told = errors(_open("2"))[0]
-    assert "请改回原来的密钥" in told and "去掉" not in told
+    assert "请改回原来的密钥" in told and protect.key_path(home) not in told
+    assert ("去掉" not in told.partition("如果原来的密钥已经丢失")[0]) and (
+        "如果原来的密钥已经丢失" in told) is not replaced
 
 
 def test_without_a_fault_nothing_is_said(home):
@@ -237,6 +247,7 @@ def test_rows_from_before_v563_do_not_name_their_key(tmp_path, monkeypatch):
 def test_module_15_says_unchecked_not_altered(home, monkeypatch):
     n = Registry(home).verify_log()["rows"]
     monkeypatch.setenv(protect.KEY_ENV, key(b"o"))
+    Registry(home).key_replaced("lead")
     b = _open("15")
     press(b, "校验日志完整性")
     assert f"{n} 条由另一把密钥签名（编号 1–{n}）" in str([x.value for x in b.at.warning])
@@ -250,6 +261,7 @@ def test_the_agents_record_is_not_called_altered(home, monkeypatch):
                  wait=True)
     assert "记录链完整" in str([x.value for x in _open("16").at.success])
     monkeypatch.setenv(protect.KEY_ENV, key(b"o"))
+    Registry(home).key_replaced("lead")
     b = _open("16")
     assert "现在无法校验记录链" in str([x.value for x in b.at.warning])
     assert not [e for e in errors(b) if "被改动" in e]

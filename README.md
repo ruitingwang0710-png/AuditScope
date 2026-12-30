@@ -4,7 +4,7 @@
 
 `Python` · `Pandas` · `scikit-learn` · `RapidFuzz` · `cryptography` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
-> **中文说明** - AuditScope V6.0 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
+> **中文说明** - AuditScope V6.1 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
 > 金蝶、NC、SAP 等财务软件导出的科目余额表（多行中文表头、万元、借贷方向、多级科目），完成标准化、
 > 14 项勾稽检查、中国会计科目映射、财务报表项目映射、集团架构（法律实体与审计组成部分分离）、
 > 外币报表折算、抵销前汇总和数据版本管理；在此基础上完成跨资料勾稽、初步分析程序、重大错报风险评估、
@@ -38,7 +38,9 @@
 > V5.9 增加导出水印与溯源：每次导出先写明用途并登记，文件带有编号，Excel 文件的每一格还带有看不见的标记；以后发现外流的文件，
 > 哪怕只剩几行，也能查出来自哪一次导出，并作为案件由其他人处理（DS-09）；
 > V6.0 增加泄露事件处置：算出外流的文件涉及多少人、哪些敏感信息，按发现之日施行的法规逐项列出要告诉谁、什么时限，
-> 可以先停止有关的导出，生成告知函和报告的草稿；决定不办理的须由另一人同意，由没有参与处置的人结案。界面默认中文。
+> 可以先停止有关的导出，生成告知函和报告的草稿；决定不办理的须由另一人同意，由没有参与处置的人结案；
+> V6.1 把系统当作目标，按攻击者的做法逐条去试并修好：39 种攻击中，V6.0 有 23 种得手，现在 36 种挡住、3 种能发现。包括客户文件里的陷阱、
+> 猜密码、没人看管的屏幕、直接修改数据库、被误导的智能体；在模块 15 可以随时重新自测，并对照等保 2.0 三级自查。界面默认中文。
 > 使用指南：[`docs/USER_GUIDE_CN.md`](docs/USER_GUIDE_CN.md) · 业务规则：
 > [`docs/AUDIT_RULES_CN.md`](docs/AUDIT_RULES_CN.md) · 审查结果与准则对应：
 > [`docs/CN_REFACTOR_REVIEW.md`](docs/CN_REFACTOR_REVIEW.md)
@@ -175,7 +177,10 @@ feeds the existing materiality and scoping engines. On top of that it:
     with its articles as they stood on the day of discovery and a time, a legal one only
     where a rule gives hours or days; exports that are stopped meanwhile; drafts of the
     letters to the client, the authority and the people concerned. Leaving a duty out takes
-    a second person, and somebody who has not worked on it closes the case.
+    a second person, and somebody who has not worked on it closes the case,
+22. (**V6.1**) **attacks itself**: 39 attacks, from a trap in a client's file to somebody with a
+    database tool, are tried on the real program at a click. 23 of them got through with V6.0;
+    now 36 are kept out and 3 pointed out. For each: what stops it and what is left.
 
 > The core idea: **not just finding anomalous transactions, but systematising the
 > audit workflow** - every scope, sample, reuse and alert decision carries a reason.
@@ -194,7 +199,8 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-On first run the app asks where to keep the data - **this computer** or a
+Open it in a browser: since V6.1 no other page may show it inside itself, an editor's preview
+pane included. On first run the app asks where to keep the data - **this computer** or a
 **OneDrive team folder** - and to create an administrator account (there is
 no default password). The interface opens in Chinese; switch with
 **语言 / Language** at the top of the sidebar. Create an engagement in
@@ -223,7 +229,7 @@ python pipeline.py --export auditscope_wp.xlsx
 The app opens on the dashboard; open any module directly with `?page=ID`,
 e.g. `http://localhost:8501/?page=2` or `?page=10.2`.
 
-Run the tests (1,347):
+Run the tests (1,989):
 
 ```bash
 python -m pytest -q
@@ -253,8 +259,8 @@ The sidebar follows the PRC group-audit workflow (modules 0-14), with data secur
 | **11 审计证据及复用 Evidence & Reuse** | Reusable / Partially reusable / Not reusable per sample, the assertions still to perform, a test-recording form (V4.3 / V4.4: the invoice or bank line prefilled as evidence), editable assertion requirements, and estimated time saved |
 | **12 审计错报管理 Misstatements** (V4.1) | Factual / judgemental / projected; AJE / RJE / disclosure; effects on PBT, assets, liabilities; uncorrected evaluated individually and in aggregate (net and gross), disclosure items separately, qualitative flags; review by someone other than the preparer; **adjusted trial balance** beside the unchanged client TB |
 | **13 审计底稿及导出 Working Papers & Export** | Key figures and the **Excel working paper** download (V4.0 adds data versions, TB checks, mappings and the pre-elimination aggregate; V4.1 adds 16 draft sheets: cross checks, analytics, risks, scope, component materiality, PBC, journals, populations, JE testing, AJE / RJE, SUM, adjusted TB, open items; V4.2-V4.4 add the consolidation, leading-digit, revenue vs invoice, bank matching, bank reconciliation and fund-flow sheets, account numbers masked); (V5.9) the purpose is asked for and recorded before a file is made |
-| **14 系统管理 Administration** | Create, rename and archive engagements; (V5.7) **members** of each engagement with role, last day and reason, emergency access; (V5.8) in a team folder **encryption**: switch it on, recovery key, state of each engagement, handing a member the key; change one's own password; add users, set roles, deactivate, reset passwords; access log; **standards registry** (CSA / CAS versions, effective dates by entity type, status, source, and each rule's basis and tests) |
-| **15 数据安全 Data Security** (V4.5, Reviewer / Admin) | Overview of the controls along the data lifecycle; **sensitive-data inventory** (column, type, level, basis, protection, masked examples; keep personal data with a reason or mark it to fix; export); **encryption and key** (key source and fingerprint, plaintext left, protect now, reveal a full number with a reason); (V5.8) who can open the engagement's file; (V5.7) **access review** (keep or remove, members against the log, list to export); **access log** (filters, chain check, export); (V5.9) **exports and tracing** (which export a file or a few rows come from, reporting a leak, the register); (V6.0) **incidents** (whom a leaked file concerns, who has to be told and by when, stopped exports, drafts of the letters, drills); **behaviour prompts DS-01..DS-09** on this workspace's log, the demo log or another system's log file (columns and event names mapped), with coverage; (V4.6) **cases**, **rule results**, **trying parameters**, **days found by the model** and the **operations report**. Module 13 adds a **controlled detail export** (masked, row limit, logged) |
+| **14 系统管理 Administration** | Create, rename and archive engagements; (V5.7) **members** of each engagement with role, last day and reason, emergency access; (V5.8) in a team folder **encryption**: switch it on, recovery key, state of each engagement, handing a member the key; change one's own password; add users, set roles, deactivate, reset passwords; (V6.1) the time until the page is locked, accounts that differ from the signed log; access log; **standards registry** (CSA / CAS versions, effective dates by entity type, status, source, and each rule's basis and tests) |
+| **15 数据安全 Data Security** (V4.5, Reviewer / Admin) | Overview of the controls along the data lifecycle; **sensitive-data inventory** (column, type, level, basis, protection, masked examples; keep personal data with a reason or mark it to fix; export); **encryption and key** (key source and fingerprint, plaintext left, protect now, reveal a full number with a reason); (V5.8) who can open the engagement's file; (V5.7) **access review** (keep or remove, members against the log, list to export); **access log** (filters, chain check, export); (V5.9) **exports and tracing** (which export a file or a few rows come from, reporting a leak, the register); (V6.0) **incidents** (whom a leaked file concerns, who has to be told and by when, stopped exports, drafts of the letters, drills); (V6.1) **attack self-test** (39 attacks on the program itself, and its controls beside GB/T 22239-2019); **behaviour prompts DS-01..DS-09** on this workspace's log, the demo log or another system's log file (columns and event names mapped), with coverage; (V4.6) **cases**, **rule results**, **trying parameters**, **days found by the model** and the **operations report**. Module 13 adds a **controlled detail export** (masked, row limit, logged) |
 | **16 智能体协作 Agent Team** (V5.0) | Choose a model installed on this computer and the specialists; watch the steps, stop at any time; **findings** with the evidence cited, the reviewer's comparison and a possible ordinary explanation; adopt (note only, into the risk register, or as a client request) or reject with a reason; the **record** of every prompt, look-up and reply with its chain check. (V5.1) **What no finding covers**, listed by code; **test papers** with marks, case by case, and two tests compared. Off until someone starts it |
 
 ### Screenshots
@@ -485,7 +491,9 @@ key of its own, V5.8); the first run creates an administrator. Roles are cumulat
 
 The signed-in user fills every *run by / posted by / reviewer / prepared by*
 field. Each engagement is a separate SQLite file, so clients never mix.
-This is a local prototype's sign-in, not production authentication. Since V5.7
+This is a local prototype's sign-in, not production authentication: a password is the only
+factor. Since V6.1 wrong ones cost more and more time, those that are guessed first are refused,
+and the page locks itself ([Attacking it myself](#attacking-it-myself-v61)). Since V5.7
 this role is the most a person may do, and an engagement opens for its members
 only: see [Who may open which engagement](#who-may-open-which-engagement-v57).
 
@@ -505,8 +513,8 @@ the two counts. Whoever creates an engagement is its first member.
 When an access ends, the engagement closes at the next click or within half a
 minute; in a team folder the work is saved and the check-out handed back first.
 Ended access stays on record, and every step is a row of the signed access log.
-The members are compared with that log, so access written straight into the
-database is reported. The log itself is shown by role: administrators see all
+Access written straight into the database counts for nothing since V6.1 and is reported: a
+member is who the signed log says. The log itself is shown by role: administrators see all
 rows, reviewers those of their engagements, preparers their own.
 
 The first opening with V5.7 takes nothing away: every active account becomes a
@@ -688,6 +696,59 @@ entered in the file. The drafts are in Chinese only; they were checked as files,
 or WPS. A computer that still has V5.9 does not honour stopped exports. A leak that was recorded
 with V5.9 has a DS-09 case but no incident: it has to be recorded once more.
 
+### Attacking it myself (V6.1)
+Until now each version on data security closed one gap that I had thought of. This one turns the
+question round: what would somebody try who wants in, or wants data out? `attacks.py` holds 39
+answers, each a small program that tries it on the real code. Module 15, "Self-test", runs them in
+less than a minute, in a process and a folder of their own with made-up data; the workspace is
+neither read nor changed.
+
+| Who | Attacks | Examples | With V6.0 | Now |
+|---|---|---|---|---|
+| A trap in a client's file | 14 | a picture link in a remark, a zip bomb, a formula, a date in the year 9999 | 9 got through | 14 kept out |
+| Somebody who has the team folder | 6 | roles, members or log rows changed with a database tool | 3 got through | 5 kept out, 1 pointed out |
+| Somebody at the computer | 6 | guessing passwords, a screen that nobody looks after | 6 got through | 6 kept out |
+| Another web site, another computer in the network | 4 | a foreign name that leads to this computer | 3 got through | 4 kept out |
+| A colleague with an account | 4 | a preparer who calls an administrator's function | 1 got through | 3 kept out, 1 pointed out |
+| A misled model | 5 | a finding with a link that carries data out | 1 got through | 4 kept out, 1 pointed out |
+
+What holds now:
+
+| Line | How |
+|---|---|
+| Texts in the browser | whatever goes to the browser passes one place (`screen.py`), where pictures, drawings and links to other sites are made harmless. A second line does not rely on the first: the browser is told by a header (Content-Security-Policy) to load, send and embed nothing from elsewhere |
+| Files | size unpacked, cells, rows and letters have limits that are checked before and while reading. No macro runs and no link is followed. Unseen characters (zero-width, direction marks) are taken out, full-width digits made plain, and the page names the cells |
+| Sign-in | five tries, then a wait that doubles from 30 seconds to an hour; a name that nobody has looks and lasts the same. Passwords that are guessed first are refused, for new ones. There is no "locked after n tries": that would let anybody lock out the only administrator |
+| An empty chair | after 15 minutes without a click the page is covered, and what was typed stays; a click that was quicker than the cover does nothing. After an hour the work is saved, checked in and the person signed out |
+| The registry | what the tables say of accounts, roles, passwords and members counts only as far as the signed log says so too; the lower of the two holds. If a row on somebody was altered, nothing holds for them until an administrator says it anew |
+| The log | the numbers show rows that were cut off at the end. Each computer keeps a copy of the rows it has seen, outside the shared folder, and adds again what is gone, as evidence: that gives no right back |
+| The server | it answers under its own name on this computer only. A strange site can let its own name lead here (DNS rebinding); it gets no answer |
+| Agents | an address in a finding is not a link, is pointed out, and has to be looked at before the finding is adopted |
+
+**What did not turn up by thinking.** The first version of the cleaner passed its own test. A
+real browser still made links out of 55 written-out cases; now it is none of 71, and none in 1,000
+random mixtures. For the registry I wrote down in a few lines what may come out at most, and let
+random "worlds" run against it: people who work, others who edit, copy, move and delete rows or
+put old files back, on several computers with different clocks. Each contradiction became a fix
+and a test. Three were holes in versions that were already out: a genuine old row, copied to the
+end of the log, brought a removed right back; after somebody deleted the table of members the program
+itself carried everybody over again and signed it; and a reviewer who had written themself into
+that table could let an accomplice in, properly signed.
+
+Beside it stand the 11 control points of 8.1.4, level 3, of
+[GB/T 22239-2019](https://std.samr.gov.cn/gb/search/gbDetailed?id=88F4E6DA63434198E05397BE0A0ADE2D)
+(等保 2.0), each with what there is and what is missing. That is a self-assessment. The system has
+not been filed or assessed, and the items were read in a published excerpt.
+
+What it does not do. The password is the only factor, and there is no list of leaked ones to
+compare with. The cover hides a page; somebody who knows the browser's tools can still find it, so
+the lock of the computer is the better one. Whoever has the workspace's key and can program can sign
+rows of the log; so can an older version of this program, which still believes the tables: all
+computers need V6.1. A computer that opens a workspace for the first time cannot know what was
+there before. After the only copy of the log has lost the row that ended an account, that account
+is back until an administrator has looked at the list. Trying what is known does not prove that
+there is no other way in, and nobody from outside has tested it.
+
 ### OneDrive team folder (V3)
 An engagement team shares one OneDrive folder holding the registry and the
 engagement databases. A synced folder is not a database server - if two
@@ -777,7 +838,8 @@ covered, **B-03** duplicate serials, **B-04** counterparty details. **X-12**
 then pairs every bank line with one journal line on the ledger account: the
 same signed amount within 5 days (45 across the period end), the same
 counterparty first ([RapidFuzz](https://pypi.org/project/rapidfuzz/), MIT,
-after 有限公司 suffixes are stripped). What is left becomes timing items,
+after 有限公司 suffixes are stripped; if one amount has more than 10,000 payers, only
+names that are equal or part of each other, V6.1). What is left becomes timing items,
 entries in the books only or in the statement only, or - when one account has
 a book entry with no bank line and another account of the same company has
 the bank line - a **receipt booked to the wrong bank account**. A book entry
@@ -814,9 +876,11 @@ client's original files are encrypted the same way. The master key comes from
 `AUDITSCOPE_MASTER_KEY` or a key file created beside the registry with
 owner-only permissions; three keys are derived from it with HKDF (tokens,
 encryption, the log). Its fingerprint is stored in each database, so a
-database is never mixed with tokens from another key; with another key in place
-an engagement still opens and says what has to wait until the right one is back
-(V5.6.3). A workspace that has used a key gets no new one when the file is
+database is never mixed with tokens from another key; an engagement with another
+key still opens and says what has to wait until the right one is back (V5.6.3).
+If the log was signed with another key than the one in the folder, nobody signs in
+until the right one is back, because nobody could be shown to be an administrator
+(V6.1). A workspace that has used a key gets no new one when the file is
 missing: a page before the sign-in says so and what to do, and only an
 administrator can make a new one there (V5.7). A database written
 before V4.5 is converted when it is first opened: numbers tokenised, review
@@ -850,9 +914,9 @@ passes at close to 100%).
 rows and the row limit, reveals with their reason, role and user changes and
 settings changes go to the registry's access log. Each row carries an
 HMAC-SHA256 of the previous row's signature and its own content, so an edited
-row, a deleted row or an unsigned inserted row is located by the chain check;
-deleting the newest rows is not visible from the chain alone (keep the head
-signature elsewhere). Rows from before V4.5 are counted, not failed.
+row, a deleted row or an unsigned inserted row is located by the chain check.
+Rows deleted at the end leave a gap in the numbers, and each computer adds
+again what it has seen (V6.1). Rows from before V4.5 are counted, not failed.
 
 **Behaviour prompts.** Nine example rules (parameters editable by an Admin):
 **DS-01** at least 5 failed sign-ins for one name within 15 minutes (High when
@@ -1302,8 +1366,10 @@ it everything else works as before.
 ## Architecture
 
 ```
-Streamlit UI (app.py,          sign-in + 16 modules (14 CSA workflow, data security,
-  pages_cn.py)                 agent team), zh / en, deep-linkable (?page=ID)
+Start (app.py, screen.py)      headers, host names, every text on its way out (V6.1)
+        |
+Streamlit UI (main.py,         sign-in + 16 modules (14 CSA workflow, data security,
+  pages_*.py)                  agent team), zh / en, deep-linkable (?page=ID)
         |
 Intake service (intake.py)     engagement profile, files, parse -> standardise ->
                                data version, checks, mappings, statements,
@@ -1321,6 +1387,8 @@ Exports (exports.py)           the one way out for files with data: purpose, num
                                marks, register; tracing a file that was found (V5.9)
 Incidents (incidents.py)       a file that got out: people concerned, duties and times,
                                stopped exports, drafts, every step signed (V6.0)
+Copy of the log (logcopy.py)   what this computer has seen, and adds again (V6.1)
+Attacks (attacks.py)           39 ways in, tried on the program itself (V6.1)
 Data protection (protect.py,   keys, tokens, vault, encrypted files, migration;
   security.py)                 inventory, log sources, DS-01..DS-09 (V4.5)
 Risk operations                cases, trying parameters, the report (V4.6)
@@ -1359,7 +1427,9 @@ processing is local. See [`docs/DESIGN_DOC.md`](docs/DESIGN_DOC.md) §5a.
 
 ```
 AuditScope/
-├── app.py                    # Streamlit front end (sign-in + 16 modules, zh / en)
+├── app.py                    # start of the program: headers and host names around the pages (V6.1)
+├── main.py                   # Streamlit front end (sign-in + 16 modules, zh / en); app.py until V6.0
+├── screen.py                 # what a text may do in the browser: no picture, no link to elsewhere (V6.1)
 ├── pages_cn.py               # modules 1-3, benchmark picker, standards registry (V4)
 ├── pages_p1.py               # modules 4, 6, 8, 12 + P1 sections of 2, 3, 7, 9, 10.1, 10.2 (V4.1)
 ├── pages_p2.py               # module 3 consolidation tab: import, X-07..X-10, six layers (V4.2)
@@ -1370,6 +1440,8 @@ AuditScope/
 ├── pages_sealing.py          # encryption: own password, waiting for a key, handing it out, recovery key (V5.8)
 ├── pages_exports.py          # the form in front of every export; tracing and the register (module 15) (V5.9)
 ├── pages_incidents.py        # module 15, incidents: facts, duties, stopped exports, drafts, history (V6.0)
+├── pages_attacks.py          # module 15, attack self-test, and the controls beside GB/T 22239-2019 (V6.1)
+├── pages_lock.py             # the cover over a page that nobody looks after (V6.1)
 ├── intake.py                 # client data intake service (V4)
 ├── planning.py               # FX, cross checks, analytics, risks, CSA 1401 scope, PBC (V4.1)
 ├── fieldwork.py              # journals, JE testing, populations, misstatements (V4.1)
@@ -1395,6 +1467,8 @@ AuditScope/
 ├── sealing.py                # engagement files of a team folder, encrypted for their members (V5.8)
 ├── exports.py                # every file that is handed out: register, number, marks; where a found one came from (V5.9)
 ├── incidents.py              # what is done about a file that got out, step by step (V6.0)
+├── attacks.py                # the system as a target: 39 attacks, run in a process of their own (V6.1)
+├── logcopy.py                # what this computer has seen of the log; adds again what is gone (V6.1)
 ├── registry.py               # users, roles, engagements, members, signed access log, security reviews
 ├── workspace.py              # where the data lives; OneDrive detection, publish
 ├── teamfolder.py             # check-out / check-in for a shared OneDrive folder
@@ -1444,6 +1518,8 @@ AuditScope/
 │   ├── duties.py             #   V6.0: what has to be done after a leak, for whom, by when
 │   ├── notices.py            #   V6.0: drafts of the letters and of the internal report
 │   ├── docx.py               #   V6.0: a plain Word file
+│   ├── passwords.py          #   V6.1: passwords that are guessed first
+│   ├── unseen.py             #   V6.1: characters that nobody sees, digits in other forms
 │   ├── risk_ops.py           #   V4.6: case status, rule results, comparing parameters
 │   ├── user_days.py          #   V4.6: unusual user-days (Isolation Forest)
 │   ├── safe_export.py        #   V4.6: text stays text in exported files
@@ -1452,7 +1528,7 @@ AuditScope/
 │   ├── agent_score.py        #   V5.1: the answer key and the marking
 │   ├── rating.py             #   V5.2: how strong a finding may sound, from the records it cites
 │   └── reading.py            #   V5.3: is a figure called what the record calls it?
-├── tests/                    # 1,347 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
+├── tests/                    # 1,989 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
 ├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
@@ -1469,7 +1545,7 @@ AuditScope/
 │   ├── TIMELINE.md           # 6-week delivery plan
 │   ├── INTERVIEW_NOTES.md    # resume bullets + talking points
 │   └── screenshots/
-└── .streamlit/config.toml    # theme, this computer only, one click at a time
+└── .streamlit/config.toml    # theme, this computer only, under its own names, one click at a time
 ```
 
 ## Input files
@@ -1527,9 +1603,9 @@ once and says so; V5.6.3: a key that does not fit is explained), **V5.7** (an
 engagement opens for its members only; emergency access, access review; a missing key
 file is not replaced unasked), **V5.8** (the engagement files of a team folder
 encrypted for their members; a recovery key), **V5.9** (every export is recorded, numbered
-and marked; a file that was found is traced to its export) and **V6.0** (a leak is dealt with:
-whom it concerns, who has to be told and by when, stopped exports, drafts of the letters) are
-delivered.
+and marked; a file that was found is traced to its export), **V6.0** (a leak is dealt with:
+whom it concerns, who has to be told and by when, stopped exports, drafts of the letters) and
+**V6.1** (39 attacks on the program itself, and what they found repaired) are delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,
@@ -1538,8 +1614,8 @@ analytics, group instruction letters, bank statements as PDF, foreign-currency
 accounts matched line by line, bank confirmations and related individuals'
 accounts, cross-file matching, evidence model,
 reviewer workflow, the 2026 CAS 30 formats; for data security: reminders by
-e-mail or chat, public holidays in deadlines, the log head kept outside the
-workspace, the key in the operating system's keychain, encryption of the registry and
+e-mail or chat, public holidays in deadlines, a second factor at the sign-in, log rows signed
+with each person's own key, a log server, the key in the operating system's keychain, encryption of the registry and
 of the working copy on a computer, PDF files when an export is traced, keeping and destroying
 client data by its term, letters in English; for the
 agents: a sheet in the working paper, questions to an agent about a finding, measuring on

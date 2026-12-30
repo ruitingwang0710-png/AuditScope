@@ -276,9 +276,11 @@ def check_own(username: str, password: str) -> None:
     passwords on it for as long as they like."""
     p = password or ""
     if len(p) < MIN_OWN_PASSWORD or len(set(p)) < 5:
-        raise ValueError(f"密码至少 {MIN_OWN_PASSWORD} 个字符，并且至少有 5 个不同的字符")
+        raise registry.Weak(f"密码至少 {MIN_OWN_PASSWORD} 个字符，并且至少有 5 个不同的字符",
+                            f"At least {MIN_OWN_PASSWORD} characters, 5 of them different")
     if username in p.lower():
-        raise ValueError("密码中不能包含用户名")
+        raise registry.Weak("密码中不能包含用户名", "The password must not contain the username")
+    registry.Registry.check_password(p, username)
 
 
 def user_keys(reg) -> dict[str, dict]:
@@ -314,7 +316,7 @@ def _keep(reg, key: Key, password: str, event: str | None) -> Key:
     with reg.write() as c:
         registry.store_password(c, key.name, made, own=True)
         if event:
-            append_log(c, key.name, event, obj=key.name)
+            append_log(c, key.name, event, registry._mark(*made), obj=key.name)
         if not c.execute("UPDATE user_keys SET private=?, salt=?, kdf=? WHERE username=? AND "
                          "public=? AND replaced_at IS NULL",
                          (_b64(box), salt, how, key.name, key.public)).rowcount:
@@ -322,7 +324,8 @@ def _keep(reg, key: Key, password: str, event: str | None) -> Key:
                       "NULL", (at, key.name))
             c.execute("INSERT INTO user_keys (username, public, private, salt, kdf, created_at) "
                       "VALUES (?,?,?,?,?,?)", (key.name, key.public, _b64(box), salt, how, at))
-            append_log(c, key.name, "personal key created", fingerprint(key.public), obj=key.name)
+            append_log(c, key.name, "personal key created", f"{fingerprint(key.public)} "
+                       f"{registry._mark(*made)}", obj=key.name)          # V6.1: the password, too
     return key
 
 
@@ -367,7 +370,7 @@ def choose_password(reg, username: str, new: str, key: Key | None = None) -> Key
     made = registry.hashed(new)
     with reg.write() as c:
         registry.store_password(c, username, made, own=True)
-        append_log(c, username, "password changed", obj=username)
+        append_log(c, username, "password changed", registry._mark(*made), obj=username)
     return None
 
 
@@ -470,7 +473,7 @@ def misplaced(home: str) -> list[str]:
 def _put_recovery(reg, key: Key, parts: int, by: str, event: str) -> None:
     with reg.write() as c:
         old = c.execute("SELECT 1 FROM recovery_keys WHERE replaced_at IS NULL").fetchone()
-        if by not in access._admins(c):
+        if by not in registry.admins(c):
             raise ValueError("只有管理员可以设置加密")
         if bool(old) != (event == "recovery key replaced"):
             raise ValueError("加密设置已被其他人修改，请刷新页面")
@@ -504,24 +507,23 @@ def replace_recovery(reg, key: Key, parts: int, by: str) -> None:
 # ----------------------------------------------------------------- one engagement's file
 def log_says(reg) -> dict:
     """What the access log says now, going by the rows that are signed and intact:
-      keys    {person, or RECOVERY: (fingerprint of the key they have, number of the row)}
+      keys    {person, or RECOVERY: (fingerprint of the key they have, place of the row)}
       made    the fingerprints of all keys there ever were
-      access  {(engagement, person): ((role, until), number of the row)}
-      gap     number of the last row that was altered or does not follow on from the one before
-    and the table of members, to compare. A row after a gap is still what was signed."""
+      access  {(engagement, person): ((role, until), place of the row)}
+      gap     place of the last row that was altered or does not follow on from the one before
+    and the table of members, to compare. A row after a gap is still what was signed. Places are
+    those of registry.in_order: an old row that somebody copies to the end stays old."""
     (bad, gap), keys, made = access.doubtful(reg.verify_log()), {}, set()
+    events = ("personal key created", "password reset", "encryption on", "recovery key replaced")
     with reg._con() as c:
-        for i, who, event, detail in c.execute(
-                "SELECT log_id, username, event, detail FROM access_log WHERE hash IS NOT NULL AND "
-                "event IN ('personal key created', 'password reset', 'encryption on', "
-                "'recovery key replaced') ORDER BY log_id"):
-            if i in bad:
+        for r in registry.in_order(c, [r for r in access._signed(c, events) if r["log_id"] not in
+                                       bad], events):
+            if r["event"] == "password reset":
+                keys.pop(r["detail"], None)
                 continue
-            if event == "password reset":
-                keys.pop(detail, None)
-                continue
-            fp = detail.removeprefix("recovery key ")[:19]
-            keys[who if event == "personal key created" else RECOVERY] = fp, i
+            fp = r["detail"].removeprefix("recovery key ")[:19]
+            who = r["username"] if r["event"] == "personal key created" else RECOVERY
+            keys[who] = fp, r["place"]
             made.add(fp)
         return {"keys": keys, "made": made, "access": access.from_log(c, bad),
                 "table": access.in_table(c), "gap": gap}
@@ -538,8 +540,8 @@ def in_doubt(says: dict, eng_key: int | None, keys: dict[str, str]) -> dict[str,
     word on the page if the log was altered since the key was made (is_older)."""
     out = {}
     for n, p in keys.items():
-        known, made = says["keys"].get(n, (None, 0))
-        given, row = says["access"].get((eng_key, n), (None, 0))
+        known, made = says["keys"].get(n, (None, registry.NOWHERE))
+        given, row = says["access"].get((eng_key, n), (None, registry.NOWHERE))
         if known != fingerprint(p):
             out[n] = "key"
         elif n != RECOVERY and given != says["table"].get((eng_key, n)):
@@ -566,7 +568,7 @@ def _refusal(n: str, what: str) -> str:
 
 def is_older(says: dict, name: str) -> bool:
     """Was the log altered since this key was made? The end of it may have been cut out."""
-    return says["keys"].get(name, (None, 0))[1] < says["gap"]
+    return says["keys"].get(name, (None, registry.NOWHERE))[1] < says["gap"]
 
 
 class Box:
@@ -932,7 +934,7 @@ class Box:
             raise ValueError(_refusal(n, what))
         with self.reg.write() as c:
             if self.key.name == RECOVERY:
-                if self.by not in access._admins(c):
+                if self.by not in registry.admins(c):
                     raise ValueError("只有管理员可以使用恢复密钥")
                 append_log(c, self.by, "recovery key used", access._reason(why, "使用恢复密钥的理由"),
                            eng_key=self.eng_key)

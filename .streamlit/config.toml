@@ -1,6 +1,9 @@
 [server]
 # this computer only: other devices on the network cannot open the app
 address = "127.0.0.1"
+# V6.1: and under these names only. Without the list, a strange site whose name leads to this
+# computer (DNS rebinding) counts as the program itself. Behind a proxy: add its name here.
+allowedHosts = ["localhost", "127.0.0.1"]
 
 [runner]
 # one click at a time in a window: by default a second click gets a run of its own beside the
