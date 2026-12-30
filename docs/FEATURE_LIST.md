@@ -210,7 +210,7 @@ came of it, whether the rules are any good, and what they miss.
 | 2 | Case history from the signed access log; snapshot of the prompt kept when parameters change; new activity after a decision brings the case back | 15 | done |
 | 3 | Rule results: outcomes, false-alarm and confirmed rate (from 5 decided cases), median time to decide, on time | 15 | done |
 | 4 | Trying parameters on the log before saving: prompts gained and lost, false alarms removed, confirmed problems missed; one parameter over a range | 15 | done |
-| 5 | Unusual user-days (Isolation Forest against the person's own usual day) with reasons; filed as a case by a reviewer | 15 | done |
+| 5 | Unusual user-days against the person's own usual day, with reasons (by an Isolation Forest until V6.1); filed as a case by a reviewer | 15 | done |
 | 6 | Report for a period (Excel, 7 sheets) and a paragraph to paste; position at the end rebuilt from the times of the steps | 15 | done |
 | 7 | Dashboard: cases to deal with, overdue, assigned to you; actions not closed | 0 | done |
 | 8 | Text stays text in every exported workbook and CSV (formula injection); the unlogged table download of Streamlit hidden | all | done |
@@ -362,6 +362,22 @@ Agents over the results of modules 1-12, on a model that runs on this computer.
 | 9 | A key in the folder that has not signed the log is explained before the sign-in | sign-in | done |
 | 10 | Roles are asked again where something is done, not only where a button is shown | all | done |
 | 11 | Repaired: "only changes above the threshold" | 4 | done |
+
+### V6.2 - the rules on public data (done)
+
+| # | Feature | Module | Status |
+|---|---|---|---|
+| 1 | The rules and the model on a public data set that others made and gave the answers to (CERT insider threat data, 1,000 made-up employees, 70 insiders): who is found, prompts a week, how many are right, how long it takes, rule by rule, V6.1 beside V6.2 | 15 | done |
+| 2 | Half of the people kept closed until the rules were finished, dealt out by a hash of the names and opened once | 15 | done |
+| 3 | What the figures do not say, on the same page: who was missed and why, rules that could not be tested, the share of right prompts if harm were rarer. A warning when the rules have changed since | 15 | done |
+| 4 | Exports at night: not prompted where such nights are usual for the person and this one is no bigger (DS-02) | 0, 15 | done |
+| 5 | Export volume by the number of exports where a log gives no row counts (DS-03) | 0, 15 | done |
+| 6 | The first export of somebody long active without any (DS-10) | 0, 15 | done |
+| 7 | Nights and days confirmed as a problem are nobody's habit | 15 | done |
+| 8 | The model asks how rare each count is among the person's own earlier days; at most five days of one week are suggested | 15 | done |
+| 9 | Logs of other systems: times with a zone or in seconds since 1970, day and month in either order, files with one kind of event, names of events that the program does not know. What the file does not say is asked, and a log is read once, not at every click | 15 | done |
+| 10 | The check can be repeated on one's own computer: `python publicdata.py <folder>` | - | done |
+| 11 | Repaired: an engagement archived, opened and restored crashed the page (since V4.5); an export without a row count read as "0 rows"; a log of which no rule can use anything read as "no prompts" | 0, 15 | done |
 
 ### P2 - still to do
 Consolidation beyond part 1 (indirect subsidiaries, fair-value adjustments at

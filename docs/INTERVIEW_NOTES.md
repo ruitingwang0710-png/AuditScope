@@ -65,18 +65,22 @@ Python · Pandas · scikit-learn · cryptography · SQLite · Streamlit · pytes
 - Added data security controls across the data lifecycle: sensitive-data
   discovery and classification, tokenised account and ID numbers with an
   AES-256-GCM vault, reveal with a recorded reason, an HMAC-chained access
-  log, masked and capped exports, and 9 behaviour rules (e.g. night exports,
+  log, masked and capped exports, and 10 behaviour rules (e.g. night exports,
   unusual volume, exports just under the limit) with independent review.
 - Turned those alerts into a risk operation: cases with owner, deadline and
   verified remediation, false-alarm rates per rule, threshold back-testing that
-  shows confirmed problems a change would miss, an Isolation Forest for
-  user-days no rule catches, and a periodic report.
+  shows confirmed problems a change would miss, a model for user-days no rule
+  catches, and a periodic report.
+- Validated the behaviour rules on a public data set with known answers (CERT insider threat,
+  1,000 users, 70 insiders), with half of the users held out until the rules were final: on
+  that half detection rose from 15 to 30 of 35 insiders while alerts fell 82% (1,359 to 249) and
+  precision rose from 3% to 39%. Published the misses and what the data cannot show beside it.
 - Added a seven-agent team on a local LLM (coordinator, five audit specialists,
   reviewer) with read-only tools, a code check of every figure against its cited
   evidence, a signed step log and human approval of each finding; it found 30 of 35
   planted mistakes (86%) on a simulated group never used for tuning.
 - Kept calculation engines as pure, configurable functions behind a service
-  layer; 1,989 unit and end-to-end tests, reproducible seeded sampling, one-command
+  layer; 2,080 unit and end-to-end tests, reproducible seeded sampling, one-command
   demo build.
 ```
 
@@ -86,11 +90,12 @@ Shorter (2 lines) version:
 - Built AuditScope, a Python/Streamlit audit analytics app covering materiality, scoping,
   target + NSS sampling, assertion-level evidence reuse, an 8-rule red-flag engine
   feeding sample selection, ML anomaly ranking, MUS, re-scoping, a status dashboard and
-  Excel export and OneDrive team sharing (1,989 tests).
+  Excel export and OneDrive team sharing (2,080 tests).
 - Added data security controls: sensitive-data classification, tokenisation, engagement files
   encrypted for their members only, periodic access review, exports that can be traced after
   a leak, a leak response with the duties and deadlines of Chinese law, a tamper-evident access
-  log, 9 rules for risky user behaviour, and a self-test of 39 attacks on the system itself.
+  log, a self-test of 39 attacks on the system itself, and 10 rules for risky user behaviour that
+  find 30 of 35 insiders on the held-out half of a public data set, with 7 alerts a week per 1,000 users.
 ```
 
 ---
@@ -116,12 +121,14 @@ Shorter (2 lines) version:
 > system what I would ask of a client's. Know what is there: every column is scanned
 > and graded. Protect it: account numbers become tokens on import, and seeing a full
 > one takes a role and a written reason. Limit who gets in: an engagement opens for its
-> members only, its file can be encrypted for them, and somebody else reviews each right.
-> Watch how it is used: the log is signed and chained, and nine rules ask questions that
-> the person concerned cannot clear themself. Trace what leaves: a few cells of a leaked
-> table still name the export, and the system lists who has to be told and by when. Then
-> I attacked it myself. 23 of 39 attacks got through. Now 36 are blocked, and the three
-> that nobody can prevent are detected.
+> members only, its file can be encrypted for them, and somebody else reviews each
+> right. Watch how it is used: the log is signed and chained, and ten rules ask
+> questions that the person concerned cannot clear themself. I tried those rules on a
+> public data set with known answers: on the half I had not looked at, they went from
+> 15 to 30 of 35 insiders, with a fifth of the alerts. Trace what leaves: a few cells
+> of a leaked table still name the export, and the system lists who has to be told and
+> by when. Then I attacked it myself. 23 of 39 attacks got through. Now 36 are blocked,
+> and the three that nobody can prevent are detected.
 
 ---
 
@@ -322,6 +329,7 @@ the auditor rather than force individual items.
 - **Say what the result proves:** on a simulated 60-day log all 9 planted cases
   are found and nothing else. I wrote both the cases and the rules, so this
   shows the rules work as designed, not how accurate they are on real logs.
+  That is why I tried them on data that others made (V6.2, see 27).
 - **Limits I'd raise myself:** in a shared folder the key file sits beside the
   data unless it is set on each computer; the names, accounts and the log are not
   encrypted (the engagement files can be since V5.8, see 23); the levels and
@@ -338,11 +346,11 @@ the auditor rather than force individual items.
   confirmed problems missed. On the demo, one change removes a false alarm at no
   cost; another loses a confirmed case. Fewer alerts alone proves nothing.
 - **What the rules miss:** eight small exports on a Saturday stay under every
-  threshold. The model compares the day with the person's own usual day and
-  ranks it first of 246.
-- **The honest version of that result:** I planted that day. Of the model's top
-  7, 4 were already caught by rules and 2 are ordinary days, so it suggests and
-  a person decides.
+  threshold. The model asks how rare such a day is among the person's own earlier
+  days and ranks it first of 206.
+- **The honest version of that result:** I planted that day. Of the 6 days it
+  suggests, 3 were already caught by rules and 2 are ordinary, so it suggests and
+  a person decides. How it does on somebody else's data is in 27.
 - **A feature I removed:** counting role changes put the administrator's normal
   work at the top, because it is rare for everyone.
 - **Two holes I found in my own controls:** a table's built-in download button
@@ -698,13 +706,53 @@ the auditor rather than force individual items.
   over an unattended page is no replacement for the lock of the computer. And 39 attacks that fail
   do not prove that the fortieth does: nobody from outside has tried.
 
-### 27. What I'd do next
+### 27. My rules on data that I did not make (V6.2)
+- **Why:** "9 of 9 found, no false alarm" was on a log that I had written, together with the cases in
+  it. An auditor would not take that from a client either. So I looked for data that others had made
+  and given the answers to: the CERT insider threat data set, 1,000 made-up employees over 17 months,
+  70 of whom take data away at night, copy much before they leave, or plant a keylogger.
+- **How I kept myself honest:** before the first run I wrote down what the records mean in my system
+  and what counts as right. A hash of the names split the people into two halves. I measured the old
+  rules, changed them looking at one half only, and opened the other once, at the very end.
+- **The first look was sobering:** 13 of 35 found with 1,221 alerts, 2% of them right. Five people out
+  of 500 had nine in ten of the alerts. They simply work at night. And the two other kinds of harm
+  were not found at all, because my volume rule needs row counts and that log has none.
+- **I did not turn a threshold.** I asked what each miss had in common. A night alert is silent now
+  where such nights are usual for the person and this one is no bigger. Without row counts, the
+  number of exports is compared. And the first export of somebody who never had one is a rule of its
+  own.
+- **The result, on the half I had not seen:** 30 of 35 instead of 15, 249 alerts instead of 1,359,
+  39% right instead of 3%. For 1,000 people that is 7 alerts a week instead of 38.
+- **What a baseline can be used for:** whoever exports every night would teach the rule that this is
+  normal. So a night that a reviewer has confirmed as a problem never counts as a habit, and the
+  first five nights always alert.
+- **The simpler model won.** The Isolation Forest compared a day with the person's median. Now I ask
+  of each count: on how many of your own earlier days was it as high? The logs of those chances are
+  added up. For the same work, 20 days a week for 1,000 people, it finds 32 of 35; the forest found
+  11. And its reasons are the score itself, not an explanation written afterwards.
+- **The price:** one person whom the old rules had alerted on is missed by the new ones. They had
+  used drives on more than a hundred nights before. I know that now, and I left the rules as they
+  are: changing them after looking at the closed half would have made it an open one.
+- **39% is not what a company would see.** In this data 7% of the people do harm. With a tenth of
+  that and all else the same, about 6% of the alerts would be right. The share of right alerts
+  depends on how rare the thing is, and I would say that before anybody asks.
+- **Limits I'd raise myself:** it is simulated, too. It tests three of my ten rules and the model;
+  for role changes, deactivated accounts or row limits it has nothing. A connected drive stands for
+  an export, and what was copied is not known. Both halves come from one data set. And a review of
+  131 machine-learning studies says that most use this same release, and that their good results do
+  not carry over to real use. Mine have to be read the same way until somebody tries them on a real
+  log.
+- **Found by using somebody else's log:** my import took a time in UTC for local time, dropped 10:05
+  among times with seconds, and counted "Connect" as nothing without saying so. No log of my own
+  would have shown me that.
+
+### 28. What I'd do next
 FastAPI + PostgreSQL backend with SSO and a second factor, so that a server and not a
 shared file decides who gets which data; the key in a key-management service, log rows
 signed with each person's own key and sent to a log server; reminders by chat or
 e-mail for overdue cases and duties; keeping and destroying client data by its term;
-thresholds tuned on real logs; a supervised model once
-reviewer decisions (cleared vs escalated) give enough labels.
+the rules measured on a real company's log, with mail and web logs beside the drives; a
+supervised model once reviewer decisions (cleared vs escalated) give enough labels.
 
 ---
 
@@ -717,7 +765,7 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | How do you avoid false-positive duplicates? | Compare distinct transaction hashes only; same-counterparty duplicates score higher than different-counterparty ones |
 | What if thresholds don't suit a client? | All rule thresholds and the red-flag cut-off are configurable in the UI |
 | Is any of this real client data? | No - simulated data and general audit concepts only (see disclaimer) |
-| How did you test it? | 1,989 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
+| How did you test it? | 2,080 pytest tests: engine units, DB migrations, review / link workflows, workbook contents, team-folder check-out / conflict cases, planted issues in the demo client files and activity log, and end-to-end runs |
 | What if someone clicks Save twice? | It is saved once. The page starts again at every click, so a second one used to save again, or change the next record of the list: 35 of 90 buttons. Each button now gets a new key once its work is done, so the late click finds nothing. The tests send it between the write and the note that it is done |
 | Can two people edit the same engagement? | Not at once: the first checks it out, others get a read-only copy; a save that would overwrite someone's work is refused and kept as a conflict copy |
 | Can everybody in the team see every client? | No. An engagement opens for its members only, in a role that can be lower than their own, up to a last day if one is set. Somebody else confirms each right every 90 days or takes it away, and an open window closes within half a minute |
@@ -744,9 +792,14 @@ reviewer decisions (cleared vs escalated) give enough labels.
 | Does it meet 等保 2.0? | I cannot say that: it has not been filed or assessed. I went through the 11 control points for the computing environment at level 3 and wrote beside each what there is and what is missing. The largest gaps are a second factor, separate administrator and auditor accounts, and a backup |
 | You wrote the attacks and the defence. What is that worth? | Less than a test by somebody else, and I say so. What makes it more than a claim: the same attacks got through the version before, they get through again when I take a defence out, and random sequences found holes that I had not thought of |
 | What if the key is lost or swapped? | If the key has never signed the log, nobody signs in, because nobody could be proved to be an administrator, and the page says how to put the right one back (V6.1). If only one engagement has another key, it still opens: balances, mapping and working papers need none, the client's files and full numbers stay shut. A lost key cannot be replaced, so it has to be backed up. Log rows signed with another key count as "cannot be checked", neither intact nor altered |
-| Why rules and not ML for user behaviour? | Few users, no labels, and a reviewer has to be able to explain the prompt. Each rule also says when it lacks the data to run; reviewed prompts could become labels later |
-| How do you set the thresholds? | They are examples an Admin can change, and each change is logged. On real data I would start from the distribution per person and role, then adjust on the reviewers' cleared vs escalated results |
-| How do you know a rule is any good? | Outcomes per rule: false alarms, explained, confirmed. No rate under 5 decided cases. That measures what was prompted; for what was missed I look at the model's list and at incidents found another way |
+| Why rules and not ML for user behaviour? | Few users, no labels, and a reviewer has to be able to explain the prompt. Each rule also says when it lacks the data to run; reviewed prompts could become labels later. A ranking runs beside them, for days that stay under every threshold |
+| Does it only work on data that you made up? | That is what I wanted to know. On a public data set with known answers, on the half of the people that I kept closed until the rules were final, they find 30 of 35 insiders, before the changes 15. It is simulated data as well, so it is a better test than my own, not proof for a real company |
+| 39% of the alerts right. Is that good? | It means about 7 alerts a week for 1,000 people, of which nearly 3 are real, where it had been 38 and one. But 7% of the people in that data do harm. If a tenth as many did, about 6% would be right. So I give the number of alerts a week as well: that is what a team has to work through |
+| How do I know you didn't tune on the answers? | A hash of the names decides who is in the closed half, so I could not pick. I opened it once, for old and new rules together. One of my changes costs somebody the old rules had found, and I left it in. A mark of the rule files stands with the figures: if I change a rule, the page says that they are out of date |
+| Why not train a classifier on that data set? | It would learn how its makers simulate harm, in this one made-up company, from 70 people. The rules only compare a person with their own past, which any log offers |
+| Whom do you miss? | Whoever does slowly, or as a habit, what others do suddenly: three of the five missed use a drive every day. A count cannot tell two harmful connections from two others. That takes what was copied and how sensitive it is, that is the levels of the data and a DLP log |
+| How do you set the thresholds? | They are examples an Admin can change, and each change is logged. Before saving, a trial on the log shows what would be gained and lost. On real data I would start from the distribution per person and role, then adjust on the reviewers' cleared vs escalated results |
+| How do you know a rule is any good? | Two ways. Where the answers are known: who is found, how many alerts are right, how many a week (27). In use: outcomes per rule, false alarms, explained, confirmed, with no rate under 5 decided cases. That measures what was prompted; for what was missed I look at the model's list and at incidents found another way |
 | How do you evaluate an LLM agent? | A key for planted mistakes, marked in code; false alarms on ordinary business measured beside recall; injected instructions; repeated attempts for stability. No model judges another |
 | How good is it on a company it has never seen? | 86% of the planted mistakes, 30 of 35 in both attempts, on a third simulated group I did not tune on. The two groups I worked with give 100% and 94%, which is why I quote the 86%. Not measured on a real engagement |
 | Isn't "multi-agent" just several prompts? | Partly. What makes it more: separate tools and context per agent, a reviewer that never sees the reasoning, and code between them that can refuse a result |

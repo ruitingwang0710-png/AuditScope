@@ -4,7 +4,7 @@
 
 `Python` · `Pandas` · `scikit-learn` · `RapidFuzz` · `cryptography` · `SQLite` · `Streamlit` · `Altair` · `openpyxl` · `pytest`
 
-> **中文说明** - AuditScope V6.1 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
+> **中文说明** - AuditScope V6.2 面向执行中国注册会计师审计准则的集团审计项目组：直接接收各公司从用友、
 > 金蝶、NC、SAP 等财务软件导出的科目余额表（多行中文表头、万元、借贷方向、多级科目），完成标准化、
 > 14 项勾稽检查、中国会计科目映射、财务报表项目映射、集团架构（法律实体与审计组成部分分离）、
 > 外币报表折算、抵销前汇总和数据版本管理；在此基础上完成跨资料勾稽、初步分析程序、重大错报风险评估、
@@ -21,7 +21,7 @@
 > 行为规则 DS-01 – DS-07 提示登录失败过多、夜间导出、导出量异常、贴近上限导出、停用账号仍有活动、
 > 权限提升后导出及频繁查看完整号码，由他人复核；明细数据导出脱敏并受单次行数上限控制；
 > V4.6 将提示转为案件（负责人、期限、处置结论、整改及他人验证），统计各规则误报率，修改阈值前可在日志上回测，
-> 用 Isolation Forest 找出各项都低于阈值但合在一起不寻常的用户日，并导出期间运营报告；
+> 用模型找出各项都低于阈值但合在一起不寻常的用户日，并导出期间运营报告；
 > V5.0 增加智能体协作（模块 16）：7 个 agent（调度，数据、风险、分录、资金、合并五个专业 agent，质量复核）在本机模型上运行，
 > 资料不离开电脑；agent 只能读取系统已算出的结果，结论中的金额、日期、凭证号由代码逐项核对证据，由人决定是否采纳；
 > V5.1 用代码核对有没有事项漏写（漏的退回补查，仍漏的列给人看），并用带标准答案的模拟题评测 agent；
@@ -40,7 +40,9 @@
 > V6.0 增加泄露事件处置：算出外流的文件涉及多少人、哪些敏感信息，按发现之日施行的法规逐项列出要告诉谁、什么时限，
 > 可以先停止有关的导出，生成告知函和报告的草稿；决定不办理的须由另一人同意，由没有参与处置的人结案；
 > V6.1 把系统当作目标，按攻击者的做法逐条去试并修好：39 种攻击中，V6.0 有 23 种得手，现在 36 种挡住、3 种能发现。包括客户文件里的陷阱、
-> 猜密码、没人看管的屏幕、直接修改数据库、被误导的智能体；在模块 15 可以随时重新自测，并对照等保 2.0 三级自查。界面默认中文。
+> 猜密码、没人看管的屏幕、直接修改数据库、被误导的智能体；在模块 15 可以随时重新自测，并对照等保 2.0 三级自查；
+> V6.2 用别人制作、自带答案的公开数据检验行为规则：1,000 名虚构员工中有 70 人作案，先分成两半，只看一半改规则，另一半封存到定稿后才打开。
+> 在封存的一半上，找到的作案者从 35 人中的 15 人增加到 30 人，提示从 1,359 条减到 249 条，正确率从 3% 升到 39%；测不出和漏掉的也一并写明。界面默认中文。
 > 使用指南：[`docs/USER_GUIDE_CN.md`](docs/USER_GUIDE_CN.md) · 业务规则：
 > [`docs/AUDIT_RULES_CN.md`](docs/AUDIT_RULES_CN.md) · 审查结果与准则对应：
 > [`docs/CN_REFACTOR_REVIEW.md`](docs/CN_REFACTOR_REVIEW.md)
@@ -141,8 +143,8 @@ feeds the existing materiality and scoping engines. On top of that it:
     (false-alarm rate, time to decide - no rate under 5 decided cases);
     **trying thresholds** on the log before saving them, showing the false
     alarms removed *and* the confirmed problems that would be missed; an
-    **Isolation Forest over user-days** for days that stay under every
-    threshold; and a **report** for a period,
+    **model over user-days** for days that stay under every threshold; and a
+    **report** for a period,
 16. (**V5.0**) puts a **team of agents** over the results (module **16 智能体协作
     Agent Team**): a coordinator plans, five specialists (data, risk, journal,
     cash, consolidation) look records up and draft findings, **code** checks
@@ -180,7 +182,12 @@ feeds the existing materiality and scoping engines. On top of that it:
     a second person, and somebody who has not worked on it closes the case,
 22. (**V6.1**) **attacks itself**: 39 attacks, from a trap in a client's file to somebody with a
     database tool, are tried on the real program at a click. 23 of them got through with V6.0;
-    now 36 are kept out and 3 pointed out. For each: what stops it and what is left.
+    now 36 are kept out and 3 pointed out. For each: what stops it and what is left,
+23. (**V6.2**) **checks its own rules on public data**: 1,000 made-up employees, 70 of whom do
+    harm, by others and with their answers. The rules were changed looking at half of the
+    people; the other half stayed closed until they were finished. There V6.1 finds 15 of 35
+    with 1,359 prompts, V6.2 finds 30 with 249. What was missed and what the data cannot
+    show stands beside it.
 
 > The core idea: **not just finding anomalous transactions, but systematising the
 > audit workflow** - every scope, sample, reuse and alert decision carries a reason.
@@ -229,7 +236,7 @@ python pipeline.py --export auditscope_wp.xlsx
 The app opens on the dashboard; open any module directly with `?page=ID`,
 e.g. `http://localhost:8501/?page=2` or `?page=10.2`.
 
-Run the tests (1,989):
+Run the tests (2,080):
 
 ```bash
 python -m pytest -q
@@ -260,7 +267,7 @@ The sidebar follows the PRC group-audit workflow (modules 0-14), with data secur
 | **12 审计错报管理 Misstatements** (V4.1) | Factual / judgemental / projected; AJE / RJE / disclosure; effects on PBT, assets, liabilities; uncorrected evaluated individually and in aggregate (net and gross), disclosure items separately, qualitative flags; review by someone other than the preparer; **adjusted trial balance** beside the unchanged client TB |
 | **13 审计底稿及导出 Working Papers & Export** | Key figures and the **Excel working paper** download (V4.0 adds data versions, TB checks, mappings and the pre-elimination aggregate; V4.1 adds 16 draft sheets: cross checks, analytics, risks, scope, component materiality, PBC, journals, populations, JE testing, AJE / RJE, SUM, adjusted TB, open items; V4.2-V4.4 add the consolidation, leading-digit, revenue vs invoice, bank matching, bank reconciliation and fund-flow sheets, account numbers masked); (V5.9) the purpose is asked for and recorded before a file is made |
 | **14 系统管理 Administration** | Create, rename and archive engagements; (V5.7) **members** of each engagement with role, last day and reason, emergency access; (V5.8) in a team folder **encryption**: switch it on, recovery key, state of each engagement, handing a member the key; change one's own password; add users, set roles, deactivate, reset passwords; (V6.1) the time until the page is locked, accounts that differ from the signed log; access log; **standards registry** (CSA / CAS versions, effective dates by entity type, status, source, and each rule's basis and tests) |
-| **15 数据安全 Data Security** (V4.5, Reviewer / Admin) | Overview of the controls along the data lifecycle; **sensitive-data inventory** (column, type, level, basis, protection, masked examples; keep personal data with a reason or mark it to fix; export); **encryption and key** (key source and fingerprint, plaintext left, protect now, reveal a full number with a reason); (V5.8) who can open the engagement's file; (V5.7) **access review** (keep or remove, members against the log, list to export); **access log** (filters, chain check, export); (V5.9) **exports and tracing** (which export a file or a few rows come from, reporting a leak, the register); (V6.0) **incidents** (whom a leaked file concerns, who has to be told and by when, stopped exports, drafts of the letters, drills); (V6.1) **attack self-test** (39 attacks on the program itself, and its controls beside GB/T 22239-2019); **behaviour prompts DS-01..DS-09** on this workspace's log, the demo log or another system's log file (columns and event names mapped), with coverage; (V4.6) **cases**, **rule results**, **trying parameters**, **days found by the model** and the **operations report**. Module 13 adds a **controlled detail export** (masked, row limit, logged) |
+| **15 数据安全 Data Security** (V4.5, Reviewer / Admin) | Overview of the controls along the data lifecycle; **sensitive-data inventory** (column, type, level, basis, protection, masked examples; keep personal data with a reason or mark it to fix; export); **encryption and key** (key source and fingerprint, plaintext left, protect now, reveal a full number with a reason); (V5.8) who can open the engagement's file; (V5.7) **access review** (keep or remove, members against the log, list to export); **access log** (filters, chain check, export); (V5.9) **exports and tracing** (which export a file or a few rows come from, reporting a leak, the register); (V6.0) **incidents** (whom a leaked file concerns, who has to be told and by when, stopped exports, drafts of the letters, drills); (V6.1) **attack self-test** (39 attacks on the program itself, and its controls beside GB/T 22239-2019); **behaviour prompts DS-01..DS-10** on this workspace's log, the demo log or another system's log file (columns and event names mapped), with coverage; (V4.6) **cases**, **rule results**, **trying parameters**, **days found by the model** and the **operations report**; (V6.2) **check on public data**: what the rules and the model find where others have given the answers. Module 13 adds a **controlled detail export** (masked, row limit, logged) |
 | **16 智能体协作 Agent Team** (V5.0) | Choose a model installed on this computer and the specialists; watch the steps, stop at any time; **findings** with the evidence cited, the reviewer's comparison and a possible ordinary explanation; adopt (note only, into the risk register, or as a client request) or reject with a reason; the **record** of every prompt, look-up and reply with its chain check. (V5.1) **What no finding covers**, listed by code; **test papers** with marks, case by case, and two tests compared. Off until someone starts it |
 
 ### Screenshots
@@ -918,30 +925,34 @@ row, a deleted row or an unsigned inserted row is located by the chain check.
 Rows deleted at the end leave a gap in the numbers, and each computer adds
 again what it has seen (V6.1). Rows from before V4.5 are counted, not failed.
 
-**Behaviour prompts.** Nine example rules (parameters editable by an Admin):
-**DS-01** at least 5 failed sign-ins for one name within 15 minutes (High when
-a sign-in succeeds within 30 minutes); **DS-02** exports or reveals between
-22:00 and 07:00; **DS-03** a day's exported rows at least 3 times the
-person's own median day and at least 5,000 rows - with fewer than 5 days of
-their own history the day is reported as not judged, because comparing with
-colleagues flagged a heavy but normal exporter in the demo; **DS-04** 3
-exports within 7 days each within 10% of the row limit; **DS-05** activity
-by a deactivated user, in an archived engagement, or (V5.7) in an engagement by
-somebody who is no member of it; **DS-06** a role raised
-and exports or reveals within 24 hours, or a change of one's own role;
-**DS-07** 10 or more reveals in a day; **DS-08** (V5.7) every emergency access,
-with what was opened and exported meanwhile (High with an export or a reveal),
-access given to oneself (High), and (V5.8) an engagement's key handed out with the
-recovery key (High); **DS-09** (V5.9) an exported file that was found outside (High):
-how it got out is looked into as a case, what follows from it as an
-[incident](#dealing-with-a-leak-v60) (V6.0).
-Each rule says whether the log had the data it needs. A prompt is reviewed
-(Open / Under review / Cleared / Escalated, a reason to clear or escalate) by
-someone other than the person it is about. The same rules run on another
-system's log: CSV or Excel with the time, user and event columns mapped
-(Chinese and English names recognised) - the user-access review of IT general
-controls. The demo log (60 days, 8 fictional users, 2,673 events, written as
-another system's log) has 9 planted cases; the tests require exactly those 9.
+**Behaviour prompts.** Ten example rules (parameters editable by an Admin):
+**DS-01** at least 5 failed sign-ins for one name within 15 minutes (High when a
+sign-in succeeds within 30 minutes); **DS-02** exports or reveals between 22:00
+and 07:00, (V6.2) not where the person had 5 such nights within 60 days and this
+one is no bigger than they are; **DS-03** a day's exported rows at least 3 times
+the person's own median day and at least 5,000 rows, (V6.2) or, where the log
+gives no row counts, at least 5 exports and 3 times their usual number - with
+fewer than 5 days of their own history the day is reported as not judged, because
+comparing with colleagues flagged a heavy but normal exporter in the demo;
+**DS-04** 3 exports within 7 days each within 10% of the row limit; **DS-05**
+activity by a deactivated user, in an archived engagement, or (V5.7) in an
+engagement by somebody who is no member of it; **DS-06** a role raised and exports
+or reveals within 24 hours, or a change of one's own role; **DS-07** 10 or more
+reveals in a day; **DS-08** (V5.7) every emergency access, with what was opened
+and exported meanwhile (High with an export or a reveal), access given to oneself
+(High), and (V5.8) an engagement's key handed out with the recovery key (High);
+**DS-09** (V5.9) an exported file that was found outside (High): how it got out is
+looked into as a case, what follows from it as an
+[incident](#dealing-with-a-leak-v60) (V6.0); **DS-10** (V6.2) the first export by
+somebody who worked on 20 days without any. Each rule says whether the log had the
+data it needs. A prompt is reviewed (Open / Under review / Cleared / Escalated, a
+reason to clear or escalate) by someone other than the person it is about. The
+same rules run on another system's log: CSV or Excel with the time, user and event
+columns mapped (Chinese and English names recognised) - the user-access review of
+IT general controls. Since V6.2 times with a zone are converted, and what a file
+does not say is asked: whether 3/4/2026 is in March, what "Connect" means. The
+demo log (60 days, 8 fictional users, 2,673 events, written as another system's
+log) has 9 planted cases; the tests require exactly those 9.
 
 This is a prototype's protection: in a OneDrive team folder the key file sits
 beside the databases unless `AUDITSCOPE_MASTER_KEY` is set on each computer,
@@ -973,13 +984,15 @@ counted twice. On the demo, raising the DS-07 limit from 10 to 15 reveals a day
 removes a false alarm and loses nothing; asking for 5 instead of 3 exports in
 DS-04 loses a confirmed problem. Reviewers can try values, an Admin saves them.
 
-**The model.** One row per user and day, each feature measured against the
-person's own median day, only more than usual counted, ranked by an Isolation
-Forest (seeded). The demo has a Saturday with 8 small exports that no rule
-prompts; the model ranks it first of 246 user-days. Of its top 7, 4 were already
-prompted by a rule and 2 are ordinary days, so its list is a suggestion: a
-reviewer files a day as a case or leaves it. The planted day was written to test
-this, so it shows the design works, not how well it would do on a real log.
+**The model** (V6.2). One row per user and day with seven counts, such as exports, rows and
+events at night. For each: on how many of the person's own earlier days was it as
+high? The rarer, the higher the score, and the seven are added up; so the reasons
+shown are the score itself. Suggested are the highest 3%, and no more than five of one
+week. The demo has a Saturday with 8 small exports that no rule prompts; the model
+ranks it first of 206 days. Of the 6 it suggests, 3 were already prompted by a rule
+and 2 are ordinary days, so its list is a suggestion: a reviewer files a day as a case
+or leaves it. Until V6.1 an Isolation Forest ranked the days by their distance from the
+person's median. How both do where the answers are known is in the next section.
 
 **The report** (Excel) gives the position at the end of the period rebuilt from
 the time of each step, the cases, rule results, actions, rule coverage,
@@ -992,6 +1005,65 @@ at a failed sign-in no longer becomes a formula in any exported workbook, and
 the CSV of the access log is escaped. Streamlit's own "Download as CSV" on
 every table passed the row limit and the log; it is hidden, and since V5.9 a table
 cannot be copied either. That is a limit of the interface, not a security boundary.
+
+### The rules on public data (V6.2)
+The demo log and the rules come from the same hand. Finding all 9 planted cases shows that the
+rules do what they were written for, not that they find what somebody else has thought of. So they
+now run on data that others made and gave the answers to: the
+[Insider Threat Test Dataset](https://doi.org/10.1184/R1/12841247), release 4.2 (Brian Lindauer,
+Carnegie Mellon University; made by the CERT Division with ExactData, LLC; CC BY 4.0). 1,000 made-up
+employees over 17 months, 70 of whom take data away at night, copy much before they leave, or plant
+a keylogger on a superior's computer.
+
+**The method was fixed before the first result.** A hash of the names deals the people into two
+halves. V6.1 was measured first; the rules were changed looking at the open half only; the other half
+was opened once, when they were finished, for the old and the new rules together. A prompt is right
+when at least one record it rests on is in the answers; one about the right person for something
+else counts as wrong.
+
+| The half that was kept closed: 500 people, 35 insiders | V6.1 | V6.2 |
+|---|---|---|
+| Insiders found (95% interval) | 15 (28-59%) | **30** (71-94%) |
+| ... who take data away at night | 14 of 15 | 14 of 15 |
+| ... who copy much before they leave | 1 of 15 | 14 of 15 |
+| ... who plant a keylogger | 0 of 5 | 2 of 5 |
+| Prompts, and for 1,000 people a week | 1,359, 38.0 | **249**, 7.0 |
+| Prompts that are right | 3.1% | **38.6%** |
+| From the harm to the prompt (median) | 1 day | the same day |
+| Found by the model alone, looking at 20 days a week for 1,000 people | 11 | **32** |
+
+**What was changed, going by the open half**
+
+| | Up to V6.1 | V6.2 |
+|---|---|---|
+| Exports at night (DS-02) | every night. Five of 500 people had nine in ten of the prompts, for ordinary work | not where the person had five such nights within 60 days and this one is no bigger |
+| Export volume (DS-03) | "not judged" where a log gives no row counts | the number of exports a day is compared |
+| First export (DS-10) | - | prompted once, for somebody who worked on 20 days without any |
+| What a reviewer has confirmed as a problem | counted as usual the next time | is nobody's habit |
+| The model | distance from the person's median day, ranked by an Isolation Forest | how rare each count is among the person's own earlier days |
+
+**What the figures do not say**
+
+- The data is simulated, too, and 7% of its people do harm, far more than in life. The rarer harm is,
+  the fewer prompts are right: with a tenth of it and all else the same, about 6% instead of 39%.
+- Five people were missed. Three of them use a drive every day, and two more connections are nothing
+  unusual then: a count cannot tell. One came just after the night hours. And one is the price of the
+  change: they had used drives on more than a hundred nights before. The old rules prompted every one
+  of them, and the new ones took the nights of the harm for more of the same.
+- Only DS-02, DS-03, DS-10 and the model could be tested. The data has no row counts, role changes,
+  deactivated accounts or revealed numbers.
+- Both halves come from one data set. The closed one shows that the changes do not only fit the people
+  I looked at, not that another company would see the same.
+
+Module 15 shows all of it, and a warning as soon as the rules are no longer the ones that were
+checked. The data is not part of this repository: an agreement in the archive does not allow passing it
+on, so only counts are kept (`data/public_check.json`). To repeat the check (half a minute), download
+`r4.2.tar.bz2` (4.8 GB) and `answers.tar.bz2` from the address above, unpack `logon.csv`, `device.csv`
+and `answers/` into one folder, and run
+
+```bash
+python publicdata.py <folder>
+```
 
 ### Agent team (V5.0)
 
@@ -1390,9 +1462,11 @@ Incidents (incidents.py)       a file that got out: people concerned, duties and
 Copy of the log (logcopy.py)   what this computer has seen, and adds again (V6.1)
 Attacks (attacks.py)           39 ways in, tried on the program itself (V6.1)
 Data protection (protect.py,   keys, tokens, vault, encrypted files, migration;
-  security.py)                 inventory, log sources, DS-01..DS-09 (V4.5)
+  security.py)                 inventory, log sources, DS-01..DS-10 (V4.5)
 Risk operations                cases, trying parameters, the report (V4.6)
   (security_cases.py)
+Check on public data           the rules and the model where others gave the answers,
+  (publicdata.py)              old and new, half of it kept closed (V6.2)
 Agent team (agents.py,         coordinator, specialists, reviewer; read-only look-ups;
   agent_tools.py, llm.py)      a model on this computer (Ollama), V5.0; what was
                                left out, and test papers (evals.py), V5.1
@@ -1442,6 +1516,7 @@ AuditScope/
 ├── pages_incidents.py        # module 15, incidents: facts, duties, stopped exports, drafts, history (V6.0)
 ├── pages_attacks.py          # module 15, attack self-test, and the controls beside GB/T 22239-2019 (V6.1)
 ├── pages_lock.py             # the cover over a page that nobody looks after (V6.1)
+├── pages_publicdata.py       # module 15, how the rules do on public data, and what that does not say (V6.2)
 ├── intake.py                 # client data intake service (V4)
 ├── planning.py               # FX, cross checks, analytics, risks, CSA 1401 scope, PBC (V4.1)
 ├── fieldwork.py              # journals, JE testing, populations, misstatements (V4.1)
@@ -1452,6 +1527,7 @@ AuditScope/
 ├── security.py               # inventory, log sources, DS rules, controlled exports (V4.5), trials, report (V4.6)
 ├── security_cases.py         # prompt -> case: owner, deadline, outcome, remediation, check (V4.6)
 ├── demo_security.py          # simulated 60-day activity log with planted cases (V4.5), simulated handling (V4.6)
+├── publicdata.py             # the rules and the model on the CERT insider threat data set; command line (V6.2)
 ├── agents.py                 # agent team: plan, specialists, reviewer, runs, record chain, adopt / reject (V5.0)
 ├── agent_tools.py            # the 16 read-only look-ups the agents may use (V5.0)
 ├── llm.py                    # client for a model on this computer, nothing else (V5.0)
@@ -1511,7 +1587,8 @@ AuditScope/
 │   ├── bank_checks.py        #   V4.4: B-01..B-04, X-12, reconciliation, BF-01..BF-03
 │   ├── tokens.py             #   V4.5: token format and masking
 │   ├── sensitive_scan.py     #   V4.5: personal / sensitive data detectors, levels
-│   ├── behaviour.py          #   V4.5: DS-01..DS-07; V5.7: DS-08; V5.9: DS-09
+│   ├── behaviour.py          #   V4.5: DS-01..DS-07; V5.7: DS-08; V5.9: DS-09; V6.2: DS-10, habits
+│   ├── detection.py          #   V6.2: what prompts are worth, against known answers
 │   ├── tracing.py            #   V5.9: marks in cells, fingerprints of rows, how likely a fit is by accident
 │   ├── exposure.py           #   V6.0: whom and what a file concerns
 │   ├── people.py             #   V6.0: people named in bookkeeping summaries
@@ -1521,20 +1598,21 @@ AuditScope/
 │   ├── passwords.py          #   V6.1: passwords that are guessed first
 │   ├── unseen.py             #   V6.1: characters that nobody sees, digits in other forms
 │   ├── risk_ops.py           #   V4.6: case status, rule results, comparing parameters
-│   ├── user_days.py          #   V4.6: unusual user-days (Isolation Forest)
+│   ├── user_days.py          #   V4.6: unusual user-days; V6.2: by how rare each count is for the person
 │   ├── safe_export.py        #   V4.6: text stays text in exported files
 │   ├── grounding.py          #   V5.0: is every figure of a draft in its evidence?
 │   ├── coverage.py           #   V5.1: what no finding covers
 │   ├── agent_score.py        #   V5.1: the answer key and the marking
 │   ├── rating.py             #   V5.2: how strong a finding may sound, from the records it cites
 │   └── reading.py            #   V5.3: is a figure called what the record calls it?
-├── tests/                    # 1,989 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
+├── tests/                    # 2,080 unit + end-to-end tests (fixtures/: V3.11, V4.0, V4.1, V4.2 and V4.3 DB dumps)
 ├── data/templates/           # 7 V3 sample CSVs (simulated group, planted anomalies)
 ├── data/demo_cn/             # 20 generated 华辰科技集团 client files incl. a journal, the consolidation, e-invoices and bank statements (V4)
 ├── data/reference/           # CAS chart of accounts, statement lines (财会〔2019〕6号)
 ├── data/standards/           # cn_standards.json - standards registry and rules
 ├── data/classification.json  # V4.5: example data levels, types and their legal basis
 ├── data/incident_rules.json  # V6.0: the articles on leaks, when each is in force, where it was read
+├── data/public_check.json    # V6.2: the check on public data, counts only
 ├── docs/
 │   ├── CN_REFACTOR_REVIEW.md # V4 review, Standards-to-Feature Mapping, done / not done
 │   ├── AUDIT_RULES_CN.md     # audit business rules (Chinese)
@@ -1604,8 +1682,9 @@ engagement opens for its members only; emergency access, access review; a missin
 file is not replaced unasked), **V5.8** (the engagement files of a team folder
 encrypted for their members; a recovery key), **V5.9** (every export is recorded, numbered
 and marked; a file that was found is traced to its export), **V6.0** (a leak is dealt with:
-whom it concerns, who has to be told and by when, stopped exports, drafts of the letters) and
-**V6.1** (39 attacks on the program itself, and what they found repaired) are delivered.
+whom it concerns, who has to be told and by when, stopped exports, drafts of the letters),
+**V6.1** (39 attacks on the program itself, and what they found repaired) and **V6.2** (the rules
+and the model on public data with known answers, before and after) are delivered.
 
 **Not built yet (P2):** consolidation beyond part 1 (indirect subsidiaries,
 fair-value adjustments and goodwill, dividends, opening retained earnings,
@@ -1617,7 +1696,8 @@ reviewer workflow, the 2026 CAS 30 formats; for data security: reminders by
 e-mail or chat, public holidays in deadlines, a second factor at the sign-in, log rows signed
 with each person's own key, a log server, the key in the operating system's keychain, encryption of the registry and
 of the working copy on a computer, PDF files when an export is traced, keeping and destroying
-client data by its term, letters in English; for the
+client data by its term, letters in English, the rules measured on a real company's log, logs of
+mail and web pages; for the
 agents: a sheet in the working paper, questions to an agent about a finding, measuring on
 real engagements.
 See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
@@ -1635,4 +1715,6 @@ See [`docs/FEATURE_LIST.md`](docs/FEATURE_LIST.md) and
 ## License
 
 [MIT](LICENSE) © 2026 ruitingwang0710-png. Third-party packages listed in
-`requirements.txt` keep their own licenses. 本项目以 MIT 许可证开源。
+`requirements.txt` keep their own licenses. The counts in `data/public_check.json` were made with the
+[Insider Threat Test Dataset](https://doi.org/10.1184/R1/12841247) (CC BY 4.0), which is not included.
+本项目以 MIT 许可证开源。

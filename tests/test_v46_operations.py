@@ -228,8 +228,9 @@ def test_the_model_finds_the_day_under_every_threshold(demo):
     first = r["days"][0]
     assert (first["user"], first["day"]) == ("liqiang", dt.date(2026, 11, 21))
     assert U.ruled(first, res["flags"]) == [] and "夜间或周末" in first["reasons"]
-    top = [x for x in r["days"] if x["top"]]
-    assert any(U.ruled(x, res["flags"]) for x in top)
+    top = [x for x in r["days"] if x["top"]]                      # V6.2: and then planted ones
+    assert len(top) == 6 and all(U.ruled(x, res["flags"]) for x in top[1:4])
+    assert first["score"] > 1.5 * top[1]["score"]
     again = U.score(list(reversed(ev)), None, DS.KNOWN_USERS)
     assert [(x["user"], x["day"], x["score"]) for x in again["days"]] == [
         (x["user"], x["day"], x["score"]) for x in r["days"]]
@@ -241,7 +242,7 @@ def test_the_model_does_not_run_on_too_little():
     ev += [{"at": dt.datetime(2026, 11, 2, 9), "user": "new", "kind": "view"},
            {"at": dt.datetime(2026, 11, 2, 9), "user": "system", "kind": "other"}]
     r = U.score(ev)
-    assert not r["enough"] and r["days"] == [] and r["unjudged"] == ["new"]
+    assert not r["enough"] and r["days"] == [] and r["unjudged"] == ["new"] and r["early"] == 6
 
 
 def test_a_user_day_is_filed_by_hand(demo, reg):

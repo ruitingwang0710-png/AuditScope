@@ -621,7 +621,7 @@ Service     security_cases.py  one function per step (file, assign, decide,
                                its log row
 Engines     risk_ops           matching prompts, status, results, comparing
                                parameter sets (no database, no clock)
-            user_days          features per user-day, Isolation Forest
+            user_days          features per user-day, Isolation Forest (until V6.1, see 5t)
             safe_export        text stays text in xlsx / csv
 Demo        demo_security.py   HANDLING: a fictional team's decisions
 ```
@@ -636,7 +636,7 @@ Demo        demo_security.py   HANDLING: a fictional team's decisions
 | Three outcomes, "explained" apart from "false alarm" | an authorised night export is a good prompt; counting it as false would push the thresholds the wrong way |
 | No rate under 5 decided cases | 100% of one case says nothing |
 | Lost confirmed problems shown beside removed false alarms | fewer prompts alone is not an improvement |
-| Model on deviations from the person's own median, more than usual only | comparing with colleagues produced DS-03's false alarms; a quiet day is no risk |
+| Model on deviations from the person's own median, more than usual only (since V6.2 on how rare the day is for the person, see 5t) | comparing with colleagues produced DS-03's false alarms; a quiet day is no risk |
 | Role and account changes left out of the model | they are rare for everyone, so an Admin's ordinary work topped the list; DS-06 covers them |
 | Model days filed by hand | there is always a top 3%, whether or not anything is wrong |
 | Simulated handling only in memory, marked | invented decisions must not reach a real register |
@@ -1133,6 +1133,70 @@ addresses in a text stay links. A file at the limits keeps the program busy for 
 bank files made for it for about a minute. The controls beside GB/T 22239-2019 are a
 self-assessment; the items were read in a published excerpt, not in the official text. And that no
 known attack gets through does not prove that there is no other: nobody from outside has tried.
+
+## 5t. Architecture (V6.2 - the rules on public data)
+
+```
+UI          pages_publicdata.py the figures, what was changed, what they do not say
+            pages_security.py   an imported log is read once; what the file does not say is
+                                asked: the order of day and month, unknown names of events
+Service     publicdata.py       reads the data set, runs the rules and the model of V6.1 and
+                                of V6.2 on each half, keeps counts (data/public_check.json)
+            security.py         times in other forms, names of events; tells the rules what
+                                has been confirmed as a problem
+Engines     behaviour           habits (DS-02), exports by number (DS-03), first export (DS-10)
+            user_days           how rare a day is for this person
+            detection           the halves, the marking, intervals, the workload
+```
+
+Until now the rules had been tried on a log that I had written myself, together with the cases in
+it. The question here was whether they find anything that somebody else has thought of, and what a
+reviewer has to read for it.
+
+| Choice | Reason |
+|---|---|
+| Data that others made, with their answers: the CERT insider threat data set, release 4.2 | whoever writes the rules cannot write the test as well. The ordinary days of my demo were built not to trip the rules |
+| Two halves of the people, dealt out by a hash of the names, each of the three ways of doing harm by itself | nobody picks who is held back, and both halves have all three |
+| What the records mean here, what counts as right, and the halves were fixed before the first run | each of them can be chosen so that the result looks better |
+| The old rules measured first, and once more beside the new ones at the end | without a "before" the new figures say nothing |
+| The closed half was opened once. Its misses are known now, and the rules stay as they are | a second look would make it part of the tuning |
+| Right is a prompt that rests on at least one record in the answers. Another prompt about the same person is wrong, and counted apart if it comes near | a reviewer who is sent to the right person for ordinary work finds ordinary work. But the answers are narrow: they mark the taking away and not the nights before |
+| Beside who is found: prompts a week for 1,000 people | rules that prompt everybody find everybody |
+| An interval (Wilson) with each share | 30 of 35 is not 86%, it is 71 to 94% |
+| For the model: who is found when a reviewer looks at the same number of days a week | two rankings have no other common measure |
+| Night exports: silent only where the same kind of event came on five earlier nights within 60 days, and this night is no bigger | "often works at night" alone would also cover the night on which everything goes |
+| What was confirmed as a problem is nobody's habit | else five nights of it would buy the sixth |
+| Where rows are unknown, their number is not taken for 0: the exports are counted | "not judged" was honest, but blind to somebody who connects a drive 20 times instead of three |
+| First export: once for a person at most, and only days since the log's first export count | a log that records exports from some day on would prompt everybody on that day |
+| A parameter of 0 switches each change off | the comparison runs one and the same code, and whoever prefers the old behaviour can have it. With all three at 0 the prompts on 2,400 random logs were those of V6.1, apart from what was repaired: engagements restored from the archive, and "0 rows" where a log has none |
+| The score of a day: for each count ln((n+1)/(k+1)), when k of the person's n earlier days had as much, plus the log of how far it is above the highest | it needs no training, no seed and no other people. What happens later does not change it, and the reasons shown are the score itself |
+| The highest 3% of the days, and at most five of one week | 3% of the days of 1,000 people is more than anybody can look at |
+| Counts in the repository, the data not | the download page says CC BY 4.0, an agreement inside the archive forbids passing the data on. The stricter one is followed |
+| A mark of the rules' files is kept with the figures | after any change to them the page says that the figures are about the rules as they were |
+| An unknown name of an event is asked for, not guessed | "Connect" is an export in a list of drives and a sign-in in a list of connections |
+| No link to doi.org on the page, only the number | anybody can register a number that leads to a site of their own, so it cannot be on the list of sites that links may lead to (5s). A test noticed it |
+
+What the first look showed. On the open half V6.1 found 13 of 35 people, all of the kind that takes
+data away at night, with 1,221 prompts. Five of 500 people had 91% of them: they work at night. And
+of the two other kinds nobody was found, for DS-03 needs row counts and the log has none. So there
+were three things to do, and none was a threshold to turn: a habit for the nights, the number of
+exports for the volume, and a rule for somebody who had never exported anything. After that 31 of 35
+were found with 230 prompts. The closed half gave 30 with 249, so the changes did not only fit the
+people I had looked at.
+
+What the change costs. One person whom V6.1 had prompted is missed by V6.2: they had used drives on
+more than a hundred nights before, and on the nights of the harm they did so more often than usual,
+but less than three times as often. Three of the other four who were missed use a drive every day.
+
+Limits: the data is simulated, too, and 7% of its people do harm. The share of right prompts depends
+on that: with a tenth of them and all else the same it would be about 6% instead of 39%. The answers
+mark only part of what was done. Only DS-02, DS-03, DS-10 and the model could be tested. A drive
+that is connected stands for an export here, and what was copied is not known. Both halves come from
+one data set, and nobody has tried the rules on a real company's log. A [review of 131
+machine-learning studies](https://fvv.um.si/rV/arhiv/2026/2026-02-Jurisic-Tomicic-E.html) of these
+data sets says that most use this same release, the less realistic one, and that their good results
+do not carry over to real use. These figures have to be read the same way until the rules have been
+tried elsewhere.
 
 ## 6. V1 MVP implementation boundary
 

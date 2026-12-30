@@ -15,11 +15,12 @@ engagement only what belongs to the workspace):
   泄露处置      what is done about a file that got out: who has to be told, by when,
               and by which article (V6.0, pages_incidents.py)
   操作日志      the access log, its chain check, export
-  行为风险提示   DS-01..DS-09 on this workspace's log, the demo log or another
+  行为风险提示   DS-01..DS-10 on this workspace's log, the demo log or another
               system's log file. From V4.6 run as an operation: cases with
               owner, deadline, outcome and remediation; how each rule does;
               trying parameters before saving them; user-days a model finds;
-              the report for a period
+              the report for a period; how all of it does on public data with known
+              answers (V6.2, pages_publicdata.py)
   攻击自测      the attacks of attacks.py on this program, and the national standard for
               classified protection beside it (V6.1, pages_attacks.py)
 
@@ -41,6 +42,7 @@ import pages_access
 import pages_attacks
 import pages_exports
 import pages_incidents
+import pages_publicdata
 import pages_sealing
 import protect
 import registry
@@ -324,8 +326,7 @@ def _overview(c, ctx: dict) -> None:
     plain = protect.plaintext_counts(c) if c else None
     chain = reg.verify_log()
     st_ = reg.security_settings()
-    res = security.run_rules(security.workspace_events(reg, st_), "live", st_,
-                             {u["username"] for u in reg.list_users()})
+    res = security.workspace_prompts(reg, st_)
     cases, _ = security.case_views(reg, res["flags"], "live", st_)
     todo = [x for x in cases if x["needs_work"]]
     late = sum(x["overdue"] or x["action_overdue"] for x in todo)
@@ -364,7 +365,7 @@ def _overview(c, ctx: dict) -> None:
         "- **应急**：文件流到外面后，在“泄露处置”中逐项办理：涉及多少人、要告诉谁、什么时限，附依据的条文；"
         "可以先停止有关导出；决定不办理的须由另一人同意，由没有参与处置的人结案。\n"
         "- **审计**：登录、查看、导出、查看完整号码、权限变更均写入操作日志，每条用密钥签名并与上一条相连，"
-        "任何改动可定位；DS-01 – DS-09 行为规则提示异常，建案后由他人限期处置，确认的问题跟踪到整改验证。\n"
+        "任何改动可定位；DS-01 – DS-10 行为规则提示异常，建案后由他人限期处置，确认的问题跟踪到整改验证。\n"
         "- **防攻击**：客户文件先检查大小和结构再读取，宏和外部链接不读；页面上的文字不能到外面取图片，也带不走数据；"
         "连续输错密码要等待，长时间无操作会锁定页面；绕过系统改动账号和设置会被发现。“攻击自测”可以随时逐条验证。",
         "**Controls along the data lifecycle:**\n"
@@ -388,7 +389,7 @@ def _overview(c, ctx: dict) -> None:
         "articles. Exports can be stopped meanwhile; leaving something out needs a second "
         "person's consent, and somebody who has not worked on it closes the case.\n"
         "- **Audit**: sign-ins, views, exports, reveals and role changes go to an access log "
-        "whose rows are signed with the key and chained; DS-01 - DS-09 prompt unusual "
+        "whose rows are signed with the key and chained; DS-01 - DS-10 prompt unusual "
         "behaviour, handled as cases by someone else within a deadline and followed until "
         "the remediation is checked.\n"
         "- **Withstand attacks**: the size and structure of a client's file are checked before it "
@@ -676,10 +677,12 @@ def _behaviour(ctx: dict) -> None:
               "Use simulated handling for rule results, trials and the report (a fictional "
               "team, as of 2026-11-30)"), value=True, key="ds_simulated")
     else:
-        events = _file_source()
+        events = _file_source(st_["timezone"])
         if events is None:
             return
-    res = security.run_rules(events, src, st_, known)
+    bad = security.problems(reg, src)
+    res = _of_log(src, "res", _params_of(st_) + str(bad),
+                  lambda: security.run_rules(events, src, st_, known, bad))
     if src == "live":                    # the deadline of a case runs from here
         SC.sync(reg, res["flags"], "live", st_)
     if res["period"]:
@@ -692,18 +695,25 @@ def _behaviour(ctx: dict) -> None:
     Once("ds").said()
     t = st.tabs([L("提示与案件", "Prompts & cases"), L("规则效果", "Rule results"),
                  L("阈值回测", "Try parameters"), L("模型发现", "Found by the model"),
-                 L("运营报告", "Report")], key="ds_tabs")
+                 L("运营报告", "Report"), L("公开数据检验", "Check on public data")],
+                key="ds_tabs")
     with t[0]:
         _coverage(res)
-        _cases(ctx, cases, st_)
+        if cases or any(x["ran"] for x in res["coverage"]):
+            _cases(ctx, cases, st_)
+        else:                                            # V6.2: no prompts is not all is well
+            st.warning(L("这份日志里没有规则能用的记录，所以没有做出任何判断。",
+                         "Nothing in this log is of use to the rules, so nothing was judged."))
     with t[1]:
         _results(judged, simulated)
     with t[2]:
-        _tuning(ctx, events, src, st_, judged, known)
+        _tuning(ctx, events, src, st_, judged, known, bad)
     with t[3]:
         _model(ctx, events, src, st_, res["flags"], cases, known)
     with t[4]:
         _report(ctx, res, judged, src, st_, day, simulated)
+    with t[5]:
+        pages_publicdata.check_tab()
 
 
 def _coverage(res: dict) -> None:
@@ -802,9 +812,9 @@ def _case(ctx: dict, x: dict, st_: dict) -> None:
                  (L("完成人", "Done by"), x["action_done_by"]),
                  (L("验证", "Check"), x["verify_note"]),
                  (L("验证人", "Checked by"), x["verified_by"])]
-        st.dataframe(pd.DataFrame([{L("项目", "Item"): k, L("内容", "Value"): str(v)}
-                                   for k, v in facts if v]), hide_index=True, width="stretch",
-                     height="content")
+        facts = [{L("项目", "Item"): k, L("内容", "Value"): str(v)} for k, v in facts if v]
+        if facts:                                                 # none before it is filed
+            st.dataframe(pd.DataFrame(facts), hide_index=True, width="stretch", height="content")
         if x["user"] and me == x["user"]:
             st.info(L("这条提示涉及你本人，须由其他复核人处理（职责分离）。",
                       "This prompt is about you: another reviewer has to deal with it."))
@@ -941,11 +951,14 @@ PARAM_NAMES = {
     "near_cap_low": ("DS-04 贴近上限比例", "DS-04 share of limit"),
     "near_cap_count": ("DS-04 次数", "DS-04 exports"),
     "escalation_hours": ("DS-06 提权后小时数", "DS-06 hours after"),
-    "reveal_per_day": ("DS-07 每日查看次数", "DS-07 reveals a day")}
+    "reveal_per_day": ("DS-07 每日查看次数", "DS-07 reveals a day"),
+    "night_habit": ("DS-02 几个夜晚算习惯", "DS-02 nights that make a habit"),
+    "export_min_count": ("DS-03 没有行数时的最少次数", "DS-03 fewest exports where rows are unknown"),
+    "first_export_days": ("DS-10 此前没有导出的天数", "DS-10 days before without an export")}
 
 
 def _tuning(ctx: dict, events: list[dict], src: str, st_: dict, cases: list[dict],
-            known) -> None:
+            known, bad: list[tuple]) -> None:
     st.caption(L("先在当前日志上回测，再保存。减少误报是目的，漏掉已确认的问题是代价，两者一起看。",
                  "Try values on the log shown above before saving. Fewer false alarms is the "
                  "aim; losing a confirmed problem is the price: look at both."))
@@ -954,7 +967,8 @@ def _tuning(ctx: dict, events: list[dict], src: str, st_: dict, cases: list[dict
         st.session_state["ds_candidate"] = cand
     cand = st.session_state.get("ds_candidate")
     if cand:
-        r = security.backtest(events, src, st_, cand, cases, known)
+        r = _of_log(src, "trial", _params_of(st_, cases) + str(sorted(cand.items())),
+                    lambda: security.backtest(events, src, st_, cand, cases, known, bad))
         a = st.columns(4)
         a[0].metric(L("提示数", "Prompts"), r["then"], delta=r["then"] - r["now"],
                     delta_color="off")
@@ -980,24 +994,28 @@ def _tuning(ctx: dict, events: list[dict], src: str, st_: dict, cases: list[dict
                        format_func=lambda p: _t(PARAM_NAMES[p]))
     cur = security.rule_params(st_)[par]
     st.dataframe(pd.DataFrame([{
-        L("取值", "Value"): f"{x['value']:g}" + (L("（当前）", " (now)") if x["value"] == cur else ""),
+        L("取值", "Value"): f"{x['value']:g}" + (L("（不使用）", " (not used)")
+                                               if not x["value"] and par in B.UNTIL_V61 else "")
+        + (L("（当前）", " (now)") if x["value"] == cur else ""),
         L("提示数", "Prompts"): x["prompts"], L("新增", "Gained"): x["gained"],
         L("减少", "Lost"): x["lost"], L("其中误报", "of which false alarms"): x["lost_false"],
         L("其中确认问题", "of which confirmed"): x["lost_confirmed"]}
-        for x in security.sweep(events, src, st_, par, cases, known)]),
+        for x in _of_log(src, "sweep", _params_of(st_, cases) + par,
+                         lambda: security.sweep(events, src, st_, par, cases, known, bad))]),
         hide_index=True, width="stretch")
 
 
 # ----------------------------------------------------------------- the model
 def _model(ctx: dict, events: list[dict], src: str, st_: dict, flags: list[dict],
            cases: list[dict], known) -> None:
-    st.caption(L("规则只能发现事先想到的情形。模型（Isolation Forest）把每个人每天的操作与本人平时相比，"
-                 "找出各项都没有超过阈值、但合在一起不寻常的日子。模型总会排出前几名，不代表有问题；"
-                 "由复核人决定是否建案。",
-                 "Rules find what someone thought of. The model (Isolation Forest) compares each "
-                 "person's day with their own usual day and finds days that pass every threshold "
-                 "but are unusual taken together. There is always a top of the list, right or "
-                 "wrong: a reviewer decides what becomes a case."))
+    st.caption(L("规则只能发现事先想到的情形。模型逐日统计每个人的操作，看这样的量在本人以往的日子里有多少见，"
+                 "越少见得分越高，各项相加后排序：每一项都没有超过阈值、但合在一起少见的日子也会排到前面。"
+                 "模型总会排出前几名，不代表有问题；由复核人决定是否建案。",
+                 "Rules find what someone thought of. The model counts what each person did in a "
+                 "day and asks how rare that much is among their own earlier days; the rarer, the "
+                 "higher the score, and the counts are added up. So a day under every threshold "
+                 "can still come first when it is rare taken together. There is always a top of "
+                 "the list, right or wrong: a reviewer decides what becomes a case."))
     key = (src, len(events), str(events[-1]["at"]) if events else "")
     if st.button(L("运行模型", "Run the model"), type="primary", key="ds_model_run"):
         with st.spinner(L("计算中…", "Working…")):
@@ -1016,9 +1034,15 @@ def _model(ctx: dict, events: list[dict], src: str, st_: dict, flags: list[dict]
     top = [x for x in r["days"] if x["top"]]
     ruled = [U.ruled(x, flags) for x in top]
     new = [x for x, by in zip(top, ruled) if not by]
-    st.markdown(L(f"共 {len(r['days'])} 个用户日，列出前 {len(top)} 个；其中 {len(new)} 个规则没有提示。",
-                  f"{len(r['days'])} user-days, the top {len(top)} listed; the rules did not "
-                  f"prompt {len(new)} of them."))
+    d = U.DEFAULTS
+    st.markdown(L(f"共 {len(r['days']):,} 个用户日，建议先看 {len(top)} 个；其中 {len(new)} 个规则没有提示。",
+                  f"{len(r['days']):,} user-days, {len(top)} worth looking at first; the rules did "
+                  f"not prompt {len(new)} of them."))
+    st.caption(L(f"取得分最高的 {d['top_share']:.0%}，且每周不超过 {d['per_week']} 个。每人最初 {d['min_days']} "
+                 f"个有操作的日子没有以往可比，不评分（共 {r['early']:,} 个）。",
+                 f"The highest {d['top_share']:.0%}, and no more than {d['per_week']} of one week. "
+                 f"A person's first {d['min_days']} active days have nothing to be compared with "
+                 f"and are not scored ({r['early']:,} in all)."))
     st.dataframe(pd.DataFrame([{
         "#": x["rank"], L("用户", "User"): x["user"], L("日期", "Day"): str(x["day"]),
         L("异常分", "Score"): x["score"],
@@ -1062,20 +1086,33 @@ def _report(ctx: dict, res: dict, cases: list[dict], src: str, st_: dict, day: d
                              about=(src, simulated, start, end), eng=None)
 
 
-def _file_source():
+KINDS = {"export": ("导出、拷贝或外发", "Export, copy or sending out"), "login": ("登录", "Sign-in"),
+         "login_failed": ("登录失败", "Failed sign-in"), "view": ("查看", "View"),
+         "reveal": ("查看完整号码", "Full number revealed")}
+ORDERS = {"mdy": ("月/日/年", "month/day/year"), "dmy": ("日/月/年", "day/month/year")}
+
+
+def _file_source(tz: str):
+    """The events of an uploaded log. V6.2: read once, not again at every click."""
     up = st.file_uploader(L("日志文件（CSV / Excel）", "Log file (CSV / Excel)"),
                           type=["csv", "xlsx", "xls"], key="ds_file")
     if not up:
-        st.caption(L("需要至少三列：时间、用户、操作；有行数和单次上限时可运行导出相关规则。"
-                     "可下载演示日志试用。",
-                     "At least three columns: time, user, event; rows and the row limit "
-                     "enable the export rules. Try the demo log."))
+        st.session_state.pop("ds_log", None)
+        st.caption(L("需要至少三列：时间、用户、操作。有行数时按行数判断导出量，没有时按次数；有单次上限时还能判断是否"
+                     "贴近上限。可下载演示日志试用。",
+                     "At least three columns: time, user, event. How much was exported is judged "
+                     "by rows where the log gives them, else by the number of exports; with the "
+                     "row limit also exports just under it. Try the demo log."))
         return None
-    try:
-        df = security.read_log_file(up.getvalue(), up.name)
-    except Exception as e:                       # noqa: BLE001 - shown to the user
-        st.error(L(f"无法读取：{e}", f"Cannot read it: {e}"))
-        return None
+    log = st.session_state.get("ds_log") or {}
+    if log.get("id") != up.file_id:
+        try:
+            log = {"id": up.file_id, "df": security.read_log_file(up.getvalue(), up.name)}
+        except Exception as e:                       # noqa: BLE001 - shown to the user
+            st.error(L(f"无法读取：{e}", f"Cannot read it: {e}"))
+            return None
+        st.session_state["ds_log"] = log
+    df = log["df"]
     sug = security.suggest_columns(df)
     cols = ["—"] + list(df.columns)
     mapping = {}
@@ -1086,15 +1123,89 @@ def _file_source():
                                      index=cols.index(cur) if cur in cols else 0,
                                      key=f"ds_map_{f}")
         mapping[f] = None if pick == "—" else pick
-    try:
-        events, info = security.file_events(df, mapping)
-    except ValueError as e:
-        st.warning(str(e))
-        return None
+    every = None
+    if not mapping["kind"]:
+        every = st.selectbox(
+            L("没有“操作”列：每一行都是", "No column for the event: every row is"), list(KINDS), None,
+            format_func=lambda k: _t(KINDS[k]), key="ds_every",
+            help=L("有些日志一份只记一种操作，例如 U 盘拷贝记录。",
+                   "Some logs hold one kind of event only, such as a list of files copied to "
+                   "drives."))
+    order, names = log.get("order"), log.get("names") or {}      # chosen below, for this file
+    key = (up.file_id, *mapping.values(), tz, every, order, *sorted(names.items()))
+    if log.get("key") != key:
+        try:
+            log["events"], log["info"] = security.file_events(df, mapping, tz, every, order, names)
+        except ValueError as e:
+            st.warning(str(e))
+            return None
+        log["key"] = key
+    events, info = log["events"], log["info"]
+    if info["order"]:
+        want = st.radio(L("日期的写法", "Dates are written"), list(ORDERS),
+                        list(ORDERS).index(info["order"]), horizontal=True,
+                        format_func=lambda k: _t(ORDERS[k]), key=f"ds_order_{up.file_id}",
+                        help=None if info["sure"] else L(
+                            "从日志本身看不出来，请确认。", "The log itself does not tell: please check."))
+        if want != info["order"]:
+            log["order"] = want
+            st.rerun()
+    if info["unknown"]:
+        want = _unknown_names(info, up.file_id, mapping["kind"])
+        if want != names:
+            log["names"] = want
+            st.rerun()
     st.caption(L(f"读取 {len(events):,} 条，跳过 {info['skipped']} 条（没有有效的时间，或用户为空）；操作类型：",
                  f"{len(events):,} events read, {info['skipped']} skipped (no valid time or user); "
-                 f"event kinds: ") + "、".join(f"{k} {v}" for k, v in sorted(info["kinds"].items())))
+                 f"event kinds: ") + "、".join(f"{k} {v}" for k, v in sorted(info["kinds"].items()))
+               + (L(f"。{info['zoned']:,} 条的时间带时区，已换算为 {tz}",
+                    f". {info['zoned']:,} times had a zone and were converted to {tz}")
+                  if info["zoned"] else ""))
     return events
+
+
+def _unknown_names(info: dict, file_id: str, column: str) -> dict[str, str]:
+    """V6.2: names of events that say nothing to this program were counted as "other" and lost."""
+    names, out = list(info["unknown"].items()), {}
+    n = sum(info["unknown"].values())
+    with st.expander(L(f"没有认出的操作名称：{len(names):,} 种，{n:,} 条",
+                       f"Event names not recognised: {len(names):,}, in {n:,} rows"),
+                     expanded=not info["kinds"].keys() & {"export", "reveal"}):
+        st.caption(L("指定它们算哪一种操作，规则才能用上；不指定的只说明这个人当天有操作。",
+                     "Say what they are, or the rules cannot use them: a name left out only shows "
+                     "that the person was active."))
+        grid = st.columns(3)
+        for i, (name, k) in enumerate(names[:12]):
+            kind = grid[i % 3].selectbox(
+                literal(" ".join(name.split())[:60]) + L(f"（{k:,} 条）", f" ({k:,})"),
+                list(KINDS), None,
+                format_func=lambda v: _t(KINDS[v]), key=f"ds_name_{file_id}_{column}_{name}",
+                placeholder=L("不使用", "Not used"))
+            if kind:
+                out[name] = kind
+        if len(names) > 12:
+            st.caption(L(f"只列出最多的 12 种，另有 {len(names) - 12:,} 种。种类很多时，“操作”可能选错了列。",
+                         f"The 12 most frequent are listed, {len(names) - 12:,} are not. So many "
+                         f"may mean that the wrong column was chosen for the event."))
+    return out
+
+
+def _params_of(st_: dict, cases: list[dict] = ()) -> str:
+    """What prompts depend on besides the log, and with cases, what has been decided about them."""
+    return str((sorted(security.rule_params(st_).items()),
+                [(x["flag_key"], x.get("outcome")) for x in cases if x.get("outcome")]))
+
+
+def _of_log(src: str, what: str, key: str, make):
+    """What was worked out from an imported log is kept until something it depends on changes
+    (V6.2): a company's log has a million rows, and every click asks for all of this."""
+    log = st.session_state.get("ds_log") if src == "file" else None
+    if not log:
+        return make()
+    kept, key = log.setdefault("kept", {}), (log["key"], key)
+    if what not in kept or kept[what][0] != key:
+        kept[what] = key, make()
+    return kept[what][1]
 
 
 def _params(ctx: dict, st_: dict) -> dict | None:
@@ -1128,6 +1239,23 @@ def _params(ctx: dict, st_: dict) -> dict | None:
                                                 0.5, 0.99, float(p["near_cap_low"]), step=0.01)
         new["reveal_per_day"] = d[2].number_input("DS-07 " + L("每日查看次数", "reveals a day"),
                                                   1, 500, int(p["reveal_per_day"]))
+        q = st.columns(3)
+        off = L("0 = 不使用", "0 = not used")
+        new["night_habit"] = q[0].number_input(
+            _t(PARAM_NAMES["night_habit"]), 0, 60, int(p["night_habit"]), help=off + L(
+                "。本人 60 天内已有这么多个夜晚导出过、且这一晚的量与平时相当，就不再提示；"
+                "被确认为问题的夜晚不算。", ". Not prompted when this person exported on so many "
+                "nights within 60 days, and no more than usual. Nights confirmed as a problem "
+                "do not count."))
+        new["export_min_count"] = q[1].number_input(
+            _t(PARAM_NAMES["export_min_count"]), 0, 500, int(p["export_min_count"]), help=off + L(
+                "。日志没有给出行数的导出，按每天的次数与本人平时比较。",
+                ". Exports without a row count in the log are compared by their number a day."))
+        new["first_export_days"] = q[2].number_input(
+            _t(PARAM_NAMES["first_export_days"]), 0, 365, int(p["first_export_days"]),
+            help=off + L("。在这么多个日子里有操作、却从没有导出过的人，第一次导出时提示。",
+                         ". Prompts the first export of somebody who worked on so many days "
+                         "without any."))
         new["peer_fallback"] = st.checkbox(
             L("DS-03：本人历史不足时与其他用户比较（演示中会把正常的大量导出者误报）",
               "DS-03: compare with colleagues when a user has too little history (flags "

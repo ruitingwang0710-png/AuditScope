@@ -936,7 +936,7 @@ review keeps its status and has no outcome.
 | Field | Type | Notes |
 |---|---|---|
 | flag_key | TEXT PK | source \| rule \| user \| start (`live`, `demo` or `file`); also the `object` of the case's rows in access_log |
-| subject / rule | TEXT | who the prompt is about; DS-01..DS-09, or DS-ML for a user-day the model found |
+| subject / rule | TEXT | who the prompt is about; DS-01..DS-10, or DS-ML for a user-day the model found |
 | status | TEXT | Open / Under review / Cleared / Escalated (action not yet checked) / Closed |
 | rationale / reviewed_by / reviewed_at | TEXT | the decision; never by the subject |
 | severity, message, message_en, at, until, events | TEXT / INTEGER | snapshot of the prompt (`at`, `until` local time) |
@@ -950,14 +950,31 @@ review keeps its status and has no outcome.
 ### security_settings (V4.5)
 
 `export_cap` (rows per export, default 10,000), `timezone` (default
-Asia/Shanghai, for the night window), `rule_params` (changes to the DS
-defaults), `case_sla_days` (V4.6: working days to decide, High 1 / Medium 3 /
+Asia/Shanghai, for the night window and, V6.2, for the times of an imported log), `rule_params`
+(changes to the DS defaults; V6.2 adds `night_habit`, `export_min_count` and
+`first_export_days`, 0 for not used), `case_sla_days` (V4.6: working days to decide, High 1 / Medium 3 /
 Low 5), `access_review_days` (V5.7: days after which an access is due for review,
 90), `unused_access_days` (V5.7: days without opening the engagement that are
 pointed out, 60), `incident_hours` (V6.0: the firm's own target after a leak, where the rules
 give no time, 24; 1 to 168) and `idle_minutes` (V6.1: minutes without a click until the page is
 covered, 15; 5 to 60; four times as many until the sign-out); changes are logged, and a value that
 the log does not know is pointed out (V6.1).
+
+### data/public_check.json (V6.2)
+
+How the rules and the model did on the public data set, written by `python publicdata.py <folder>
+--out data/public_check.json`. Counts only: no record, name or id of the data set.
+
+| Field | Notes |
+|---|---|
+| release / made | release of the data set; day of the check |
+| days, people, events, insiders, exports, exporters | what the data set has, as this program reads it |
+| around | days before the harm from which a wrong prompt about an insider is counted apart (30) |
+| code | first 8 characters of the SHA-256 of `engines/behaviour.py` and `engines/user_days.py`: the page warns when they are no longer the files that were checked |
+| halves.open / halves.held | people, insiders, and the four below |
+| ... rules.6.1 / rules.6.2 | prompts, right, around, precision, per_week (for 1,000 people), cases, found, near, delay (median days), scenarios (cases and found for each way of doing harm), rules (prompts, right and found for each rule) |
+| ... model.6.1 / model.6.2 | for 6, 10, 20 and 50 user-days a week per 1,000 people: looked, right, found, beyond (found, and missed by the rules of V6.2) |
+| ... gained / lost | insiders found by the new rules only, by the old ones only |
 
 ## Team folder layout (V3.11)
 

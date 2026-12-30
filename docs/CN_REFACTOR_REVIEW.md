@@ -344,7 +344,7 @@ XML 格式；系统同时读取网银导出的 Excel / CSV。对方名称比较�
 | 处置后又有新活动时重新提醒；参数变化后案件保留 | `engines/risk_ops.py`、`security_cases.sync` | `test_activity_after_a_decision_comes_back`、`test_a_case_survives_a_parameter_change` |
 | 规则效果，处置不足 5 件不给比率 | `engines/risk_ops.metrics` | `test_rates_need_enough_cases` |
 | 阈值回测：减少的误报与漏掉的确认问题 | `security.backtest`、`security.sweep` | `test_a_trial_shows_what_would_be_lost` |
-| 异常用户日（Isolation Forest） | `engines/user_days.py` | `test_the_model_finds_the_day_under_every_threshold` |
+| 异常用户日（V6.1 及以前用 Isolation Forest，V6.2 起按在本人以往日子里有多少见） | `engines/user_days.py` | `test_the_model_finds_the_day_under_every_threshold` |
 | 期间运营报告 | `security.ops_report` | `test_the_report_rebuilds_the_position_at_the_end` |
 | 导出文件中的文本不会变成公式；隐藏不记日志的表格下载按钮 | `engines/safe_export.py`、`main.py` | `test_text_stays_text_in_exports`、浏览器检查 |
 
@@ -555,6 +555,29 @@ V5.9 能查出外流的是哪一次导出，查到之后要告诉谁、什么时
 | 智能体的发现中有网址或邮箱时标出，看过以后才能采用 | `screen.addresses`、`pages_agents.py` | `test_a_finding_with_an_address_waits_for_a_look` |
 | 执行时再查一次角色，不只是隐藏按钮；工作区的文件只有本人的电脑账户能读 | `registry._admin_only`、`_own_only` | `test_what_only_an_administrator_can_do`、`test_nobody_else_on_the_computer_reads_the_files` |
 | 更正：模块 4 的“只显示超过阈值的变动”从 V4.1 起一直不起作用 | `pages_p1.py` | `test_a_switch_stays_where_it_was_put`（`test_v561_choices.py`） |
+
+### 已完成（V6.2）：用公开数据检验规则
+
+此前的行为规则只在自己编写的演示日志上试过，“9 个案例全部找到、没有误报”只能说明规则按设计运行。V6.2 用别人制作、自带答案的公开数据
+（Insider Threat Test Dataset 第 4.2 版，Carnegie Mellon University，CC BY 4.0，DOI 10.1184/R1/12841247）检验同一套规则和模型。
+先把人分成两半，只看一半改规则；另一半封存，规则定稿后打开一次。封存的 35 名作案者中，V6.1 找到 15 人、提示 1,359 条；V6.2 找到 30 人、
+提示 249 条。没有新增依赖。数据集不在本仓库中，只保存汇总的数字。
+
+| 功能 | 位置 | 测试（`tests/test_v62_*.py`） |
+|---|---|---|
+| 检验程序：读取数据集，V6.1 与 V6.2 的规则和模型在两半上各测一次，只保存汇总数字 | `publicdata.py`、`data/public_check.json` | `test_what_the_files_are_read_as`、`test_the_whole_check`、`test_no_name_and_no_id_gets_into_the_figures`、`test_the_command_line` |
+| 分成两半、判断对错、95% 区间、每周工作量 | `engines/detection.py` | `test_people_are_dealt_out_by_a_hash_of_their_names`、`test_a_prompt_is_right_when_it_rests_on_what_was_done`、`test_the_interval_of_a_share`、`test_a_reviewer_who_looks_at_so_many_a_week` |
+| 结果页：新旧对照、每条规则、改了什么、不能说明什么；规则再改动时提示数字已过时 | `pages_publicdata.py` | `test_the_page_shows_them`、`test_figures_of_other_rules_are_called_so`、`test_nobody_of_the_data_set_is_named` |
+| DS-02：与本人的习惯相当的夜晚不再提示，量明显更大的仍提示 | `behaviour._usual_night`、`ds02` | `test_a_night_like_the_others_is_not_prompted`、`test_a_night_with_far_more_than_usual_is_prompted`、`test_a_habit_is_one_of_a_kind` |
+| DS-03：日志没有行数时按导出次数判断 | `behaviour.ds03` | `test_exports_without_rows_are_judged_by_their_number`、`test_where_rows_are_known_they_decide` |
+| DS-10：长期没有导出的人首次导出 | `behaviour.ds10` | `test_the_first_export_of_somebody_long_active_without_any`、`test_days_before_the_first_export_in_the_log_show_nothing` |
+| 确认为问题的夜晚和日子不算习惯 | `security.problems`、`behaviour.run` | `test_what_was_confirmed_as_a_problem_is_nobodys_habit`、`test_a_confirmed_case_brings_the_later_nights_back` |
+| 三个新参数为 0 时，规则与 V6.1 相同 | `behaviour.UNTIL_V61` | `test_the_rules_of_v61_are_the_new_ones_with_three_values` |
+| 模型：按这样的量在本人以往的日子里有多少见评分，每周最多建议 5 个 | `engines/user_days.py` | `test_what_a_day_scores`、`test_what_comes_later_changes_no_score`、`test_the_days_suggested_are_few_in_a_week_and_few_in_all` |
+| 导入其他系统的日志：时区、秒数、日月顺序、只有一种操作的文件、不认识的操作名称 | `security.log_times`、`file_events`、`pages_security._file_source` | `test_a_time_is_read_as_what_it_says`、`test_whether_the_day_or_the_month_comes_first`、`test_names_of_events_that_say_nothing_to_this_program`、`test_the_page_asks_what_unknown_names_are` |
+| 导入的日志只读取一次，不再每次点击都重读 | `pages_security._of_log` | `test_the_page_reads_a_log_once`、`test_a_log_of_a_companys_size` |
+| 更正：项目归档后有人打开过、再恢复，模块 15 和项目概览打不开（从 V4.5 起） | `behaviour.ds05` | `test_an_engagement_that_was_archived_looked_at_and_restored`、`test_an_engagement_restored_after_a_look_at_it` |
+| 更正：没有行数的导出曾写成“共 0 行”；规则用不上的日志曾显示“没有行为风险提示” | `behaviour._exported`、`pages_security._behaviour` | `test_the_other_rules_do_not_call_unknown_rows_none`、`test_the_page_asks_what_unknown_names_are` |
 
 ### 未完成
 

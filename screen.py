@@ -31,7 +31,8 @@ import re
 # Sites that the program's own references lead to; nobody can collect data there.
 OWN = ("www.gov.cn", "www.cac.gov.cn", "www.mof.gov.cn", "kjs.mof.gov.cn", "m.mof.gov.cn",
        "policy.mofcom.gov.cn", "std.samr.gov.cn", "www.cicpa.org.cn", "www.casc.org.cn",
-       "cwe.mitre.org", "genai.owasp.org")
+       "cwe.mitre.org", "genai.owasp.org", "www.sei.cmu.edu")
+# Not doi.org: whoever registers a number there decides where it leads.
 
 # With the "/" behind it. Without one the name can go on in ways that a browser reads as a dot or
 # leaves out: www.gov.cn\u3002evil.example is a computer of evil.example.

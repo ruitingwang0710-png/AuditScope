@@ -80,7 +80,7 @@ TAB_ICON = LOGO_SVG.replace('fill="#ffffff" fill-opacity=".12"', 'fill="#17466f"
 
 screen.install()                             # V6.1: before anything is shown
 st.set_page_config(page_title="AuditScope", page_icon=TAB_ICON, layout="wide")
-APP_VERSION = "6.1.0"
+APP_VERSION = "6.2.0"
 st.session_state["_run_at"] = time.monotonic()         # when this click came: pages_cn.Once
 
 # ============================================================ Language + display labels

@@ -30,11 +30,15 @@ prompt is about reviews it (security_cases.py).
 
   DS-01  repeated failed sign-ins for one name in a short window; High when a
          successful sign-in follows (the password may have been guessed)
-  DS-02  exports or full-number reveals at night
+  DS-02  exports or full-number reveals at night; not where such nights are
+         usual for this person and this one is no bigger than they are (V6.2:
+         on public data five of 500 people had nine in ten of the night prompts,
+         for ordinary work). The first nights always prompt
   DS-03  a day's exported rows far above the person's own usual day; with
          too little history of their own the day is reported as not judged
          (comparing with colleagues, peer_fallback, flagged a heavy but
-         normal exporter in the demo's first week)
+         normal exporter in the demo's first week). Exports whose row count
+         the log does not give are judged by their number (V6.2)
   DS-04  exports repeatedly just under the per-export row limit
   DS-05  activity by a deactivated user; activity in an archived engagement;
          activity in an engagement by somebody who could not open it (V5.7)
@@ -47,13 +51,22 @@ prompt is about reviews it (security_cases.py).
          else looks at it every time
   DS-09  an exported file was found outside (V5.9, exports.py): a prompt for the
          person who had exported it, not a finding against them
+  DS-10  the first export by somebody long active without any (V6.2): once for
+         a person at most. DS-03 cannot judge them, they have no usual day. Only
+         the days from the log's first export on count: before it nothing shows
+         that exports were recorded at all
 
-Thresholds are example parameters (DEFAULTS), not a standard.
+What a reviewer has confirmed as a problem is nobody's habit: such nights and days
+do not count as usual (problems, V6.2). Else five nights of it would buy the sixth.
+
+Thresholds are example parameters (DEFAULTS), not a standard. UNTIL_V61 are the
+values with which the rules are those of V6.1, for comparisons (publicdata.py).
 """
 from __future__ import annotations
 
 import datetime as dt
 import statistics
+from bisect import bisect_left
 from collections import defaultdict
 
 RULES = {
@@ -68,6 +81,8 @@ RULES = {
     "DS-08": ("临时进入项目、给自己授权或使用恢复密钥", "Emergency access, access given to oneself or "
               "use of the recovery key", "Medium"),
     "DS-09": ("导出的文件在外部被发现", "An exported file was found outside", "High"),
+    "DS-10": ("一直没有导出的人首次导出", "First export by somebody long active without any",
+              "Medium"),
 }
 DEFAULTS = {
     "fail_count": 5, "fail_window_min": 15, "success_after_min": 30,
@@ -76,7 +91,9 @@ DEFAULTS = {
     "baseline_lookback_days": 60, "peer_fallback": False,
     "near_cap_low": 0.9, "near_cap_count": 3, "near_cap_days": 7,
     "escalation_hours": 24, "reveal_per_day": 10,
+    "night_habit": 5, "export_min_count": 5, "first_export_days": 20,
 }
+UNTIL_V61 = {"night_habit": 0, "export_min_count": 0, "first_export_days": 0}
 ROLE_RANK = {"Preparer": 1, "Reviewer": 2, "Admin": 3}
 SENSITIVE = ("export", "reveal")
 
@@ -117,6 +134,29 @@ def _clusters(times: list[dt.datetime], window: dt.timedelta, need: int) -> list
     return out
 
 
+def _before(days: list[dt.date], day: dt.date, p: dict) -> list[dt.date]:
+    """The days before one and within the look back, of a sorted list."""
+    look = dt.timedelta(days=p["baseline_lookback_days"])
+    return days[bisect_left(days, day - look):bisect_left(days, day)]
+
+
+def _rows(events: list[dict]) -> int:
+    return sum(e.get("rows") or 0 for e in events)
+
+
+def _uncounted(events: list[dict]) -> int:
+    """Exports of which the log does not say how many rows they had."""
+    return sum(e["kind"] == "export" and e.get("rows") is None for e in events)
+
+
+def _exported(events: list[dict]) -> tuple[str, str]:
+    """How much, as far as the log says it: no row count is not none."""
+    n, rows = sum(e["kind"] == "export" for e in events), _rows(events)
+    if n and n == _uncounted(events):
+        return f"导出 {n} 次（日志没有行数）", f"{n} export(s) without a row count in the log"
+    return f"导出 {n} 次共 {rows:,} 行", f"{rows:,} rows exported"
+
+
 # ----------------------------------------------------------------- rules
 def ds01(events: list[dict], p: dict, known_users: set[str] | None = None) -> list[dict]:
     out = []
@@ -145,67 +185,107 @@ def ds01(events: list[dict], p: dict, known_users: set[str] | None = None) -> li
     return out
 
 
-def ds02(events: list[dict], p: dict) -> list[dict]:
-    out = []
+def _usual_night(evs: list[dict], before: list[list[dict]], p: dict) -> bool:
+    """Such nights are usual for this person, in kind and in size."""
+    need = p["night_habit"]
+    kinds = {e["kind"] for e in evs}
+    if not need or any(sum(any(e["kind"] == k for e in n) for n in before) < need for k in kinds):
+        return False
+    if "export" not in kinds:
+        return True                                      # many reveals are for DS-07
+    before = [n for n in before if any(e["kind"] == "export" for e in n)]
+    return not any(least and size(evs) >= least and size(evs) >= p["export_multiple"]
+                   * statistics.median(map(size, before))
+                   for size, least in ((_rows, p["night_rows_high"]),
+                                       (_uncounted, p["export_min_count"])))
+
+
+def ds02(events: list[dict], p: dict, usual=lambda evs: True) -> tuple[list[dict], list[tuple]]:
+    """Returns prompts and the (user, night) passed over as usual for them."""
+    out, passed = [], []
     groups = defaultdict(list)
     for e in events:
         if e["kind"] in SENSITIVE and _night(e["at"], p):
             groups[(e["user"], _work_day(e["at"], p))].append(e)
-    for (user, _day), evs in sorted(groups.items(), key=lambda x: x[1][0]["at"]):
-        rows = sum(e.get("rows") or 0 for e in evs)
+    nights = defaultdict(list)
+    for (user, day), evs in sorted(groups.items(), key=lambda x: x[0][1]):
+        if usual(evs):
+            nights[user].append(day)
+    for (user, day), evs in sorted(groups.items(), key=lambda x: x[1][0]["at"]):
+        before = [groups[(user, d)] for d in _before(nights[user], day, p)]
+        if _usual_night(evs, before, p):
+            passed.append((user, day))
+            continue
+        rows = _rows(evs)
         rev = sum(1 for e in evs if e["kind"] == "reveal")
         parts = []
         if rows or any(e["kind"] == "export" for e in evs):
-            parts.append(f"导出 {sum(1 for e in evs if e['kind'] == 'export')} 次共 {rows:,} 行")
+            parts.append(_exported(evs)[0])
         if rev:
             parts.append(f"查看完整号码 {rev} 次")
         msg = (f"{evs[0]['at']:%m-%d %H:%M} 起（{p['night_start']}:00 至次日 "
                f"{p['night_end']}:00 之间）" + "，".join(parts))
         msg_en = (f"From {evs[0]['at']:%m-%d %H:%M} (between {p['night_start']}:00 and "
-                  f"{p['night_end']}:00): {rows:,} rows exported, {rev} reveal(s)")
+                  f"{p['night_end']}:00): {_exported(evs)[1]}, {rev} reveal(s)")
         sev = "High" if rows >= p["night_rows_high"] or rev else "Medium"
         out.append(_flag("DS-02", user, evs[0]["at"], evs, msg, sev, msg_en))
-    return out
+    return out, passed
 
 
-def ds03(events: list[dict], p: dict) -> tuple[list[dict], list[str]]:
+def ds03(events: list[dict], p: dict,
+         usual=lambda evs: True) -> tuple[list[dict], list[str]]:
     """Returns prompts and the user-days that could not be judged (too little history)."""
     out, unjudged = [], []
-    days: dict[str, dict[dt.date, list[dict]]] = defaultdict(lambda: defaultdict(list))
+    said, silent = (defaultdict(lambda: defaultdict(list)) for _ in range(2))
     for e in events:
-        if e["kind"] == "export" and (e.get("rows") or 0) > 0:
-            days[e["user"]][e["at"].date()].append(e)
-    look = dt.timedelta(days=p["baseline_lookback_days"])
-    totals = {u: {d: sum(e["rows"] for e in evs) for d, evs in ds.items()}
-              for u, ds in days.items()}
-    for user, ds in days.items():
-        for d in sorted(ds):
-            total = totals[user][d]
-            if total < p["export_min_rows"]:
-                continue
-            own = [v for k, v in totals[user].items() if d - look <= k < d]
-            if len(own) >= p["baseline_days"]:
-                base, whose = statistics.median(own), "本人"
-            elif not p["peer_fallback"]:
-                unjudged.append(f"{user} {d}")       # too little history of their own
-                continue
-            else:
-                peers = [v for u, t in totals.items() if u != user
-                         for k, v in t.items() if d - look <= k < d]
-                if len(peers) < p["baseline_days"]:
-                    unjudged.append(f"{user} {d}")
+        if e["kind"] == "export":
+            if (e.get("rows") or 0) > 0:
+                said[e["user"]][e["at"].date()].append(e)
+            elif e.get("rows") is None and p["export_min_count"]:
+                silent[e["user"]][e["at"].date()].append(e)
+    told = set()                                     # one prompt for a day, by rows if they say so
+    for days, size, least in ((said, _rows, p["export_min_rows"]),
+                              (silent, len, p["export_min_count"])):
+        totals = {u: {d: size(evs) for d, evs in ds.items()} for u, ds in days.items()}
+        ordinary = {u: sorted(d for d, evs in ds.items() if usual(evs)) for u, ds in days.items()}
+        for user, ds in days.items():
+            for d in sorted(ds):
+                total, evs = totals[user][d], ds[d]
+                if total < least or (user, d) in told:
                     continue
-                base, whose = statistics.median(peers), "其他用户"
-            if total >= p["export_multiple"] * base:
-                evs = ds[d]
-                out.append(_flag(
-                    "DS-03", user, evs[0]["at"], evs,
-                    f"{d} 导出 {len(evs)} 次共 {total:,} 行，是{whose}平时单日导出量（中位数 "
-                    f"{base:,.0f} 行）的 {total / base:.1f} 倍",
-                    msg_en=f"{d}: {len(evs)} exports, {total:,} rows - {total / base:.1f} times "
-                           f"the {'user' if whose == '本人' else 'colleagues'}' usual day "
-                           f"(median {base:,.0f})"))
+                own = [totals[user][k] for k in _before(ordinary[user], d, p)]
+                if len(own) >= p["baseline_days"]:
+                    base, whose = statistics.median(own), "本人"
+                elif not p["peer_fallback"]:
+                    unjudged.append(f"{user} {d}")       # too little history of their own
+                    continue
+                else:
+                    peers = [totals[u][k] for u in totals if u != user
+                             for k in _before(ordinary[u], d, p)]
+                    if len(peers) < p["baseline_days"]:
+                        unjudged.append(f"{user} {d}")
+                        continue
+                    base, whose = statistics.median(peers), "其他用户"
+                if total >= p["export_multiple"] * base:
+                    told.add((user, d))
+                    out.append(_unusual_day(user, d, evs, total, base, whose, size is len))
     return out, unjudged
+
+
+def _unusual_day(user: str, d: dt.date, evs: list[dict], total: int, base: float, whose: str,
+                 counted: bool) -> dict:
+    who = "user's" if whose == "本人" else "colleagues'"
+    if counted:                               # how much it was is not known: less certain
+        return _flag("DS-03", user, evs[0]["at"], evs,
+                     f"{d} 导出 {total} 次（日志没有行数，按次数比较），是{whose}平时单日次数（中位数 "
+                     f"{base:g} 次）的 {total / base:.1f} 倍", "Medium",
+                     f"{d}: {total} exports (the log gives no rows, so their number is compared) "
+                     f"- {total / base:.1f} times the {who} usual day (median {base:g})")
+    return _flag("DS-03", user, evs[0]["at"], evs,
+                 f"{d} 导出 {len(evs)} 次共 {total:,} 行，是{whose}平时单日导出量（中位数 "
+                 f"{base:,.0f} 行）的 {total / base:.1f} 倍",
+                 msg_en=f"{d}: {len(evs)} exports, {total:,} rows - {total / base:.1f} times "
+                        f"the {who} usual day (median {base:,.0f})")
 
 
 def ds04(events: list[dict], p: dict) -> list[dict]:
@@ -245,7 +325,7 @@ def ds05(events: list[dict], p: dict) -> list[dict]:
         elif k == "activate" and e.get("target"):
             off.pop(e["target"], None)
         elif k == "archive" and e.get("target"):
-            archived[str(e["target"])] = e["at"]
+            archived.setdefault(str(e["target"]), e["at"])      # once more changes nothing
         elif k == "unarchive" and e.get("target"):
             archived.pop(str(e["target"]), None)
         elif k != "login_failed":
@@ -256,7 +336,8 @@ def ds05(events: list[dict], p: dict) -> list[dict]:
             elif e.get("member") is False and k in ("view", *SENSITIVE):
                 outside[e["user"]].append(e)
             elif e.get("engagement") is not None and str(e["engagement"]) in archived:
-                in_archived[(e["user"], str(e["engagement"]))].append(e)
+                eng = str(e["engagement"])                # with the time: it may be restored later
+                in_archived[(e["user"], eng, archived[eng])].append(e)
     for (user, since), evs in after_off.items():
         kinds = sorted({e["kind"] for e in evs})
         out.append(_flag("DS-05", user, evs[0]["at"], evs,
@@ -273,10 +354,10 @@ def ds05(events: list[dict], p: dict) -> list[dict]:
                          "High", f"No member of engagement {', '.join(where)}, yet {len(evs)} "
                                  f"events from {evs[0]['at']:%m-%d %H:%M} ({', '.join(kinds)}): "
                                  f"perhaps a version that does not check access"))
-    for (user, eng), evs in in_archived.items():
+    for (user, eng, since), evs in in_archived.items():
         out.append(_flag("DS-05", user, evs[0]["at"], evs,
-                         f"项目 {eng} 已于 {archived[eng]:%m-%d} 归档，之后仍被访问 {len(evs)} 次",
-                         "Medium", f"Engagement {eng} archived {archived[eng]:%m-%d}; accessed "
+                         f"项目 {eng} 已于 {since:%m-%d} 归档，之后仍被访问 {len(evs)} 次",
+                         "Medium", f"Engagement {eng} archived {since:%m-%d}; accessed "
                                    f"{len(evs)} times since"))
     return out
 
@@ -300,17 +381,16 @@ def ds06(events: list[dict], p: dict) -> list[dict]:
         after = [x for x in evs if x["user"] == who and x["kind"] in SENSITIVE
                  and e["at"] < x["at"] <= e["at"] + window]
         if self_change or (raised and after):
-            rows = sum(x.get("rows") or 0 for x in after)
             rev = sum(1 for x in after if x["kind"] == "reveal")
             msg = (f"{e['at']:%m-%d %H:%M} {e['user']} 将 {who} 的角色改为 {new}"
                    + ("（本人修改自己的权限）" if self_change else "")
-                   + (f"；此后 {p['escalation_hours']} 小时内导出 {rows:,} 行、查看完整号码 {rev} 次"
+                   + (f"；此后 {p['escalation_hours']} 小时内{_exported(after)[0]}、查看完整号码 {rev} 次"
                       if after else ""))
             out.append(_flag("DS-06", who, e["at"], [e] + after, msg,
                              msg_en=f"{e['at']:%m-%d %H:%M} {e['user']} set {who}'s role to {new}"
                                     + (" (own role)" if self_change else "")
-                                    + (f"; within {p['escalation_hours']} h: {rows:,} rows "
-                                       f"exported, {rev} reveal(s)" if after else "")))
+                                    + (f"; within {p['escalation_hours']} h: "
+                                       f"{_exported(after)[1]}, {rev} reveal(s)" if after else "")))
     return out
 
 
@@ -355,16 +435,15 @@ def ds08(events: list[dict], p: dict) -> list[dict]:
                and x["kind"] in ("view", *SENSITIVE) and e["at"] <= x["at"]
                and (end is None or x["at"] <= end)]
         n = {k: sum(x["kind"] == k for x in did) for k in ("view", *SENSITIVE)}
-        rows = sum(x.get("rows") or 0 for x in did)
         out.append(_flag(
             "DS-08", who, e["at"], [e] + did,
             f"{e['at']:%m-%d %H:%M} 临时进入项目 {eng}" + (f"（至 {end:%m-%d %H:%M}）" if end else "")
-            + f"，理由：{why}。期间打开模块 {n['view']} 次，导出 {n['export']} 次共 {rows:,} 行",
+            + f"，理由：{why}。期间打开模块 {n['view']} 次，{_exported(did)[0]}",
             "High" if n["export"] or n["reveal"] else "Medium",
             f"{e['at']:%m-%d %H:%M} emergency access to engagement {eng}"
             + (f" (until {end:%m-%d %H:%M})" if end else "")
-            + f". Reason: {why}. Meanwhile {n['view']} modules opened, {n['export']} export(s), "
-              f"{rows:,} rows"))
+            + f". Reason: {why}. Meanwhile {n['view']} modules opened, {n['export']} time(s) "
+              f"exported: {_exported(did)[1]}"))
     return out
 
 
@@ -392,14 +471,48 @@ def ds09(events: list[dict], p: dict) -> list[dict]:
     return out
 
 
+def ds10(events: list[dict], p: dict) -> list[dict]:
+    """events in the order of time."""
+    out, need = [], p["first_export_days"]
+    first: dict[str, list[dict]] = {}                        # the exports of the first day with any
+    without: dict[str, set[dt.date]] = defaultdict(set)      # and the days of other work before it
+    for e in events:
+        user, day = e["user"], e["at"].date()
+        if e["kind"] == "export" and user:
+            if first.setdefault(user, [e])[0]["at"].date() == day and first[user][-1] is not e:
+                first[user].append(e)
+        elif first and user not in first and e["kind"] != "login_failed":
+            without[user].add(day)
+    for user, evs in first.items():
+        d = evs[0]["at"].date()
+        n = len(without[user] - {d})
+        if need and n >= need:
+            rows = _rows(evs)
+            out.append(_flag(
+                "DS-10", user, evs[0]["at"], evs,
+                f"{d} 首次导出 {len(evs)} 次" + (f"共 {rows:,} 行" if rows else "")
+                + f"：此前在 {n} 个日子里有操作（{min(without[user])} 起），从没有导出过",
+                "High" if rows >= p["export_min_rows"] else "Medium",
+                f"{d}: first {len(evs)} export(s)" + (f", {rows:,} rows" if rows else "")
+                + f", after {n} days of other work since {min(without[user])} without any"))
+    return out
+
+
 # ----------------------------------------------------------------- all
-def run(events: list[dict], params: dict | None = None,
-        known_users: set[str] | None = None) -> dict:
+def run(events: list[dict], params: dict | None = None, known_users: set[str] | None = None,
+        problems: list[tuple] = ()) -> dict:
     """
     All rules. Returns {"flags": [...], "coverage": [...]}: coverage says for
     each rule whether the events allowed it to run and what it looked at.
+    problems: (user, from, until) of what was confirmed as a problem; not usual for anybody.
     """
     p = {**DEFAULTS, **(params or {})}
+    bad = defaultdict(list)
+    for user, a, b in problems:
+        bad[user].append((a, b))
+
+    def usual(day: list[dict]) -> bool:
+        return not any(a <= e["at"] <= b for a, b in bad.get(day[0]["user"], ()) for e in day)
     evs = sorted((e for e in events if e.get("at") is not None), key=lambda x: x["at"])
     kinds = defaultdict(int)
     for e in evs:
@@ -416,15 +529,20 @@ def run(events: list[dict], params: dict | None = None,
     note("DS-01", bool(have_login), f"登录 {kinds['login']} 次，登录失败 {kinds['login_failed']} 次"
          if have_login else "日志中没有登录记录")
     sens = kinds["export"] + kinds["reveal"]
-    flags += ds02(evs, p)
+    f2, passed = ds02(evs, p, usual)
+    flags += f2
     note("DS-02", bool(sens), f"导出 {kinds['export']} 次，查看完整号码 {kinds['reveal']} 次"
-         if sens else "日志中没有导出或查看记录")
+         + (f"；{len({u for u, _ in passed})} 人经常在夜间导出，其中 {len(passed)} 个夜晚与平时相当，未提示"
+            if passed else "") if sens else "日志中没有导出或查看记录")
     with_rows = sum(1 for e in evs if e["kind"] == "export" and e.get("rows"))
-    f3, unjudged = ds03(evs, p)
+    by_number = sum(1 for e in evs if e["kind"] == "export" and e.get("rows") is None
+                    ) if p["export_min_count"] else 0
+    f3, unjudged = ds03(evs, p, usual)
     flags += f3
-    note("DS-03", bool(with_rows),
-         (f"{with_rows} 次导出有行数" + (f"；{len(unjudged)} 个用户日历史不足未判断" if unjudged else ""))
-         if with_rows else "导出记录没有行数")
+    note("DS-03", bool(with_rows or by_number), "，".join(
+        [f"{with_rows} 次导出有行数"] * bool(with_rows)
+        + [f"{by_number} 次导出没有行数，按次数判断"] * bool(by_number))
+        + (f"；{len(unjudged)} 个用户日历史不足未判断" if unjudged else "") or "导出记录没有行数")
     with_cap = sum(1 for e in evs if e["kind"] == "export" and e.get("cap"))
     flags += ds04(evs, p)
     note("DS-04", bool(with_cap), f"{with_cap} 次导出记录了单次上限" if with_cap
@@ -449,6 +567,12 @@ def run(events: list[dict], params: dict | None = None,
     flags += ds09(evs, p)
     note("DS-09", bool(kinds["leak"]), f"登记外流 {kinds['leak']} 次" if kinds["leak"]
          else "日志中没有外流登记")
+    flags += ds10(evs, p)
+    others = len(evs) - kinds["export"] - kinds["login_failed"]
+    note("DS-10", bool(kinds["export"] and others and p["first_export_days"]),
+         "没有启用" if not p["first_export_days"] else "日志中没有导出记录" if not kinds["export"]
+         else f"{len({e['user'] for e in evs if e['kind'] == 'export'})} 人有导出" if others
+         else "日志中只有导出，看不出谁一直没有导出")
     flags.sort(key=lambda f: ({"High": 0, "Medium": 1, "Low": 2}[f["severity"]], f["at"]))
     return {"flags": flags, "coverage": cov, "events": len(evs),
             "period": (evs[0]["at"], evs[-1]["at"]) if evs else None}

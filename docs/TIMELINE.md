@@ -314,6 +314,36 @@ Deliverables:
       reviewer that rejected everything, and look-ups that missed the recorded
       misstatements
 
+### V6.2 - the rules on public data (done)
+- [x] The demo log was written by whoever wrote the rules, so finding all of its 9 cases says little.
+      Now the same rules and the same model run on data that others made and gave the answers to: the
+      CERT insider threat data set, 1,000 made-up employees over 17 months, 70 of whom do harm
+- [x] The method was fixed before any result was seen. A hash of the names deals the people into two
+      halves. V6.1 was measured first, the rules were changed looking at one half, and the other was
+      opened once, when they were finished, for the old and the new rules together
+- [x] On the closed half V6.1 finds 15 of 35 people with 1,359 prompts, 3% of them right. V6.2 finds
+      30 (95% interval 71-94%) with 249, 39% of them right
+- [x] Exports at night are not prompted any more where such nights are usual for the person and this
+      one is no bigger: five of 500 people had nine in ten of those prompts. Where a log gives no row
+      counts, the number of exports is compared. The first export of somebody long active without any
+      is prompted (DS-10). What was confirmed as a problem is nobody's habit
+- [x] The model for user-days asks how rare each count is among the person's own earlier days, instead
+      of an Isolation Forest. With 20 days a week to look at, for 1,000 people, it finds 32 of the 35
+      where the old one found 11, and the reasons it gives are its score
+- [x] Module 15 has a tab with all of it: also who was missed and why, which rules the data cannot
+      test, and what would be left of the 39% if harm were rarer (6% with a tenth of it)
+- [x] Logs of other systems: a time with a zone was taken for local time, 10:05 among times with
+      seconds was dropped, and "Connect" counted as nothing without a word. Times are converted now,
+      and what a file does not say is asked. A log of 405,000 rows takes 3 seconds instead of 40, and
+      it is read once, not at every click
+- [x] Repaired on the way: an engagement that was archived, opened by somebody and then restored
+      crashed module 15 and the overview (since V4.5). Exports without a row count were "0 rows"
+- [x] 91 new tests (2,080 in total); 149 faults put into the code one at a time, 23 of which the tests
+      did not notice at first. With the new parameters off, 2,400 random logs give the prompts of V6.1,
+      apart from what was repaired
+- [ ] The data is simulated, too, and 7% of its people do harm. Only three of the ten rules and the
+      model could be tested on it. Not tried on a real company's log
+
 ### V6.1 - attacking it myself (done)
 - [x] The program as a target: 39 attacks, each a small program that tries it on the real code, in
       a folder and a process of its own, with made-up data. With V6.0 23 of them got through. Now 36

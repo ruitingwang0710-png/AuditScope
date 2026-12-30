@@ -10,7 +10,7 @@ Reads the databases and logs and feeds the pure engines:
   events      the workspace's own access log, the simulated demo log
               (demo_security.py) or another system's log file (CSV / Excel)
               with its columns and event names mapped, as events for
-              engines/behaviour.py (DS-01..DS-09)
+              engines/behaviour.py (DS-01..DS-10)
   exports     detail data (journal lines, bank transactions) for export,
               masked, refused above the per-export row limit
   operation   (V4.6) prompts with their cases (security_cases.py), what other
@@ -26,10 +26,12 @@ import itertools
 import json
 import os
 import re
+from collections import Counter
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+from pandas.tseries.api import guess_datetime_format
 
 import access
 import db
@@ -277,7 +279,8 @@ def live_events(log_rows: list[dict], tz: str = "Asia/Shanghai") -> list[dict]:
 
 # ----------------------------------------------------------------- events: a log file
 FIELDS = {   # field: (label, label_en, header pattern, required)
-    "at": ("时间", "Time", r"^(时间|日期时间|操作时间|发生时间|time|timestamp|datetime|date ?time|at)$", True),
+    "at": ("时间", "Time", r"^(时间|日期时间|操作时间|发生时间|日志时间|time|timestamp|datetime|date ?time|"
+                         r"event ?time|at)$", True),
     "user": ("用户", "User", r"^(用户|用户名|账号|操作人|操作员|user|username|user ?name|account|operator)$", True),
     "kind": ("操作", "Event", r"^(操作|动作|事件|操作类型|event|action|activity|operation|type)$", True),
     "object": ("对象", "Object", r"^(对象|操作对象|文件|目标|object|target|file|resource)$", False),
@@ -300,6 +303,8 @@ EVENT_PATTERNS = [   # first match wins: the order matters
     ("archive", r"归档|archiv"),
     ("view", r"查看|浏览|打开|访问|view|open|read|access"),
 ]
+SECOND = {"at": r"^(日期|date)$", "object": r"^(文件名|file ?name)$"}   # when nothing else fits
+NOBODY = {"null", "(null)", "none", "n/a", "-"}       # what databases write for no user
 _DAY = re.compile(r"(\d{4}-\d\d-\d\d)(?:T(.+))?")
 ROLE_WORDS = {"Admin": r"admin|管理员", "Reviewer": r"reviewer|复核", "Preparer": r"preparer|编制"}
 
@@ -308,6 +313,9 @@ def _moment(v):
     """The reader leaves the time out at midnight: among other times that is no time at all."""
     m = _DAY.fullmatch(v) if isinstance(v, str) else None
     return f"{m[1]} {m[2] or '00:00:00'}" if m else v
+
+
+AS_TEXT = {"dtype": str, "keep_default_na": False, "na_values": [""]}   # "nan" may be a name
 
 
 def read_log_file(content: bytes, name: str) -> pd.DataFrame:
@@ -319,10 +327,10 @@ def read_log_file(content: bytes, name: str) -> pd.DataFrame:
         wide = min(sheet.width, 200)                      # no log has more columns
         csv.writer(text).writerows([_moment(v) for v in (r + [None] * wide)[:wide]]
                                    for r in sheet.rows)
-        return pd.read_csv(io.StringIO(text.getvalue()), dtype=str)
+        return pd.read_csv(io.StringIO(text.getvalue()), **AS_TEXT)
     for enc in ("utf-8-sig", "gb18030"):
         try:
-            return pd.read_csv(io.BytesIO(content), dtype=str, encoding=enc)
+            return pd.read_csv(io.BytesIO(content), encoding=enc, **AS_TEXT)
         except UnicodeDecodeError:
             continue
     raise ValueError("无法识别文件编码（支持 UTF-8 和 GB18030）")
@@ -331,8 +339,8 @@ def read_log_file(content: bytes, name: str) -> pd.DataFrame:
 def suggest_columns(df: pd.DataFrame) -> dict[str, str | None]:
     out = {}
     for f, (_l, _e, pat, _req) in FIELDS.items():
-        out[f] = next((col for col in df.columns
-                       if re.match(pat, str(col).strip(), re.I)), None)
+        out[f] = next((col for want in (pat, SECOND.get(f)) if want for col in df.columns
+                       if re.match(want, str(col).strip(), re.I)), None)
     return out
 
 
@@ -351,42 +359,144 @@ def _num(v) -> int | None:
         return None
 
 
-def file_events(df: pd.DataFrame, mapping: dict[str, str | None]) -> tuple[list[dict], dict]:
-    """Rows as events; returns them with counts of rows skipped and of each event kind."""
-    missing = [FIELDS[f][0] for f, v in FIELDS.items() if v[3] and not mapping.get(f)]
+_ZONED = re.compile(r"(.*:\d\d(?:[.,]\d+)?)\s*(?:(Z|UTC|GMT)|([+-]\d\d:?\d\d))", re.I)
+_SINCE = re.compile(r"1\d{9}(?:\.\d+)?|1\d{12}")          # seconds or milliseconds since 1970
+_NUMBERS = re.compile(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(.*)")                 # 3/4/2026
+_CHINESE = re.compile(r"(\d{4})年(\d{1,2})月(\d{1,2})日\s*(.*)")
+_CLOCKS = ("%H:%M:%S", "%H:%M", "%I:%M:%S %p", "%I:%M %p", "%H:%M:%S.%f", "")
+
+
+def log_times(values: pd.Series, tz: str, order: str | None = None) -> tuple[pd.Series, dict]:
+    """
+    A column of times as local times, NaT where there is none, and what was done to them (V6.2):
+    {"zoned": rows converted, "order": "dmy" | "mdy" | None, "sure": bool}
+
+    Each row is read by itself: 10:05 among times with seconds was dropped. A time with an offset,
+    or counted in seconds since 1970, is converted: 14:30Z is 22:30 in Shanghai, and night. Whether
+    3/4/2026 is in March or in April a number above 12 elsewhere in the column tells, or else the
+    order in which the log goes back in time less often; "sure" is False when neither does. The
+    order can also be given.
+    """
+    s = values.astype("string").str.strip()
+    out = pd.Series(pd.NaT, index=s.index, dtype="datetime64[us]")
+    info = {"zoned": 0, "order": None, "sure": True}
+
+    def local(t: pd.Series) -> pd.Series:
+        return t.dt.tz_convert(ZoneInfo(tz)).dt.tz_localize(None)
+
+    def left(pat: re.Pattern | None = None) -> pd.Series:
+        x = s[out.isna() & s.notna()]
+        return x[x.str.fullmatch(pat)] if pat and len(x) else x
+
+    if len(x := left(_SINCE)):
+        n = x.astype(float)
+        n = (n.where(n < 1e11, n / 1000) * 1e6).round().astype("int64")
+        out[x.index] = local(pd.to_datetime(n, unit="us", utc=True))
+    if len(x := left(_ZONED)):                                 # 10:05Z, 10:05 UTC, 10:05+08:00
+        x = x.str.replace(_ZONED, lambda m: m[1].replace(",", ".") + (m[3] or "Z"), regex=True)
+        for form in ("ISO8601", "%d/%b/%Y:%H:%M:%S%z"):        # the second: of a web server
+            if len(x := x[out[x.index].isna()]):
+                out[x.index] = local(pd.to_datetime(x, format=form, utc=True, errors="coerce"))
+    info["zoned"] = int(out.notna().sum())
+    if len(x := left()):
+        out[x.index] = pd.to_datetime(x, format="ISO8601", errors="coerce")
+    if len(x := left(_NUMBERS)):
+        out[x.index], info["order"], info["sure"] = _numbers(x, order)
+    if len(x := left(_CHINESE)):
+        x = x.str.replace(_CHINESE, r"\1-\2-\3 \4", regex=True).str.strip()
+        out[x.index] = pd.to_datetime(x, format="ISO8601", errors="coerce")
+    x = left()
+    guess = guess_datetime_format(x.iloc[0]) if len(x) else None
+    if guess or 0 < x.nunique() <= 5000:                       # one by one takes its time
+        try:
+            out[x.index] = pd.to_datetime(x, format=guess or "mixed", errors="coerce")
+        except (ValueError, TypeError):                        # with zones pandas cannot tell
+            pass
+    return out, info
+
+
+def _numbers(x: pd.Series, order: str | None) -> tuple[pd.Series, str, bool]:
+    """3/4/2026 10:05: the order of day and month is one for the whole column."""
+    part = x.str.extract(_NUMBERS)
+    a, b = part[0].astype(int), part[1].astype(int)
+    clock = part[3].str.strip(" T,").str.upper()
+
+    def read(first: pd.Series, second: pd.Series) -> pd.Series:   # year-month-day: months, days
+        day = part[2] + "-" + first.astype(str) + "-" + second.astype(str)
+        got = pd.Series(pd.NaT, index=x.index, dtype="datetime64[us]")
+        for form in _CLOCKS:
+            todo = got.isna() & (clock == "" if not form else clock != "")
+            if todo.any():
+                got[todo] = pd.to_datetime((day + " " + clock)[todo].str.strip(),
+                                           format=f"%Y-%m-%d {form}".strip(), errors="coerce")
+        return got
+
+    if order:
+        return (read(b, a) if order == "dmy" else read(a, b)), order, True
+    days_first, months_first = int((a > 12).sum()), int((b > 12).sum())
+    if days_first != months_first:
+        dmy = days_first > months_first
+        return read(b, a) if dmy else read(a, b), "dmy" if dmy else "mdy", True
+    mdy, dmy = read(a, b), read(b, a)
+    back = [int((t.diff() < pd.Timedelta(0)).sum()) for t in (mdy, dmy)]
+    return (dmy, "dmy", True) if back[1] < back[0] else (mdy, "mdy", back[0] < back[1])
+
+
+def file_events(df: pd.DataFrame, mapping: dict[str, str | None], tz: str = "Asia/Shanghai",
+                every: str | None = None, order: str | None = None,
+                names: dict[str, str] | None = None) -> tuple[list[dict], dict]:
+    """
+    Rows as events; returns them with counts of rows skipped and of each event kind, what
+    log_times says, and how often each name came up that EVENT_PATTERNS does not know ("unknown",
+    the most frequent first). V6.2: every is the kind of every row, for a file that holds one kind
+    only and has no column to say so, such as a list of files copied to drives; names says of
+    which kind an unknown name is ("Connect" in a list of drives: an export).
+    """
+    missing = [FIELDS[f][0] for f, v in FIELDS.items()
+               if v[3] and not mapping.get(f) and not (f == "kind" and every)]
     if missing:
         raise ValueError("请指定以下列：" + "、".join(missing))
-    col = {f: mapping.get(f) for f in FIELDS}
-    at = pd.to_datetime(df[col["at"]], errors="coerce")
-    out, bad = [], 0
-    kinds: dict[str, int] = {}
-    for i, r in df.reset_index(drop=True).iterrows():
-        if pd.isna(at.iloc[i]) or at.iloc[i].year not in YEARS \
-                or not str(r[col["user"]] or "").strip():
-            bad += 1
+    df = df.reset_index(drop=True)
+
+    def texts(f: str) -> list:
+        if not mapping.get(f):
+            return [None] * len(df)
+        return [None if v is None or v != v else str(v).strip() or None
+                for v in df[mapping[f]].tolist()]
+
+    at, info = log_times(df[mapping["at"]], tz, order)
+    at = at.where(at.dt.year.isin(YEARS)).dt.to_pydatetime().tolist()
+    known: dict[str | None, str] = {None: every or "other"}
+    unknown: Counter = Counter()
+    failed = re.compile(EVENT_PATTERNS[0][1], re.I)
+    out, kinds = [], {}
+    for i, (t, user, what, obj, eng, rows, cap, detail) in enumerate(zip(
+            at, *map(texts, ("user", "kind", "object", "engagement", "rows", "cap", "detail")))):
+        if t != t or not user or user.lower() in NOBODY:
             continue
-
-        def get(f):
-            v = r[col[f]] if col[f] else None
-            return None if v is None or (isinstance(v, float) and v != v) or str(v).strip() in (
-                "", "nan") else str(v).strip()
-
-        text = " ".join(x for x in (get("kind"), get("detail")) if x)
-        kind = event_kind(get("kind")) if get("kind") else "other"
-        if kind == "login" and re.search(EVENT_PATTERNS[0][1], text, re.I):
+        if what not in known:
+            known[what] = event_kind(what)
+            if known[what] == "other":
+                unknown[what] = 0
+                known[what] = (names or {}).get(what, "other")
+        kind = known[what]
+        if what in unknown:
+            unknown[what] += 1
+        if kind == "login" and detail and failed.search(detail):
             kind = "login_failed"
-        e = {"at": at.iloc[i].to_pydatetime(), "user": str(r[col["user"]]).strip(),
-             "kind": kind, "object": get("object"), "engagement": get("engagement"),
-             "rows": _num(get("rows")), "cap": _num(get("cap")), "detail": get("detail"),
-             "ref": i + 2, "target": None, "role": None}
+        e = {"at": t, "user": user, "kind": kind, "object": obj, "engagement": eng,
+             "rows": _num(rows), "cap": _num(cap), "detail": detail, "ref": i + 2,
+             "target": None, "role": None}
         if kind in ("role_change", "deactivate", "activate", "archive", "unarchive"):
-            e["target"] = get("object")
+            e["target"] = obj
         if kind == "role_change":
+            text = " ".join(x for x in (what, detail) if x)
             e["role"] = next((r_ for r_, pat in ROLE_WORDS.items()
                               if re.search(pat, text, re.I)), None)
         kinds[kind] = kinds.get(kind, 0) + 1
         out.append(e)
-    return out, {"skipped": bad, "kinds": kinds}
+    return out, {"skipped": len(df) - len(out), "kinds": kinds,
+                 "unknown": dict(unknown.most_common()), **info}
 
 
 def demo_events() -> tuple[list[dict], dict]:
@@ -396,14 +506,29 @@ def demo_events() -> tuple[list[dict], dict]:
 
 
 # ----------------------------------------------------------------- rules
+def problems(reg, source: str) -> list[tuple]:
+    """Who and when, for every prompt confirmed as a problem: nobody's usual work (V6.2). Else a
+    person's fifth night of it would be the last one prompted."""
+    second = dt.timedelta(seconds=1)                       # records are kept to the second
+    return [(x["user"], x["at"], (x["until"] or x["at"]) + second)
+            for x in SC.records(reg, source) if x["outcome"] == "confirmed" and x["at"]]
+
+
 def run_rules(events: list[dict], source: str, settings: dict | None = None,
-              known_users: set[str] | None = None) -> dict:
-    """DS-01..DS-09; flag keys carry the source so reviews of the demo never mix with real ones."""
+              known_users: set[str] | None = None, bad: list[tuple] = ()) -> dict:
+    """DS-01..DS-10; flag keys carry the source so reviews of the demo never mix with real ones.
+    bad: from problems()."""
     params = dict((settings or {}).get("rule_params") or {})
-    res = B.run(events, params, known_users)
+    res = B.run(events, params, known_users, bad)
     for f in res["flags"]:
         f["flag_key"] = f"{source}|{f['flag_key']}"
     return res
+
+
+def workspace_prompts(reg, settings: dict) -> dict:
+    """The rules on this workspace's own log."""
+    return run_rules(workspace_events(reg, settings), "live", settings,
+                     {u["username"] for u in reg.list_users()}, problems(reg, "live"))
 
 
 def rule_params(settings: dict) -> dict:
@@ -429,11 +554,11 @@ def case_views(reg, flags: list[dict], source: str, settings: dict,
     return SC.views(flags, recs, day), day
 
 
-def backtest(events: list[dict], source: str, settings: dict, candidate: dict,
-             cases: list[dict], known_users: set[str] | None = None) -> dict:
+def backtest(events: list[dict], source: str, settings: dict, candidate: dict, cases: list[dict],
+             known_users: set[str] | None = None, bad: list[tuple] = ()) -> dict:
     """Today's parameters against candidate ones on the same events; per rule and in total."""
-    now = run_rules(events, source, settings, known_users)["flags"]
-    then = run_rules(events, source, {"rule_params": candidate}, known_users)["flags"]
+    now = run_rules(events, source, settings, known_users, bad)["flags"]
+    then = run_rules(events, source, {"rule_params": candidate}, known_users, bad)["flags"]
     out = R.compare(now, then, cases)
     out["rules"] = {r: R.compare([f for f in now if f["rule"] == r],
                                  [f for f in then if f["rule"] == r], cases) for r in B.RULES}
@@ -446,20 +571,23 @@ SWEEPS = {   # parameter: values to try (the one in force is added)
     "export_min_rows": [1000, 2000, 5000, 10_000, 20_000],
     "near_cap_low": [0.7, 0.8, 0.9, 0.95, 0.98], "near_cap_count": [2, 3, 4, 5],
     "escalation_hours": [1, 8, 24, 72], "reveal_per_day": [2, 5, 10, 15, 20],
+    "night_habit": [0, 3, 5, 8, 15], "export_min_count": [0, 3, 5, 8, 12],
+    "first_export_days": [0, 10, 20, 40, 60],                      # 0: not used (V6.2)
 }
 SWEEP_RULE = {"fail_count": "DS-01", "night_start": "DS-02", "export_multiple": "DS-03",
               "export_min_rows": "DS-03", "near_cap_low": "DS-04", "near_cap_count": "DS-04",
-              "escalation_hours": "DS-06", "reveal_per_day": "DS-07"}
+              "escalation_hours": "DS-06", "reveal_per_day": "DS-07", "night_habit": "DS-02",
+              "export_min_count": "DS-03", "first_export_days": "DS-10"}
 
 
 def sweep(events: list[dict], source: str, settings: dict, param: str, cases: list[dict],
-          known_users: set[str] | None = None) -> list[dict]:
+          known_users: set[str] | None = None, bad: list[tuple] = ()) -> list[dict]:
     """The parameter's rule alone, for a range of values."""
     cur = rule_params(settings)
     rule = SWEEP_RULE[param]
 
     def run(v):
-        res = run_rules(events, source, {"rule_params": {**cur, param: v}}, known_users)
+        res = run_rules(events, source, {"rule_params": {**cur, param: v}}, known_users, bad)
         return [f for f in res["flags"] if f["rule"] == rule]
 
     values = sorted({*SWEEPS[param], cur[param]})
@@ -754,8 +882,7 @@ def open_items(c, reg, settings: dict | None = None, me: str | None = None) -> l
             says.append((f"下一个时限 {x['next']:%m-%d %H:%M}", f"next due {x['next']:%m-%d %H:%M}"))
         item("High", f"外流事件 {x['number']} 处置中：" + "，".join(zh for zh, _en in says),
              f"Leak {x['number']} being dealt with: " + ", ".join(en for _zh, en in says))
-    res = run_rules(workspace_events(reg, st_), "live", st_,
-                    {u["username"] for u in reg.list_users()})
+    res = workspace_prompts(reg, st_)
     cases, _ = case_views(reg, res["flags"], "live", st_)
     todo = [x for x in cases if x["status"] in R.ACTIVE or x["grown"]]
     if todo:
